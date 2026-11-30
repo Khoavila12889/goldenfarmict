@@ -567,11 +567,11 @@ export default function Employees() {
                   </select>
                 </FormField>
                 <FormField label="Ngày bắt đầu bàn giao">
-                  <input type="date" value={formData.handover_date || ''}
+                  <input type="date" lang="vi" value={formData.handover_date || ''}
                     onChange={e => setFormData({ ...formData, handover_date: e.target.value })} style={inputS} />
                 </FormField>
                 <FormField label="Ngày vào làm">
-                  <input type="date" value={formData.start_date || ''}
+                  <input type="date" lang="vi" value={formData.start_date || ''}
                     onChange={e => setFormData({ ...formData, start_date: e.target.value })} style={inputS} />
                 </FormField>
                 <FormField label="Số điện thoại">

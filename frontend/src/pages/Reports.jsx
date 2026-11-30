@@ -243,8 +243,8 @@ export default function Reports() {
               </select>
             </label>
           )}
-          <label>Từ ngày<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
-          <label>Đến ngày<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
+          <label>Từ ngày<input type="date" lang="vi" value={from} onChange={e => setFrom(e.target.value)} /></label>
+          <label>Đến ngày<input type="date" lang="vi" value={to} onChange={e => setTo(e.target.value)} /></label>
         </div>
       </div>
 

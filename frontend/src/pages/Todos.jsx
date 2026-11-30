@@ -1303,7 +1303,7 @@ export default function Todos() {
                   <div className="form-group">
                     <label>Ngày bắt đầu (Start Date)</label>
                     <input
-                      type="date"
+                      type="date" lang="vi"
                       className={`form-control${startDateError ? ' is-error' : ''}`}
                       value={formStartDate || ''}
                       onChange={(e) => handleStartDateChange(e.target.value)}
@@ -1316,7 +1316,7 @@ export default function Todos() {
                   <div className="form-group">
                     <label>Hạn hoàn thành (Due Date)</label>
                     <input
-                      type="date"
+                      type="date" lang="vi"
                       className={`form-control${dueDateError ? ' is-error' : ''}`}
                       value={formDueDate || ''}
                       onChange={(e) => handleDueDateChange(e.target.value)}

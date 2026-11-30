@@ -121,8 +121,8 @@ export default function ZaloRecords() {
           <option value="daxuly">Đã xử lý</option>
           <option value="huy">Đã hủy</option>
         </select>
-        <label className="zl-date">Từ <input type="date" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(1) }} /></label>
-        <label className="zl-date">Đến <input type="date" value={dateTo} onChange={e => { setDateTo(e.target.value); setPage(1) }} /></label>
+        <label className="zl-date">Từ <input type="date" lang="vi" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(1) }} /></label>
+        <label className="zl-date">Đến <input type="date" lang="vi" value={dateTo} onChange={e => { setDateTo(e.target.value); setPage(1) }} /></label>
         <div className="zl-search">
           <Search size={15} />
           <input placeholder="Tìm nội dung, người gửi, group..." value={query} onChange={e => setQuery(e.target.value)} />

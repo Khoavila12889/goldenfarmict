@@ -316,7 +316,7 @@ export default function ShareDocument({ file, isOpen, onClose }) {
           <div className="shd-field">
             <label className="shd-field-label">Ngày hết hạn (tùy chọn — để trống là không hết hạn)</label>
             <input
-              type="date"
+              type="date" lang="vi"
               className="salary-pwd-input"
               value={expiresAt}
               min={new Date().toISOString().split('T')[0]}

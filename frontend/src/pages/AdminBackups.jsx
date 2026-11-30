@@ -66,8 +66,8 @@ export default function AdminBackups() {
     <section className="backup-panel">
       <div className="backup-controls">
         <label>Module<select value={module} onChange={e=>{setModule(e.target.value);reset()}}>{Object.entries(MODULES).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-        <label>Từ ngày<input type="date" value={startDate} onChange={e=>{setStartDate(e.target.value);reset()}}/></label>
-        <label>Đến ngày<input type="date" value={endDate} onChange={e=>{setEndDate(e.target.value);reset()}}/></label>
+        <label>Từ ngày<input type="date" lang="vi" value={startDate} onChange={e=>{setStartDate(e.target.value);reset()}}/></label>
+        <label>Đến ngày<input type="date" lang="vi" value={endDate} onChange={e=>{setEndDate(e.target.value);reset()}}/></label>
         <button onClick={scan} disabled={busy}><RefreshCw size={16}/> Scan dữ liệu</button>
       </div>
       {error && <div className="backup-error">{error}</div>}

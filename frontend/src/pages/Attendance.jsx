@@ -276,8 +276,8 @@ export default function Attendance() {
                 </option>
               ))}
             </select>
-            <label className="at-date">Từ <input type="date" value={dateFrom} onChange={resetPage(setDateFrom)} /></label>
-            <label className="at-date">Đến <input type="date" value={dateTo} onChange={resetPage(setDateTo)} /></label>
+            <label className="at-date">Từ <input type="date" lang="vi" value={dateFrom} onChange={resetPage(setDateFrom)} /></label>
+            <label className="at-date">Đến <input type="date" lang="vi" value={dateTo} onChange={resetPage(setDateTo)} /></label>
             <div className="at-search">
               <Search size={15} />
               <input placeholder="Tìm nhân viên, mã NV, nội dung, địa điểm..." value={query} onChange={e => setQuery(e.target.value)} />

@@ -79,7 +79,7 @@ export default function BookingToolbar({
             <button className="bk-date-display" onClick={openDatePicker} title="Chọn ngày">
               {displayDate} 📅
             </button>
-            <input ref={dateInputRef} type="date" className="bk-date-hidden"
+            <input ref={dateInputRef} type="date" lang="vi" className="bk-date-hidden"
               value={filterDate} onChange={handleDateChange} />
             <button className="bk-date-nav-btn" onClick={() => shiftDay(1)} title="Ngày sau">›</button>
           </div>

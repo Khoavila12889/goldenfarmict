@@ -41,7 +41,7 @@ export default function DateSelector({ value, onChange }) {
 
   return (
     <input
-      type="date"
+      type="date" lang="vi"
       className="bk-input"
       value={value}
       onChange={handleDateChange}

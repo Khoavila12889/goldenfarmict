@@ -1374,12 +1374,12 @@ export default function Chat() {
                     <option value="custom">Khoảng tùy chọn</option>
                   </select>
                 </div>
-                {archiveMode === 'day' && <div className="chat-field"><label>Ngày</label><input className="chat-archive-date" type="date" max={MAX_ARCHIVE_DATE} value={archiveDay} onChange={e => { setArchiveDay(e.target.value); resetArchivePreview() }} /></div>}
+                {archiveMode === 'day' && <div className="chat-field"><label>Ngày</label><input className="chat-archive-date" type="date" lang="vi" max={MAX_ARCHIVE_DATE} value={archiveDay} onChange={e => { setArchiveDay(e.target.value); resetArchivePreview() }} /></div>}
                 {archiveMode === 'month' && <div className="chat-field"><label>Tháng</label><input className="chat-archive-date" type="month" max={DEFAULT_ARCHIVE_RANGE.month} value={archiveMonth} onChange={e => { setArchiveMonth(e.target.value); resetArchivePreview() }} /></div>}
                 {archiveMode === 'custom' && (
                   <div className="chat-archive-range">
-                    <div className="chat-field"><label>Từ ngày</label><input className="chat-archive-date" type="date" max={MAX_ARCHIVE_DATE} value={archiveStart} onChange={e => { setArchiveStart(e.target.value); resetArchivePreview() }} /></div>
-                    <div className="chat-field"><label>Đến ngày</label><input className="chat-archive-date" type="date" max={MAX_ARCHIVE_DATE} value={archiveEnd} onChange={e => { setArchiveEnd(e.target.value); resetArchivePreview() }} /></div>
+                    <div className="chat-field"><label>Từ ngày</label><input className="chat-archive-date" type="date" lang="vi" max={MAX_ARCHIVE_DATE} value={archiveStart} onChange={e => { setArchiveStart(e.target.value); resetArchivePreview() }} /></div>
+                    <div className="chat-field"><label>Đến ngày</label><input className="chat-archive-date" type="date" lang="vi" max={MAX_ARCHIVE_DATE} value={archiveEnd} onChange={e => { setArchiveEnd(e.target.value); resetArchivePreview() }} /></div>
                   </div>
                 )}
                 <div className="chat-field">

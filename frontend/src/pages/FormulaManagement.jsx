@@ -291,7 +291,7 @@ export default function FormulaManagement() {
         <div className="filter-group filter-date">
           <Calendar size={16} className="filter-icon" />
           <input
-            type="date"
+            type="date" lang="vi"
             title="Từ ngày"
             value={filters.date_from}
             onChange={(e) => setFilters({ ...filters, date_from: e.target.value })}
@@ -300,7 +300,7 @@ export default function FormulaManagement() {
         <div className="filter-group filter-date">
           <Calendar size={16} className="filter-icon" />
           <input
-            type="date"
+            type="date" lang="vi"
             title="Đến ngày"
             value={filters.date_to}
             onChange={(e) => setFilters({ ...filters, date_to: e.target.value })}

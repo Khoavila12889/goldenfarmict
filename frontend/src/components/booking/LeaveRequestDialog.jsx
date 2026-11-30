@@ -169,7 +169,7 @@ export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employe
             <div>
               <label style={labelStyle}>Từ ngày <span style={{ color: '#ef4444' }}>*</span></label>
               <input
-                type="date"
+                type="date" lang="vi"
                 value={formData.start_date}
                 onChange={e => setFormData({ ...formData, start_date: e.target.value })}
                 style={inputStyle}
@@ -179,7 +179,7 @@ export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employe
             <div>
               <label style={labelStyle}>Đến ngày <span style={{ color: '#ef4444' }}>*</span></label>
               <input
-                type="date"
+                type="date" lang="vi"
                 min={formData.start_date}
                 value={formData.end_date}
                 onChange={e => setFormData({ ...formData, end_date: e.target.value })}
