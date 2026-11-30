@@ -352,7 +352,7 @@ export default function Attendance() {
               {fmtDayInput(dateFrom)} → {fmtDayInput(dateTo)} · {total} {view === 'summary' ? 'lượt ghé' : 'mục'}
             </div>
             {view === 'summary' && (
-              <div className="at-rule">Mỗi lượt ghé cửa hàng = 1 box: các tin cách nhau dưới 45 phút gộp chung 1 lượt. Giờ IN = tín hiệu đầu lượt (vị trí 1), giờ OUT = tín hiệu cuối lượt (vị trí 2). Tên cửa hàng bấm nút bút chì để bổ sung/sửa.</div>
+              <div className="at-rule">Mỗi lượt ghé cửa hàng = 1 dòng: các tin cách nhau dưới 45 phút gộp chung 1 lượt. Tên cửa hàng bấm nút bút chì để bổ sung/sửa. Chi tiết từng tin theo giờ xem ở tab Chi tiết sự kiện.</div>
             )}
           </div>
 
@@ -369,7 +369,7 @@ export default function Attendance() {
                   <thead>
                     <tr>
                       <th>Ngày</th><th>Nhân viên</th>
-                      <th>Giờ IN</th><th>Giờ OUT</th><th>Thời gian</th>
+                      <th>Thời gian</th>
                       <th>Số tin</th><th>Địa điểm</th>
                     </tr>
                   </thead>
@@ -381,8 +381,6 @@ export default function Attendance() {
                           <div><UserRound size={13} /> {displayName(r)}</div>
                           <div className="at-sub">{codeLine(r)}</div>
                         </td>
-                        <td className="at-nowrap">{fmtTime(r.first_at)} <TypeChip type={r.first_type} /></td>
-                        <td className="at-nowrap">{fmtTime(r.last_at)} <TypeChip type={r.last_type} /></td>
                         <td className="at-nowrap">{fmtDuration(r.duration_minutes)}</td>
                         <td className="at-nowrap">{r.events} tin <span className="at-sub">({eventBreakdown(r)})</span></td>
                         <td>{renderPlace(r)}</td>
@@ -402,8 +400,6 @@ export default function Attendance() {
                       <span className="at-sum-date">{fmtDay(r.day)}{r.visit_total > 1 ? ` · Lượt ${r.visit_no}/${r.visit_total}` : ''}</span>
                     </div>
                     <div className="at-sum-times">
-                      <div><label>Giờ IN</label><strong>{fmtTime(r.first_at)}</strong><TypeChip type={r.first_type} /></div>
-                      <div><label>Giờ OUT</label><strong>{fmtTime(r.last_at)}</strong><TypeChip type={r.last_type} /></div>
                       <div><label>Thời gian</label><strong>{fmtDuration(r.duration_minutes)}</strong></div>
                     </div>
                     <div className="at-sum-foot">
