@@ -781,6 +781,7 @@ def export_xlsx(
     sub_font = Font(name="Calibri", size=10, italic=True, color="666666")
     header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    link_font = Font(name="Calibri", size=11, color="0563C1", underline="single")
     thin_border = Border(
         left=Side(style="thin"), right=Side(style="thin"),
         top=Side(style="thin"), bottom=Side(style="thin"),
@@ -855,6 +856,13 @@ def export_xlsx(
         for i, v in enumerate(values, start=1):
             cell = ws.cell(row=r, column=i, value=v)
             cell.border = thin_border
+        if coords:
+            coord_cell = ws.cell(row=r, column=8)
+            coord_cell.hyperlink = link
+            coord_cell.font = link_font
+            link_cell = ws.cell(row=r, column=9)
+            link_cell.hyperlink = link
+            link_cell.font = link_font
         r += 1
     for col, w in zip("ABCDEFGHI", [12, 8, 24, 10, 11, 40, 30, 30, 44]):
         ws.column_dimensions[col].width = w
@@ -903,6 +911,10 @@ def export_xlsx(
         for i, v in enumerate(values, start=1):
             cell = ws2.cell(row=r, column=i, value=v)
             cell.border = thin_border
+        if coords:
+            coord_cell = ws2.cell(row=r, column=7)
+            coord_cell.hyperlink = f"https://www.google.com/maps?q={row['lat']},{row['lng']}"
+            coord_cell.font = link_font
         r += 1
     for col, w in zip("ABCDEFGH", [17, 24, 10, 12, 52, 30, 24, 11]):
         ws2.column_dimensions[col].width = w
