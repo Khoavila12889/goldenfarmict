@@ -115,6 +115,8 @@ export default function Todos() {
   const [formPriority, setFormPriority] = useState('medium')
   const [formDueDate, setFormDueDate] = useState('')
   const [dueDateError, setDueDateError] = useState('')
+  const [formStartDate, setFormStartDate] = useState('')
+  const [startDateError, setStartDateError] = useState('')
   const [formTags, setFormTags] = useState('')
   const [formSubtasks, setFormSubtasks] = useState([])
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
@@ -238,6 +240,8 @@ export default function Todos() {
     setFormPriority('medium')
     setFormDueDate('')
     setDueDateError('')
+    setFormStartDate(new Date().toISOString().split('T')[0])
+    setStartDateError('')
     setFormTags('')
     setFormSubtasks([])
     setShowModal(true)
@@ -253,6 +257,8 @@ export default function Todos() {
     setFormPriority(todo.priority)
     setFormDueDate(todo.due_date || '')
     setDueDateError('')
+    setFormStartDate(todo.start_date || '')
+    setStartDateError('')
     setFormTags(todo.tags || '')
     setFormSubtasks(todo.subtasks ? todo.subtasks.map(s => ({ ...s })) : [])
     setShowModal(true)
@@ -272,6 +278,8 @@ export default function Todos() {
     if (!formTitle.trim()) return
     const dueErr = validateDueDate(formDueDate)
     if (dueErr) { setDueDateError(dueErr); return; }
+    const startErr = validateStartDate(formStartDate, formDueDate)
+    if (startErr) { setStartDateError(startErr); return; }
 
     const selectedEmp = employees.find(e => String(e.employee_code) === String(formAssigneeCode))
     const isPersonal = formScope === 'personal'
@@ -284,6 +292,7 @@ export default function Todos() {
       assignee_name: isPersonal ? userName : (selectedEmp ? selectedEmp.full_name : ''),
       priority: formPriority,
       due_date: formDueDate,
+      start_date: formStartDate,
       tags: formTags,
       subtasks: formSubtasks.filter(s => s.title.trim())
     }
@@ -326,6 +335,18 @@ export default function Todos() {
   const handleDueDateChange = (raw) => {
     setFormDueDate(raw)
     setDueDateError(validateDueDate(raw))
+    setStartDateError(validateStartDate(formStartDate, raw))
+  }
+
+  const validateStartDate = (startStr, dueStr) => {
+    if (!startStr || !/^\d{4}-\d{2}-\d{2}$/.test(startStr)) return ''
+    if (dueStr && /^\d{4}-\d{2}-\d{2}$/.test(dueStr) && startStr > dueStr) return 'Ngày bắt đầu không thể sau hạn hoàn thành!'
+    return ''
+  }
+
+  const handleStartDateChange = (raw) => {
+    setFormStartDate(raw)
+    setStartDateError(validateStartDate(raw, formDueDate))
   }
 
   const handleAddSubtask = () => {
@@ -800,8 +821,8 @@ export default function Todos() {
             const collapsed = collapsedGroups.has(groupName)
             return <div className="todo-table-group" key={groupName}>
               <button className="todo-table-group-head" onClick={() => setCollapsedGroups(prev => { const next = new Set(prev); next.has(groupName) ? next.delete(groupName) : next.add(groupName); return next })}><ChevronRight size={15} style={{ transform: collapsed ? 'none' : 'rotate(90deg)' }} /><span>{groupName}</span><b>{groupTodos.length}</b></button>
-              {!collapsed && <div className="todo-table-scroll"><table className="todo-table"><thead><tr><th>Tiêu đề</th><th>Người nhận</th><th>Trạng thái</th><th>Ưu tiên</th><th>Hạn chót</th><th>Ngày hoàn thành</th><th>Tiến độ</th></tr></thead><tbody>
-                {groupTodos.map(todo => { const timing = getCompletionTiming(todo.due_date, todo.completed_at); return <tr key={todo.id} onClick={() => openTodoDetail(todo)}><td><strong>{todo.title}</strong>{todo.description && <small>{todo.description}</small>}</td><td>{todo.assignee_name || todo.creator_name || 'Chưa giao'}</td><td><span className={`todo-table-status status-${columnIdForTodo(todo)}`}>{todoStatusLabel(todo)}</span></td><td><span className={`badge-priority priority-${todo.priority}`}>{todo.priority}</span></td><td className={isOverdue(todo.due_date, todo.status) ? 'todo-overdue-text' : ''}>{todo.due_date ? formatDate(todo.due_date) : '—'}</td><td>{todo.completed_at ? formatDate(String(todo.completed_at).replace('T', ' ')) : '—'}</td><td>{timing ? <span className={`completion-timing-badge ${completionTimingClass(timing)}`}>{timing}</span> : '—'}</td></tr> })}
+              {!collapsed && <div className="todo-table-scroll"><table className="todo-table"><thead><tr><th>Tiêu đề</th><th>Người nhận</th><th>Trạng thái</th><th>Ưu tiên</th><th>Ngày bắt đầu</th><th>Hạn chót</th><th>Ngày hoàn thành</th><th>Tiến độ</th></tr></thead><tbody>
+                {groupTodos.map(todo => { const timing = getCompletionTiming(todo.due_date, todo.completed_at); return <tr key={todo.id} onClick={() => openTodoDetail(todo)}><td><strong>{todo.title}</strong>{todo.description && <small>{todo.description}</small>}</td><td>{todo.assignee_name || todo.creator_name || 'Chưa giao'}</td><td><span className={`todo-table-status status-${columnIdForTodo(todo)}`}>{todoStatusLabel(todo)}</span></td><td><span className={`badge-priority priority-${todo.priority}`}>{todo.priority}</span></td><td>{todo.start_date ? formatDate(todo.start_date) : '—'}</td><td className={isOverdue(todo.due_date, todo.status) ? 'todo-overdue-text' : ''}>{todo.due_date ? formatDate(todo.due_date) : '—'}</td><td>{todo.completed_at ? formatDate(String(todo.completed_at).replace('T', ' ')) : '—'}</td><td>{timing ? <span className={`completion-timing-badge ${completionTimingClass(timing)}`}>{timing}</span> : '—'}</td></tr> })}
               </tbody></table></div>}
             </div>
           })}
@@ -966,7 +987,7 @@ export default function Todos() {
                   <h2>{viewingTodo.title}</h2>
                   <div className="todo-meta-row">
                     <span className="todo-meta-item"><User size={15}/> <strong>Người nhận:</strong> {viewingTodo.assignee_name || 'Chưa giao'}</span>
-                    <span className="todo-meta-item"><Calendar size={15}/> <strong>Hạn:</strong> {viewingTodo.due_date ? formatDate(viewingTodo.due_date) : 'Không có hạn'}</span>
+                    <span className="todo-meta-item"><Calendar size={15}/> <strong>Bắt đầu:</strong> {viewingTodo.start_date ? formatDate(viewingTodo.start_date) : '—'}</span><span className="todo-meta-item"><Calendar size={15}/> <strong>Hạn:</strong> {viewingTodo.due_date ? formatDate(viewingTodo.due_date) : 'Không có hạn'}</span>
                     {viewingTodo.completed_at && <span className="todo-meta-item todo-detail-completion"><CheckCircle2 size={15}/> <strong>Hoàn thành:</strong> {formatDate(String(viewingTodo.completed_at).replace('T', ' '))}{getCompletionTiming(viewingTodo.due_date, viewingTodo.completed_at) && <span className={`completion-timing-badge ${completionTimingClass(getCompletionTiming(viewingTodo.due_date, viewingTodo.completed_at))}`}>{getCompletionTiming(viewingTodo.due_date, viewingTodo.completed_at)}</span>}</span>}
                     <span className={`badge-scope`}><Building size={12}/> {viewingTodo.department || 'Cá nhân'}</span>
                     {isPendingApproval(viewingTodo) && (
@@ -1279,6 +1300,19 @@ export default function Todos() {
                 </div>
 
                 <div className="form-row">
+                  <div className="form-group">
+                    <label>Ngày bắt đầu (Start Date)</label>
+                    <input
+                      type="date"
+                      className={`form-control${startDateError ? ' is-error' : ''}`}
+                      value={formStartDate || ''}
+                      onChange={(e) => handleStartDateChange(e.target.value)}
+                    />
+                    {startDateError && (
+                      <div className="due-date-error">⚠️ {startDateError}</div>
+                    )}
+                  </div>
+
                   <div className="form-group">
                     <label>Hạn hoàn thành (Due Date)</label>
                     <input

@@ -59,6 +59,7 @@ class TodoCreate(BaseModel):
     assignee_name: Optional[str] = ""
     priority: Optional[str] = "medium"
     due_date: Optional[str] = ""
+    start_date: Optional[str] = ""
     tags: Optional[str] = ""
     subtasks: Optional[List[SubTaskItem]] = []
 
@@ -72,6 +73,7 @@ class TodoUpdate(BaseModel):
     status: Optional[str] = None
     priority: Optional[str] = None
     due_date: Optional[str] = None
+    start_date: Optional[str] = None
     tags: Optional[str] = None
     subtasks: Optional[List[SubTaskItem]] = None
 
@@ -308,7 +310,7 @@ def export_todos_report(
     ws2.sheet_properties.tabColor = "70AD47"
 
     detail_headers = ["STT", "Tiêu đề", "Người tạo", "Người nhận", "Phòng ban",
-                      "Phạm vi", "Trạng thái", "Độ ưu tiên", "Hạn chót", "Subtask",
+                      "Phạm vi", "Trạng thái", "Độ ưu tiên", "Hạn chót", "Ngày bắt đầu", "Subtask",
                       "Tags", "Ngày tạo"]
     header_row = 1
     for ci, h in enumerate(detail_headers, 1):
@@ -330,6 +332,12 @@ def export_todos_report(
                 due = datetime.datetime.strptime(due[:10], "%Y-%m-%d").strftime("%d/%m/%Y")
             except Exception:
                 pass
+        start = t.get("start_date", "")
+        if start and len(start) >= 10:
+            try:
+                start = datetime.datetime.strptime(start[:10], "%Y-%m-%d").strftime("%d/%m/%Y")
+            except Exception:
+                pass
         created = t.get("created_at", "")
         if created and len(created) >= 10:
             try:
@@ -347,6 +355,7 @@ def export_todos_report(
             status_map.get(t.get("status", ""), t.get("status", "")),
             prio_map.get(t.get("priority", ""), t.get("priority", "")),
             due,
+            start,
             f"{t.get('subtask_done', 0)}/{t.get('subtask_count', 0)}",
             t.get("tags", ""),
             created,
@@ -445,9 +454,9 @@ def create_todo(
     todo_id = insert("""
         INSERT INTO todos (
             title, description, scope, department, creator_code, creator_name,
-            assignee_code, assignee_name, status, priority, due_date, tags, is_dept_approved
+            assignee_code, assignee_name, status, priority, due_date, start_date, tags, is_dept_approved
         ) VALUES (:title, :description, :scope, :department, :creator_code, :creator_name,
-                  :assignee_code, :assignee_name, 'todo', :priority, :due_date, :tags, :is_dept_approved)
+                  :assignee_code, :assignee_name, 'todo', :priority, :due_date, :start_date, :tags, :is_dept_approved)
         RETURNING id
     """, {
         "title": data.title,
@@ -460,6 +469,7 @@ def create_todo(
         "assignee_name": assignee_name,
         "priority": data.priority or "medium",
         "due_date": data.due_date or "",
+        "start_date": data.start_date or "",
         "tags": data.tags or "",
         "is_dept_approved": is_dept_approved
     })
@@ -609,6 +619,9 @@ def update_todo(
     if data.due_date is not None:
         update_fields.append("due_date = :due_date")
         params['due_date'] = data.due_date
+    if data.start_date is not None:
+        update_fields.append("start_date = :start_date")
+        params['start_date'] = data.start_date
     if data.tags is not None:
         update_fields.append("tags = :tags")
         params['tags'] = data.tags
