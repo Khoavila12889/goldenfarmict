@@ -92,7 +92,7 @@ khớp nhân viên chính xác ngay từ nguồn.
 Theo cách nhân viên siêu thị làm việc thực tế (đến điểm: chia sẻ vị trí +
 check-in ghi tên cửa hàng; rời điểm: check-out + vị trí + tên cửa hàng), tổng
 hợp chấm công gộp tín hiệu theo **lượt ghé**: cùng người/group/ngày, hai tín
-hiệu liên tiếp cách nhau dưới **45 phút** là cùng một lượt — hiển thị **1 box
+hiệu liên tiếp cách nhau dưới **45 phút** là cùng một lượt (ngoại lệ từ 2026-11-30: tín hiệu vị trí cách điểm vị trí trước trong lượt quá **200 m** thì tách lượt mới — nhân viên đã sang cửa hàng khác, để ghi nhận đúng từng sự kiện vị trí) — hiển thị **1 box
 cho 1 lượt**. Giờ IN = tín hiệu đầu lượt (vị trí 1), giờ OUT = tín hiệu cuối
 lượt (vị trí 2), Thời gian = OUT − IN của lượt. Một người đi nhiều cửa hàng
 trong ngày sẽ có nhiều box (đánh dấu Lượt 1/2, 2/2...). Tab Chi tiết sự kiện
