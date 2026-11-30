@@ -25,6 +25,7 @@ kèm sự kiện đầu/cuối ngày và mốc check-in/check-out rõ ràng (n�
   export của module Công việc (todos).
 """
 import io
+import math
 import re
 import unicodedata
 from datetime import datetime
@@ -174,12 +175,35 @@ def _fetch_events(where: str, params: dict, limit: int, offset: int):
 
 
 VISIT_GAP_MINUTES = 45
+VISIT_SPLIT_METERS = 200
+
+
+def _dist_m(lat1, lng1, lat2, lng2):
+    """Khoang cach giua hai toa do (met) - haversine."""
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def _moved_too_far(current, sig):
+    """Tin hieu vi tri moi cach diem vi tri gan nhat trong luot qua xa
+    -> da sang cua hang khac, tach luot moi du chua qua 45 phut."""
+    if sig["record_type"] != "vitri" or sig["lat"] is None or sig["lng"] is None:
+        return False
+    if current.get("_last_lat") is None or current.get("_last_lng") is None:
+        return False
+    return _dist_m(
+        current["_last_lat"], current["_last_lng"], sig["lat"], sig["lng"]
+    ) > VISIT_SPLIT_METERS
 
 
 def _fetch_visits(where: str, params: dict):
     """Gộp tín hiệu chấm công thành từng LƯỢT GHÉ (một box = một lượt ghé
     cửa hàng): cùng người, cùng group, cùng ngày; hai tín hiệu liên tiếp
-    cách nhau dưới VISIT_GAP_MINUTES phút thì cùng một lượt. Tên cửa hàng
+    cách nhau dưới VISIT_GAP_MINUTES phút thì cùng một lượt; NGOẠI LỆ: tín hiệu vị trí cách điểm vị trí trước trong lượt quá VISIT_SPLIT_METERS mét thì tách lượt mới (đã sang cửa hàng khác). Tên cửa hàng
     hiển thị = tên đã sửa tay (attendance_visit_notes) nếu có, không thì
     tên trích từ tin check-in/check-out trong lượt."""
     summary_where = (
@@ -215,6 +239,8 @@ def _fetch_visits(where: str, params: dict):
         if not new_visit:
             gap_min = (sig["created_at"] - current["_last_signal"]).total_seconds() / 60.0
             new_visit = gap_min > VISIT_GAP_MINUTES
+            if not new_visit:
+                new_visit = _moved_too_far(current, sig)
         if new_visit:
             counters[key] = counters.get(key, 0) + 1
             current = {
@@ -230,7 +256,7 @@ def _fetch_visits(where: str, params: dict):
                 "first_at": sig["created_at"], "last_at": sig["created_at"],
                 "first_type": sig["record_type"], "last_type": sig["record_type"],
                 "events": 0, "checkins": 0, "checkouts": 0, "vitris": 0,
-                "_places": [], "lat": None, "lng": None,
+                "_places": [], "lat": None, "lng": None, "_last_lat": None, "_last_lng": None,
             }
             visits.append(current)
         current["_last_signal"] = sig["created_at"]
@@ -245,6 +271,8 @@ def _fetch_visits(where: str, params: dict):
             current["vitris"] += 1
             if current["lat"] is None and sig["lat"] is not None:
                 current["lat"], current["lng"] = sig["lat"], sig["lng"]
+            if sig["lat"] is not None:
+                current["_last_lat"], current["_last_lng"] = sig["lat"], sig["lng"]
         place = (sig["place"] or "").strip()
         if place and place not in current["_places"]:
             current["_places"].append(place)
@@ -259,7 +287,7 @@ def _fetch_visits(where: str, params: dict):
         override = overrides.get((v["src"], v["first_record_id"]))
         v["place_edited"] = override is not None
         v["places"] = override if override is not None else ("; ".join(v["_places"]) or None)
-        del v["_key"], v["_last_signal"], v["_places"]
+        del v["_key"], v["_last_signal"], v["_places"], v["_last_lat"], v["_last_lng"]
     visits.sort(key=lambda v: (str(v["day"]), v["group_name"], v["sender_name"], v["first_at"]))
     visits.sort(key=lambda v: str(v["day"]), reverse=True)
     return visits
@@ -405,6 +433,8 @@ def _fetch_visit_feed(where: str, params: dict):
         if not new_visit:
             gap_min = (sig["created_at"] - current["_last_signal"]).total_seconds() / 60.0
             new_visit = gap_min > VISIT_GAP_MINUTES
+            if not new_visit:
+                new_visit = _moved_too_far(current, sig)
         if new_visit:
             counters[key] = counters.get(key, 0) + 1
             current = {
@@ -421,7 +451,7 @@ def _fetch_visit_feed(where: str, params: dict):
                 "first_at": sig["created_at"], "last_at": sig["created_at"],
                 "first_type": sig["record_type"], "last_type": sig["record_type"],
                 "events": 0, "checkins": 0, "checkouts": 0, "vitris": 0,
-                "_places": [], "lat": None, "lng": None,
+                "_places": [], "lat": None, "lng": None, "_last_lat": None, "_last_lng": None,
                 "signals": [],
             }
             boxes.append(current)
@@ -437,6 +467,8 @@ def _fetch_visit_feed(where: str, params: dict):
             current["vitris"] += 1
             if current["lat"] is None and sig["lat"] is not None:
                 current["lat"], current["lng"] = sig["lat"], sig["lng"]
+            if sig["lat"] is not None:
+                current["_last_lat"], current["_last_lng"] = sig["lat"], sig["lng"]
         place = (sig["place"] or "").strip()
         if place and place not in current["_places"]:
             current["_places"].append(place)
@@ -459,7 +491,7 @@ def _fetch_visit_feed(where: str, params: dict):
         override = overrides.get((b["src"], b["first_record_id"]))
         b["place_edited"] = override is not None
         b["places"] = override if override is not None else ("; ".join(b["_places"]) or None)
-        del b["_key"], b["_last_signal"], b["_places"]
+        del b["_key"], b["_last_signal"], b["_places"], b["_last_lat"], b["_last_lng"]
         feed.append(b)
     for e in events:
         if (e["src"], e["id"]) not in consumed:
