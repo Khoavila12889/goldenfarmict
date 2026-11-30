@@ -21,8 +21,10 @@ kèm sự kiện đầu/cuối ngày và mốc check-in/check-out rõ ràng (n�
 - Quyền: admin luôn xem được; vai trò khác cần quyền module "attendance"
   (can_view/can_edit) qua trang Phân quyền — cùng khuôn wa/zalo-records.
 - Xuất .xlsx: GET /api/attendance/export.xlsx theo ĐÚNG bộ lọc đang chọn,
-  2 sheet "ChamCong" (tổng hợp) + "SuKien" (chi tiết), style openpyxl như
-  export của module Công việc (todos).
+  2 sheet "ChamCong" + "SuKien" (chi tiết), style openpyxl như export của
+  module Công việc (todos). Từ 2026-11-30 (chủ hệ thống chốt): sheet
+  ChamCong là danh sách sự kiện PHẲNG — một dòng = một sự kiện theo giờ,
+  KHÔNG suy IN/OUT từ lượt ghé; tên cửa hàng ghép từ tin chữ đi kèm.
 """
 import io
 import math
@@ -770,7 +772,6 @@ def export_xlsx(
 ):
     _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
     where, params = _build_filters(source, group_name, q, types, date_from, date_to)
-    summary_rows = _fetch_visits(where, params)
     event_rows = _fetch_events(where, params, EXPORT_LIMIT, 0)
 
     from openpyxl import Workbook
@@ -801,51 +802,65 @@ def export_xlsx(
 
     wb = Workbook()
 
-    # ── Sheet 1: Tổng hợp chấm công ──
+    # ── Sheet 1: Danh sách sự kiện phẳng (một dòng = một sự kiện) ──
+    # Logic chủ hệ thống chốt 2026-11-30: chưa dùng IN/OUT — user gửi sự
+    # kiện gì ghi đúng sự kiện đó theo giờ; tên cửa hàng ghép từ tin chữ
+    # đi kèm (xem _pair_vitri_places).
     ws = wb.active
     ws.title = "ChamCong"
     ws.sheet_properties.tabColor = "4472C4"
-    ws.merge_cells("A1:J1")
+    ws.merge_cells("A1:I1")
     ws["A1"] = "THỐNG KÊ CHẤM CÔNG — ZALO & WHATSAPP"
     ws["A1"].font = title_font
-    ws.merge_cells("A2:J2")
+    ws.merge_cells("A2:I2")
     ws["A2"] = f"{scope} | Ngày xuất: {exported_at}"
     ws["A2"].font = sub_font
     headers = [
-        "Ngày", "Nhân viên", "Mã NV", "Giờ IN", "Loại IN",
-        "Giờ OUT", "Loại OUT", "Thời gian (giờ:phút)",
-        "Số tin (check-in/check-out/vị trí)", "Địa điểm",
+        "Ngày", "Giờ", "Nhân viên", "Mã NV", "Loại",
+        "Nội dung", "Địa điểm", "Toạ độ", "Link bản đồ",
     ]
     for i, h in enumerate(headers, start=1):
         ws.cell(row=4, column=i, value=h)
     style_header(ws, 4, len(headers))
     type_label = {"checkin": "Check-in", "checkout": "Check-out", "vitri": "Vị trí"}
+    flat = [
+        row for row in event_rows
+        if row["record_type"] in ("checkin", "checkout", "vitri")
+        and row["status"] != "huy"
+    ]
+    flat.sort(key=lambda row: (
+        _vn_day_of(row["created_at"]),
+        row.get("employee_name") or row["sender_name"],
+        row["created_at"],
+    ))
     r = 5
-    for row in summary_rows:
-        first_vn = _vn(row["first_at"])
-        last_vn = _vn(row["last_at"])
-        first_type = type_label.get(row.get("first_type"), "")
-        last_type = type_label.get(row.get("last_type"), "")
-        dur = row.get("duration_minutes")
-        dur_text = f"{int(dur) // 60}:{int(dur) % 60:02d}" if dur is not None else ""
+    for row in flat:
+        at = _vn(row["created_at"])
+        coords = ""
+        link = ""
+        if row.get("lat") is not None and row.get("lng") is not None:
+            coords = f"{row['lat']}, {row['lng']}"
+            link = f"https://www.google.com/maps?q={row['lat']},{row['lng']}"
         values = [
-            row["day"].strftime("%d/%m/%Y") if row.get("day") else "",
+            at.strftime("%d/%m/%Y") if at else "",
+            at.strftime("%H:%M") if at else "",
             row.get("employee_name") or row["sender_name"],
             row.get("employee_code") or "",
-            first_vn.strftime("%H:%M") if first_vn else "",
-            first_type,
-            last_vn.strftime("%H:%M") if last_vn else "",
-            last_type,
-            dur_text,
-            f"{row['events']} ({row['checkins']}/{row['checkouts']}/{row['vitris']})",
-            row.get("places") or "",
+            type_label.get(row["record_type"], row["record_type"]),
+            (row.get("content") or "") if row["record_type"] != "vitri" else "",
+            row.get("place") or "",
+            coords,
+            link,
         ]
         for i, v in enumerate(values, start=1):
             cell = ws.cell(row=r, column=i, value=v)
             cell.border = thin_border
         r += 1
-    for col, w in zip("ABCDEFGHIJ", [12, 24, 10, 10, 11, 10, 11, 14, 17, 34]):
+    for col, w in zip("ABCDEFGHI", [12, 8, 24, 10, 11, 40, 30, 30, 44]):
         ws.column_dimensions[col].width = w
+    if r > 5:
+        ws.auto_filter.ref = f"A4:I{r - 1}"
+    ws.freeze_panes = "A5"
 
     # ── Sheet 2: Chi tiết sự kiện ──
     ws2 = wb.create_sheet("SuKien")
@@ -891,62 +906,6 @@ def export_xlsx(
         r += 1
     for col, w in zip("ABCDEFGH", [17, 24, 10, 12, 52, 30, 24, 11]):
         ws2.column_dimensions[col].width = w
-
-    # ── Sheet 3: Danh sách sự kiện phẳng để lọc/đối chiếu trên Zalo ──
-    # Một dòng = một sự kiện; chỉ lấy các trường phòng ban cần lúc này:
-    # nhân viên, ngày, giờ, vị trí. Chưa dùng các trường IN/OUT.
-    ws3 = wb.create_sheet("SuKienLoc")
-    ws3.sheet_properties.tabColor = "FFC000"
-    ws3.merge_cells("A1:H1")
-    ws3["A1"] = "DANH SÁCH SỰ KIỆN — LỌC / ĐỐI CHIẾU ZALO"
-    ws3["A1"].font = title_font
-    ws3.merge_cells("A2:H2")
-    ws3["A2"] = f"{scope} | Ngày xuất: {exported_at}"
-    ws3["A2"].font = sub_font
-    headers3 = [
-        "Ngày", "Giờ", "Nhân viên", "Mã NV", "Loại",
-        "Địa điểm", "Toạ độ", "Link bản đồ",
-    ]
-    for i, h in enumerate(headers3, start=1):
-        ws3.cell(row=4, column=i, value=h)
-    style_header(ws3, 4, len(headers3))
-    flat = [
-        row for row in event_rows
-        if row["record_type"] in ("checkin", "checkout", "vitri")
-        and row["status"] != "huy"
-    ]
-    flat.sort(key=lambda row: (
-        _vn_day_of(row["created_at"]),
-        row.get("employee_name") or row["sender_name"],
-        row["created_at"],
-    ))
-    r = 5
-    for row in flat:
-        at = _vn(row["created_at"])
-        coords = ""
-        link = ""
-        if row.get("lat") is not None and row.get("lng") is not None:
-            coords = f"{row['lat']}, {row['lng']}"
-            link = f"https://www.google.com/maps?q={row['lat']},{row['lng']}"
-        values = [
-            at.strftime("%d/%m/%Y") if at else "",
-            at.strftime("%H:%M") if at else "",
-            row.get("employee_name") or row["sender_name"],
-            row.get("employee_code") or "",
-            type_label.get(row["record_type"], row["record_type"]),
-            row.get("place") or "",
-            coords,
-            link,
-        ]
-        for i, v in enumerate(values, start=1):
-            cell = ws3.cell(row=r, column=i, value=v)
-            cell.border = thin_border
-        r += 1
-    for col, w in zip("ABCDEFGH", [12, 8, 24, 10, 11, 30, 30, 44]):
-        ws3.column_dimensions[col].width = w
-    if r > 5:
-        ws3.auto_filter.ref = f"A4:H{r - 1}"
-    ws3.freeze_panes = "A5"
 
     buf = io.BytesIO()
     wb.save(buf)

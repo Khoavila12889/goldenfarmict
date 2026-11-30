@@ -39,9 +39,11 @@ chính xác, chỉ còn ở bản ghi WhatsApp cũ/bản ghi lỗi).
 `GET /api/attendance/export.xlsx` — theo đúng bộ lọc đang chọn, tối đa
 10.000 dòng mỗi phần. Hai sheet:
 
-- `ChamCong`: Ngày, Nhân viên, Giờ IN + Loại IN, Giờ OUT + Loại OUT,
-  Thời gian (giờ:phút), Số sự kiện (CI/CO/Vị trí), Địa điểm. Giờ theo
-  Asia/Ho_Chi_Minh. Không có cột Nguồn/Group —
+- `ChamCong`: danh sách sự kiện PHẲNG (từ 2026-11-30, chủ hệ thống chốt
+  bỏ IN/OUT): Ngày, Giờ, Nhân viên, Mã NV, Loại, Nội dung, Địa điểm,
+  Toạ độ, Link bản đồ — một dòng = một sự kiện, xếp ngày → nhân viên →
+  giờ, có bộ lọc + đóng băng tiêu đề. Giờ theo Asia/Ho_Chi_Minh.
+  Không có cột Nguồn/Group —
   group đang lọc nằm ở dòng phạm vi đầu sheet (chủ hệ thống yêu cầu
   2026-11-20: nguồn/group hiển thị ở tiêu đề trang, không lặp theo dòng).
 - `SuKien`: Thời gian, Nhân viên, Loại, Tiêu đề/Nội dung, Địa điểm,
