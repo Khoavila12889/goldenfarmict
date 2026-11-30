@@ -823,6 +823,62 @@ def export_xlsx(
     for col, w in zip("ABCDEFGH", [17, 24, 10, 12, 52, 30, 24, 11]):
         ws2.column_dimensions[col].width = w
 
+    # ── Sheet 3: Danh sách sự kiện phẳng để lọc/đối chiếu trên Zalo ──
+    # Một dòng = một sự kiện; chỉ lấy các trường phòng ban cần lúc này:
+    # nhân viên, ngày, giờ, vị trí. Chưa dùng các trường IN/OUT.
+    ws3 = wb.create_sheet("SuKienLoc")
+    ws3.sheet_properties.tabColor = "FFC000"
+    ws3.merge_cells("A1:H1")
+    ws3["A1"] = "DANH SÁCH SỰ KIỆN — LỌC / ĐỐI CHIẾU ZALO"
+    ws3["A1"].font = title_font
+    ws3.merge_cells("A2:H2")
+    ws3["A2"] = f"{scope} | Ngày xuất: {exported_at}"
+    ws3["A2"].font = sub_font
+    headers3 = [
+        "Ngày", "Giờ", "Nhân viên", "Mã NV", "Loại",
+        "Địa điểm", "Toạ độ", "Link bản đồ",
+    ]
+    for i, h in enumerate(headers3, start=1):
+        ws3.cell(row=4, column=i, value=h)
+    style_header(ws3, 4, len(headers3))
+    flat = [
+        row for row in event_rows
+        if row["record_type"] in ("checkin", "checkout", "vitri")
+        and row["status"] != "huy"
+    ]
+    flat.sort(key=lambda row: (
+        _vn_day_of(row["created_at"]),
+        row.get("employee_name") or row["sender_name"],
+        row["created_at"],
+    ))
+    r = 5
+    for row in flat:
+        at = _vn(row["created_at"])
+        coords = ""
+        link = ""
+        if row.get("lat") is not None and row.get("lng") is not None:
+            coords = f"{row['lat']}, {row['lng']}"
+            link = f"https://www.google.com/maps?q={row['lat']},{row['lng']}"
+        values = [
+            at.strftime("%d/%m/%Y") if at else "",
+            at.strftime("%H:%M") if at else "",
+            row.get("employee_name") or row["sender_name"],
+            row.get("employee_code") or "",
+            type_label.get(row["record_type"], row["record_type"]),
+            row.get("place") or "",
+            coords,
+            link,
+        ]
+        for i, v in enumerate(values, start=1):
+            cell = ws3.cell(row=r, column=i, value=v)
+            cell.border = thin_border
+        r += 1
+    for col, w in zip("ABCDEFGH", [12, 8, 24, 10, 11, 30, 30, 44]):
+        ws3.column_dimensions[col].width = w
+    if r > 5:
+        ws3.auto_filter.ref = f"A4:H{r - 1}"
+    ws3.freeze_panes = "A5"
+
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
