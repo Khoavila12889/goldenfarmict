@@ -166,12 +166,65 @@ def _build_filters(source: str, group_name: str, q: str, types: str,
     return where, params
 
 
+
+NAME_PAIR_MINUTES = 15
+
+
+def _pair_vitri_places(events):
+    """Ghép TÊN cho sự kiện vị trí chưa có tên: nhân viên thường gửi kèm một
+    tin chữ ngắn ghi tên cửa hàng ngay trước/sau khi chia sẻ vị trí; các tin
+    đó được bot ghi thành 'thongbao'. Lấy tin thongbao gần nhất (±15 phút,
+    cùng nguồn/group/người/ngày) làm tên (place) cho sự kiện vị trí."""
+    names = {}
+    for e in events:
+        if e["record_type"] == "thongbao" and (e.get("content") or "").strip():
+            key = (str(_vn_day_of(e["created_at"])), e["src"],
+                   e["group_name"], e["sender_key"])
+            names.setdefault(key, []).append(e)
+    if not names:
+        return events
+    for e in events:
+        if e["record_type"] != "vitri" or (e.get("place") or "").strip():
+            continue
+        key = (str(_vn_day_of(e["created_at"])), e["src"],
+               e["group_name"], e["sender_key"])
+        best = None
+        best_gap = None
+        for n in names.get(key, []):
+            gap = abs((n["created_at"] - e["created_at"]).total_seconds()) / 60.0
+            if gap <= NAME_PAIR_MINUTES and (best_gap is None or gap < best_gap):
+                best, best_gap = n, gap
+        if best is not None:
+            e["place"] = (best.get("content") or "").strip()
+    return events
+
+
+def _paired_name_for_window(name_index, v, window_minutes):
+    """Tên cửa hàng ghép cho một lượt ghé chưa có tên: tin thongbao của cùng
+    người/group/ngày nằm trong cửa sổ lượt ±window phút, lấy tin gần nhất."""
+    key = (str(v["day"]), v["src"], v["group_name"], v["sender_key"])
+    best = None
+    best_gap = None
+    for n in name_index.get(key, []):
+        at = n["created_at"]
+        if at < v["first_at"]:
+            gap = (v["first_at"] - at).total_seconds() / 60.0
+        elif at > v["last_at"]:
+            gap = (at - v["last_at"]).total_seconds() / 60.0
+        else:
+            gap = 0.0
+        if gap <= window_minutes and (best_gap is None or gap < best_gap):
+            best, best_gap = n, gap
+    return (best.get("content") or "").strip() if best else None
+
+
 def _fetch_events(where: str, params: dict, limit: int, offset: int):
-    return fetchall(
+    rows = fetchall(
         f"SELECT {_EVENT_COLS} FROM ({_UNION}) u {_JOINS} WHERE {where} "
         "ORDER BY u.created_at DESC LIMIT :limit OFFSET :offset",
         {**params, "limit": limit, "offset": offset},
     )
+    return _pair_vitri_places(rows)
 
 
 VISIT_GAP_MINUTES = 45
@@ -230,6 +283,20 @@ def _fetch_visits(where: str, params: dict):
             "SELECT source, record_id, place FROM attendance_visit_notes", {}
         )
     }
+    name_rows = fetchall(
+        f"""
+        SELECT (u.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+               u.src, u.group_name, u.sender_key, u.content, u.created_at
+        FROM ({_UNION}) u {_JOINS}
+        WHERE ({where}) AND u.record_type = 'thongbao' AND u.status <> 'huy'
+        """,
+        params,
+    )
+    name_index = {}
+    for n in name_rows:
+        if (n.get("content") or "").strip():
+            k = (str(n["day"]), n["src"], n["group_name"], n["sender_key"])
+            name_index.setdefault(k, []).append(n)
     visits = []
     counters = {}
     current = None
@@ -287,6 +354,8 @@ def _fetch_visits(where: str, params: dict):
         override = overrides.get((v["src"], v["first_record_id"]))
         v["place_edited"] = override is not None
         v["places"] = override if override is not None else ("; ".join(v["_places"]) or None)
+        if not v["places"] and name_index:
+            v["places"] = _paired_name_for_window(name_index, v, NAME_PAIR_MINUTES)
         del v["_key"], v["_last_signal"], v["_places"], v["_last_lat"], v["_last_lng"]
     visits.sort(key=lambda v: (str(v["day"]), v["group_name"], v["sender_name"], v["first_at"]))
     visits.sort(key=lambda v: str(v["day"]), reverse=True)

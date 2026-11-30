@@ -70,7 +70,7 @@ const codeLine = r => r.employee_code
 const empLabel = e => `${e.employee_code} — ${e.full_name}${e.department ? ' — ' + e.department : ''}`
 
 export default function Attendance() {
-  const [view, setView] = useState('summary')
+  const [view, setView] = useState('events')
   const [groups, setGroups] = useState([])
   const [groupName, setGroupName] = useState('')
   const [query, setQuery] = useState('')
