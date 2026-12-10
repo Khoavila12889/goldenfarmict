@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { X, Loader2, AlertCircle, RefreshCw } from 'lucide-react'
-import { getOnlyOfficeConfig } from '../services/api'
+import { getOnlyOfficeConfig, getServerOrigin } from '../services/api'
 
 const EDITOR_SLOT_ID = 'onlyoffice-editor-placeholder'
 const INIT_TIMEOUT_MS = 25000
@@ -110,7 +110,10 @@ export default function OnlyOfficeViewer({ file, configId, isOpen, onClose, getC
   // ── Load DocsAPI script ────────────────────────────────────────
   useEffect(() => {
     if (!editorConfig || !isOpen) return
-    const apiUrl = editorConfig._docsApiUrl
+    let apiUrl = editorConfig._docsApiUrl
+    // Backend tra URL tuong doi (/onlyoffice/...): web OK nhung app native
+    // origin https://localhost se tai that bai -> ghep origin server that.
+    if (apiUrl && apiUrl.startsWith('/')) apiUrl = `${getServerOrigin()}${apiUrl}`
     if (!apiUrl) {
       setError('Thiếu cấu hình DocsAPI URL (_docsApiUrl)')
       return
