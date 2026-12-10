@@ -470,3 +470,18 @@
   clip: auto;
   white-space: nowrap;
 }
+
+/* Nut noi viewer (Craft/Tai ve/In/Dong): nam duoi thanh trang thai dien thoai */
+@media (pointer: coarse) {
+  .oov-floating-actions {
+    top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px);
+    right: 8px;
+    gap: 6px;
+  }
+  .oov-floating-actions .oov-close-btn-floating {
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+  }
+}
