@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · APK hiện tại: **1.0.13 (versionCode 14)** · Bundle OTA mới nhất: **1.0.14** (bản test: chỉ đổi số version hiển thị để kiểm chứng OTA trên máy thật) · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · APK hiện tại: **1.0.13 (versionCode 14)** · Bundle OTA mới nhất: **1.0.15** (1.0.14 là bản test: chỉ đổi số version hiển thị để kiểm chứng OTA; 1.0.15 thêm kênh thông báo `gf_alerts` có âm thanh — app tạo kênh trong push.js, server gửi kèm channel_id; bản 1.0.14 chưa từng được xác nhận áp dụng trên máy anh trước khi 1.0.15 phát hành) · Package: `com.goldenfarm.ict`
 
 ## Chiến lược cập nhật (hướng phát triển)
 

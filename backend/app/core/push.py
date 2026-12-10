@@ -255,7 +255,7 @@ def _send_fcm(sub: dict, title: str, body: str, url: str) -> bool:
                     "token": sub["endpoint"],
                     "notification": {"title": title, "body": body},
                     "data": {"url": url or "/"},
-                    "android": {"priority": "HIGH"},
+                    "android": {"priority": "HIGH", "notification": {"channel_id": "gf_alerts", "sound": "default"}},
                 }
             },
             headers={"Authorization": f"Bearer {token}"},

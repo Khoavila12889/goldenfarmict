@@ -33,6 +33,24 @@ async function initNativePush() {
     const { PushNotifications } = await import('@capacitor/push-notifications')
     const perm = await PushNotifications.requestPermissions()
     if (perm.receive !== 'granted') return
+    // Kênh thông báo có âm thanh + ưu tiên cao (banner). Trên Android, âm
+    // thanh do KÊNH quyết định, không do nội dung tin FCM — kênh mặc định
+    // của plugin trên nhiều máy Xiaomi bị im lặng. Server gửi kèm
+    // channel_id 'gf_alerts' để khớp kênh này. Kênh tạo 1 lần, thuộc tính
+    // giữ nguyên về sau (muốn đổi phải tăng id kênh mới).
+    try {
+      await PushNotifications.createChannel({
+        id: 'gf_alerts',
+        name: 'Thông báo GoldenFarm',
+        description: 'Thông báo công việc từ GoldenFarm ICT',
+        importance: 5,
+        visibility: 1,
+        sound: 'default',
+        vibration: true,
+        lights: true,
+        lightColor: '#007A61',
+      })
+    } catch { /* máy không hỗ trợ kênh — bỏ qua */ }
     await PushNotifications.addListener('registration', async (t) => {
       try { await api.post('/push/subscribe', { kind: 'fcm', token: t.value }) } catch { /* noop */ }
     })
