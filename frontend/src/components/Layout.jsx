@@ -484,18 +484,18 @@ export default function Layout() {
             overflow: hidden;
             background: rgba(255,255,255,0.045);
             border: 1px solid rgba(255,255,255,0.14);
-            border-top: 1.5px solid rgba(167,243,208,0.45);
+            border-top: 1.5px solid rgba(167,243,208,0.25);
             border-radius: 12px;
             margin: 0 12px 6px 12px;
             padding: 4px 2px;
-            box-shadow: inset 0 6px 12px -6px rgba(167,243,208,0.18);
+            box-shadow: inset 0 6px 12px -6px rgba(167,243,208,0.08);
           }
           .menu-group::before {
             content: "";
             position: absolute;
             top: 0; left: 12%; right: 12%; height: 1.5px;
-            background: linear-gradient(90deg, transparent 0%, rgba(167,243,208,0.85) 50%, transparent 100%);
-            box-shadow: 0 0 8px rgba(167,243,208,0.6);
+            background: linear-gradient(90deg, transparent 0%, rgba(167,243,208,0.45) 50%, transparent 100%);
+            box-shadow: 0 0 5px rgba(167,243,208,0.3);
             pointer-events: none;
           }
           .menu-group-icon { display: none !important; }
@@ -673,9 +673,9 @@ export default function Layout() {
           .menu-item:hover, .menu-item.active {
             color: #ffffff;
             font-weight: 600;
-            background: linear-gradient(90deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.08) 100%);
+            background: linear-gradient(90deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.05) 100%);
             border: 1px solid rgba(255,255,255,0.25);
-            box-shadow: 0 4px 15px rgba(134,239,172,0.15), inset 0 1px 1px rgba(255,255,255,0.3);
+            box-shadow: 0 4px 12px rgba(134,239,172,0.08), inset 0 1px 1px rgba(255,255,255,0.2);
             backdrop-filter: blur(8px);
           }
           .menu-item.active::before {
@@ -684,7 +684,7 @@ export default function Layout() {
             left: 0; top: 20%; height: 60%; width: 4px;
             border-radius: 0 4px 4px 0;
             background-color: #a7f3d0;
-            box-shadow: 0 0 8px #a7f3d0;
+            box-shadow: 0 0 4px rgba(167,243,208,0.7);
           }
           .sidebar-footer {
             border-top: 1px solid rgba(255,255,255,0.12);
