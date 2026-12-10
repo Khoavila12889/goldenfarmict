@@ -1433,3 +1433,74 @@
   .doc-card-download,
   .doc-card-delete { opacity: 1; }
 }
+
+/* ─── Mobile: bo cuc lai header/toolbar cho deu (2026-12-10) ──────
+   Hang 1: [Tai lieu ............ +]
+   Hang 2: [Home > breadcrumb]
+   Hang 3: [Tim file......] [Upload] [Thu muc] [Phan quyen]
+   Hang 4: [List|Grid] [OnlyOffice|Craft (gian deu)] [Lam moi]
+   Moi nut cao 40px, gap 8px, thang hang hai ben.               */
+@media (max-width: 768px) {
+  .doc-sticky-top .doc-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .doc-header-right { flex-shrink: 0; }
+  .doc-header-right .doc-btn {
+    width: 40px; height: 40px; padding: 0;
+    justify-content: center; border-radius: 10px;
+  }
+
+  .doc-sticky-top .doc-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+    padding: 0.25rem 0 0.5rem;
+  }
+  .doc-toolbar .doc-breadcrumb { flex: none; width: 100%; min-height: 24px; }
+
+  .doc-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+  }
+  /* ngat hang sau cum tim kiem/upload */
+  .doc-toolbar-actions::after {
+    content: '';
+    flex-basis: 100%;
+    height: 0;
+    order: 3;
+  }
+  .doc-search-wrap-mini {
+    order: 1;
+    flex: 1 1 120px;
+    width: auto;
+    height: 40px;
+    padding: 0 0.6rem;
+    border-radius: 10px;
+    box-sizing: border-box;
+  }
+  .doc-search-wrap-mini:focus-within { width: auto; }
+  .doc-toolbar-actions > div:not(.doc-view-toggle) { order: 2; }
+  .doc-toolbar-actions > .doc-btn { order: 2; }
+  .doc-toolbar-actions .doc-btn {
+    height: 40px;
+    min-width: 40px;
+    padding: 0 0.6rem;
+    justify-content: center;
+    border-radius: 10px;
+    box-sizing: border-box;
+  }
+  .doc-toolbar-actions > .doc-view-toggle { order: 4; height: 40px; border-radius: 10px; box-sizing: border-box; }
+  .doc-toolbar-actions > .doc-view-toggle[role="group"] { flex: 1; }
+  .doc-toolbar-actions > .doc-view-toggle[role="group"] .doc-btn { flex: 1; }
+  .doc-view-btn { height: 34px; width: 40px; justify-content: center; border-radius: 8px; }
+  .doc-toolbar-actions > .doc-btn-icon { order: 5; width: 40px; }
+}
