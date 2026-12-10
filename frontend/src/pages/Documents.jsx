@@ -1001,7 +1001,7 @@ export default function Documents() {
             <button type="button" className={`doc-btn${craftMode ? ' doc-btn-primary' : ' doc-btn-ghost'}`}
               aria-pressed={craftMode} onClick={() => selectPreviewEngine(true)}
               title="Word và Excel dùng Craft; định dạng chưa hỗ trợ tiếp tục dùng OnlyOffice">
-              <FileCog size={15} /> Craft (beta)
+              <FileCog size={15} /> Craft<span className="craft-beta">&nbsp;(beta)</span>
             </button>
           </div>
           <button className="doc-btn doc-btn-ghost doc-btn-icon doc-hide-mobile" onClick={() => {

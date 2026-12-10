@@ -1516,12 +1516,12 @@
     box-sizing: border-box;
   }
   .doc-toolbar-actions > .doc-view-toggle:not([role="group"]) {
-    order: 2; height: 40px; border-radius: 10px; box-sizing: border-box;
+    order: 4; height: 38px; border-radius: 10px; box-sizing: border-box;
   }
   .doc-view-btn { height: 34px; width: 38px; justify-content: center; border-radius: 8px; }
 
   /* ⋯ More menu */
-  .doc-more-wrap { display: block; order: 2; position: relative; }
+  .doc-more-wrap { display: block; order: 4; position: relative; }
   .doc-more-backdrop { position: fixed; inset: 0; z-index: 70; }
   .doc-more-menu {
     position: absolute; right: 0; top: calc(100% + 6px); z-index: 71;
@@ -1538,21 +1538,26 @@
   }
   .doc-more-menu button:active { background: #f1f5f9; }
 
-  /* Hang 3: segmented OnlyOffice | Craft */
+  /* Hang 3: [List|Grid] [⋮] ......... [OnlyOffice|Craft] cung mot hang */
   .doc-toolbar-actions > .doc-view-toggle[role="group"] {
-    order: 4;
-    flex: 1 1 100%;
-    height: 40px;
+    order: 5;
+    flex: none;
+    margin-left: auto;
+    height: 38px;
     border-radius: 999px;
     padding: 3px;
     box-sizing: border-box;
   }
   .doc-toolbar-actions > .doc-view-toggle[role="group"] .doc-btn {
-    flex: 1;
-    height: 34px;
+    flex: none;
+    height: 32px;
+    min-width: 0;
+    padding: 0 12px;
     border-radius: 999px;
     border: none;
+    white-space: nowrap;
   }
+  .doc-more-wrap .doc-btn { height: 38px; min-width: 38px; }
 }
 @media (max-width: 480px) {
   .doc-wrap { padding: 0.5rem 16px; }
@@ -1589,4 +1594,9 @@
 .doc-card.doc-card-image .doc-card-delete:hover {
   background: rgba(15, 23, 42, 0.65);
   color: #fff;
+}
+
+@media (max-width: 380px) {
+  .craft-beta { display: none; }
+  .doc-toolbar-actions > .doc-view-toggle[role="group"] .doc-btn { padding: 0 9px; }
 }
