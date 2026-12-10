@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.11 (versionCode 12)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.12 (versionCode 13)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -21,6 +21,14 @@
   **không phải đăng nhập lại**. Mã NV được nhớ sẵn (`gf_last_user`). Đăng
   xuất sẽ xóa `gf_session`. (Trước đó ô "Ghi nhớ" chỉ là hình thức, phiên
   nằm ở sessionStorage nên tắt app là mất.)
+- **1.0.12 (bật đẩy Android/FCM)**: project Firebase `goldenfarmict` (Spark,
+  tạo 2026-12-10). `google-services.json` đặt ở `frontend/android/app/`
+  (build.gradle tự áp plugin khi có file); service account JSON nạp vào
+  `push_meta` key `fcm_service_account` trên server (không vào git);
+  `FIREBASE_READY=true` trong `services/push.js`. LƯU Ý BẢO MẬT: file khóa
+  service account đã đi qua chat một lần — nên thu hồi khóa đó trong
+  Firebase Console (Service accounts → quản lý khóa → xoá) và cấp khóa mới
+  qua File Browser khi có dịp.
 - **1.0.11 (vá lỗi out sau khi cấp quyền)**: trên 1.0.10, app xin quyền thông
   báo rồi gọi đăng ký FCM trong khi Firebase chưa cấu hình (chưa có
   google-services.json) — máy anh báo "cấp quyền xong bị out". Từ 1.0.11,

@@ -1383,3 +1383,33 @@
     gap: 0.6rem;
   }
 }
+
+/* ── Lưới thẻ trên điện thoại: cố định 2 cột kiểu Drive, thẻ gọn ──
+   (rule gốc .doc-card-grid/.doc-card dùng !important với minmax(160px)
+   và min-height 200px + vùng icon 110px → trên điện thoại hẹp bị rớt
+   xuống 1 cột, thẻ to và trống. Ghi đè bằng !important ở cuối file.) */
+@media (max-width: 768px) {
+  .doc-card-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0.6rem !important;
+    padding: 0.6rem !important;
+  }
+
+  .doc-card {
+    min-height: 0 !important;
+    padding: 0.6rem !important;
+    border-radius: 10px !important;
+  }
+
+  .doc-card-icon { height: 54px !important; }
+
+  .doc-card-name { font-size: 0.8rem !important; margin-top: 0.4rem !important; }
+  .doc-card-meta { font-size: 0.68rem !important; }
+}
+
+@media (hover: none) {
+  .doc-card-preview,
+  .doc-card-share,
+  .doc-card-download,
+  .doc-card-delete { opacity: 1; }
+}

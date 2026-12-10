@@ -25,7 +25,7 @@ export function initPush() {
 // Khi Firebase chưa cấu hình, plugin push chạm vào Firebase chưa khởi tạo lúc
 // xin quyền/đăng ký có thể làm app bị văng (đã gặp trên 1.0.10: cấp quyền xong
 // bị out). Giữ false cho tới khi nạp Firebase — Web Push không bị ảnh hưởng.
-const FIREBASE_READY = false
+const FIREBASE_READY = true
 
 async function initNativePush() {
   if (!FIREBASE_READY) return
