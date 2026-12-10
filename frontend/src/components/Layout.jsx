@@ -765,10 +765,10 @@ export default function Layout() {
               <User size={16} className="profile-icon" />
               <span className="user-name">{userName}</span>
             </div>
-            <AppUpdateButton />
             <button className="logout-btn" onClick={handleLogout}>Đăng xuất</button>
           </div>
       </aside>
+      <AppUpdateButton />
 
       {/* User Popup */}
       {showUserPopup && (
