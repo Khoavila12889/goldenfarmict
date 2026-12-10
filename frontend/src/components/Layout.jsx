@@ -472,7 +472,9 @@ export default function Layout() {
         }
         .bk-sidebar.open { transform: translateX(0); }
 
-        .sidebar-menu { padding: 0.5rem 0; flex: 1; overflow-y: auto; }
+        .sidebar-menu { padding: 0.5rem 0; flex: 1; overflow-y: auto;
+          scrollbar-width: none; -ms-overflow-style: none; }
+        .sidebar-menu::-webkit-scrollbar { width: 0; height: 0; display: none; }
         .menu-item {
           display: flex; align-items: center; gap: 11px;
           min-height: 36px; padding: 6px 12px; margin: 1px 4px;
