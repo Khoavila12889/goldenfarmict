@@ -26,6 +26,36 @@ self.addEventListener('activate', (e) => {
   )
 })
 
+// Nhận thông báo đẩy (Web Push) và hiện thông báo hệ thống
+self.addEventListener('push', (e) => {
+  let d = {}
+  try { d = e.data ? e.data.json() : {} } catch { d = { body: e.data ? e.data.text() : '' } }
+  const title = d.title || 'GoldenFarm ICT'
+  const options = {
+    body: d.body || '',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    data: { url: d.url || '/' },
+  }
+  e.waitUntil(self.registration.showNotification(title, options))
+})
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  const url = (e.notification.data && e.notification.data.url) || '/'
+  e.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if ('focus' in c) {
+          try { c.navigate(url) } catch { /* noop */ }
+          return c.focus()
+        }
+      }
+      return clients.openWindow(url)
+    })
+  )
+})
+
 const HASHED = /-[A-Za-z0-9_-]{8,}\.(?:js|css)$/
 
 self.addEventListener('fetch', (e) => {

@@ -1,0 +1,308 @@
+# -*- coding: utf-8 -*-
+"""
+Đẩy thông báo (push) cho GoldenFarm ICT — Web Push (PWA iOS/Android) + FCM
+(APK Android). Không thêm thư viện ngoài: Web Push mã hoá theo RFC 8291 +
+VAPID RFC 8292 bằng `cryptography` (đã có trong image); FCM HTTP v1 dùng
+`google-auth` (đã có sẵn cho Google Drive).
+
+Dữ liệu:
+- push_subscriptions: đăng ký nhận đẩy của từng user (web endpoint / fcm token)
+- push_meta: khoá VAPID (tự sinh lần đầu) + service account FCM (nạp sau,
+  key 'fcm_service_account' chứa JSON) — KHÔNG lưu vào file/git.
+
+Mọi hàm gửi đều nuốt lỗi (log) để không bao giờ làm hỏng luồng chính
+(nhắc việc, bình luận...). Gửi chạy ở thread nền.
+"""
+
+import base64
+import hashlib
+import hmac as hmac_mod
+import json
+import logging
+import os
+import threading
+import time
+from urllib.parse import urlparse
+
+import httpx
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from .db import fetchall, fetchone, execute
+
+log = logging.getLogger("push")
+
+_tables_ready = False
+_vapid_cache = None  # (private_key_obj, public_key_b64url)
+
+
+# ---------------------------------------------------------------------------
+# Bảng + khoá VAPID
+# ---------------------------------------------------------------------------
+
+def _ensure_tables():
+    global _tables_ready
+    if _tables_ready:
+        return
+    execute(
+        """
+        CREATE TABLE IF NOT EXISTS push_subscriptions (
+            id SERIAL PRIMARY KEY,
+            user_code VARCHAR(32) NOT NULL,
+            kind VARCHAR(8) NOT NULL,
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh TEXT,
+            auth TEXT,
+            user_agent TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    execute(
+        """
+        CREATE TABLE IF NOT EXISTS push_meta (
+            k VARCHAR(64) PRIMARY KEY,
+            v TEXT
+        )
+        """
+    )
+    _tables_ready = True
+
+
+def _b64u(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _b64u_decode(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _vapid_keys():
+    """Trả (private_key, public_key_b64url). Tự sinh + lưu DB lần đầu."""
+    global _vapid_cache
+    if _vapid_cache:
+        return _vapid_cache
+    _ensure_tables()
+    row = fetchone("SELECT v FROM push_meta WHERE k = 'vapid_private'")
+    if row and row.get("v"):
+        priv = ec.derive_private_key(
+            int.from_bytes(_b64u_decode(row["v"]), "big"), ec.SECP256R1()
+        )
+    else:
+        priv = ec.generate_private_key(ec.SECP256R1())
+        scalar = priv.private_numbers().private_value.to_bytes(32, "big")
+        execute(
+            "INSERT INTO push_meta (k, v) VALUES ('vapid_private', :v) "
+            "ON CONFLICT (k) DO NOTHING",
+            {"v": _b64u(scalar)},
+        )
+        # Đọc lại: nếu có tiến trình khác sinh trước thì dùng khoá của DB.
+        row = fetchone("SELECT v FROM push_meta WHERE k = 'vapid_private'")
+        if row and row.get("v"):
+            priv = ec.derive_private_key(
+                int.from_bytes(_b64u_decode(row["v"]), "big"), ec.SECP256R1()
+            )
+    pub_bytes = priv.public_key().public_bytes(
+        serialization.Encoding.X962,
+        serialization.PublicFormat.UncompressedPoint,
+    )
+    _vapid_cache = (priv, _b64u(pub_bytes))
+    return _vapid_cache
+
+
+def get_vapid_public_key() -> str:
+    return _vapid_keys()[1]
+
+
+# ---------------------------------------------------------------------------
+# Đăng ký / huỷ đăng ký
+# ---------------------------------------------------------------------------
+
+def save_subscription(user_code: str, kind: str, endpoint: str,
+                      p256dh: str = None, auth: str = None,
+                      user_agent: str = None):
+    _ensure_tables()
+    execute(
+        """
+        INSERT INTO push_subscriptions (user_code, kind, endpoint, p256dh, auth, user_agent, updated_at)
+        VALUES (:u, :k, :e, :p, :a, :ua, CURRENT_TIMESTAMP)
+        ON CONFLICT (endpoint) DO UPDATE SET
+            user_code = EXCLUDED.user_code, kind = EXCLUDED.kind,
+            p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
+            user_agent = EXCLUDED.user_agent, updated_at = CURRENT_TIMESTAMP
+        """,
+        {"u": user_code, "k": kind, "e": endpoint, "p": p256dh,
+         "a": auth, "ua": (user_agent or "")[:300]},
+    )
+
+
+def delete_subscription(endpoint: str):
+    try:
+        execute("DELETE FROM push_subscriptions WHERE endpoint = :e", {"e": endpoint})
+    except Exception:
+        log.exception("push: delete subscription failed")
+
+
+# ---------------------------------------------------------------------------
+# Web Push — RFC 8291 (aes128gcm) + VAPID (RFC 8292)
+# ---------------------------------------------------------------------------
+
+def _hkdf_expand(salt: bytes, ikm: bytes, info: bytes, length: int) -> bytes:
+    return HKDF(algorithm=hashes.SHA256(), length=length, salt=salt, info=info).derive(ikm)
+
+
+def _send_webpush(sub: dict, payload: bytes) -> bool:
+    """Gửi 1 Web Push. True = xong (kể cả lỗi tạm thời); False = endpoint chết, cần xoá."""
+    endpoint = sub["endpoint"]
+    ua_pub = _b64u_decode(sub["p256dh"])
+    auth_secret = _b64u_decode(sub["auth"])
+
+    ua_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), ua_pub)
+    server_priv = ec.generate_private_key(ec.SECP256R1())
+    server_pub = server_priv.public_key().public_bytes(
+        serialization.Encoding.X962,
+        serialization.PublicFormat.UncompressedPoint,
+    )
+    ecdh_secret = server_priv.exchange(ec.ECDH(), ua_key)
+
+    key_info = b"WebPush: info\x00" + ua_pub + server_pub
+    ikm = _hkdf_expand(auth_secret, ecdh_secret, key_info, 32)
+    salt = os.urandom(16)
+    cek = _hkdf_expand(salt, ikm, b"Content-Encoding: aes128gcm\x00", 16)
+    nonce = _hkdf_expand(salt, ikm, b"Content-Encoding: nonce\x00", 12)
+    ciphertext = AESGCM(cek).encrypt(nonce, payload + b"\x02", None)
+    body = salt + (4096).to_bytes(4, "big") + bytes([len(server_pub)]) + server_pub + ciphertext
+
+    priv, vapid_pub = _vapid_keys()
+    aud = "{0.scheme}://{0.netloc}".format(urlparse(endpoint))
+    header = _b64u(json.dumps({"typ": "JWT", "alg": "ES256"}, separators=(",", ":")).encode())
+    claims = _b64u(json.dumps(
+        {"aud": aud, "exp": int(time.time()) + 12 * 3600,
+         "sub": "mailto:admin@risingdragon.vn"},
+        separators=(",", ":")).encode())
+    signing_input = f"{header}.{claims}".encode()
+    der_sig = priv.sign(signing_input, ec.ECDSA(hashes.SHA256()))
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    r, s = decode_dss_signature(der_sig)
+    jwt = signing_input.decode() + "." + _b64u(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+
+    try:
+        resp = httpx.post(
+            endpoint,
+            content=body,
+            headers={
+                "Authorization": f"vapid t={jwt}, k={vapid_pub}",
+                "Content-Encoding": "aes128gcm",
+                "Content-Type": "application/octet-stream",
+                "TTL": "86400",
+            },
+            timeout=10,
+        )
+    except Exception:
+        log.exception("push: webpush request failed")
+        return True
+    if resp.status_code in (404, 410):
+        return False
+    if resp.status_code >= 400:
+        log.warning("push: webpush %s -> %s", endpoint[:60], resp.status_code)
+    return True
+
+
+# ---------------------------------------------------------------------------
+# FCM HTTP v1 (APK Android) — cần service account trong push_meta
+# ---------------------------------------------------------------------------
+
+_fcm_token_cache = {"token": None, "exp": 0, "project": None}
+
+
+def _fcm_service_account():
+    _ensure_tables()
+    row = fetchone("SELECT v FROM push_meta WHERE k = 'fcm_service_account'")
+    if row and row.get("v"):
+        try:
+            return json.loads(row["v"])
+        except Exception:
+            log.exception("push: fcm_service_account JSON invalid")
+    return None
+
+
+def _send_fcm(sub: dict, title: str, body: str, url: str) -> bool:
+    """True = xong; False = token chết, cần xoá. Chưa cấu hình FCM -> True (bỏ qua)."""
+    sa = _fcm_service_account()
+    if not sa:
+        return True
+    try:
+        now = time.time()
+        if not _fcm_token_cache["token"] or _fcm_token_cache["exp"] < now + 60:
+            from google.oauth2.service_account import Credentials
+            from google.auth.transport.requests import Request
+            creds = Credentials.from_service_account_info(
+                sa, scopes=["https://www.googleapis.com/auth/firebase.messaging"]
+            )
+            creds.refresh(Request())
+            _fcm_token_cache["token"] = creds.token
+            _fcm_token_cache["exp"] = creds.expiry.timestamp() if creds.expiry else now + 3000
+            _fcm_token_cache["project"] = sa.get("project_id")
+        token = _fcm_token_cache["token"]
+        project = _fcm_token_cache["project"]
+        resp = httpx.post(
+            f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
+            json={
+                "message": {
+                    "token": sub["endpoint"],
+                    "notification": {"title": title, "body": body},
+                    "data": {"url": url or "/"},
+                    "android": {"priority": "HIGH"},
+                }
+            },
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        if resp.status_code == 404 and "UNREGISTERED" in resp.text:
+            return False
+        if resp.status_code >= 400:
+            log.warning("push: fcm -> %s %s", resp.status_code, resp.text[:200])
+    except Exception:
+        log.exception("push: fcm send failed")
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Hàm gửi chính — gọi từ các luồng nghiệp vụ
+# ---------------------------------------------------------------------------
+
+def _deliver(user_code: str, title: str, body: str, url: str):
+    try:
+        _ensure_tables()
+        subs = fetchall(
+            "SELECT * FROM push_subscriptions WHERE user_code = :u",
+            {"u": user_code},
+        )
+        if not subs:
+            return
+        payload = json.dumps(
+            {"title": title, "body": body, "url": url or "/"},
+            ensure_ascii=False,
+        ).encode()
+        for sub in subs:
+            alive = True
+            if sub["kind"] == "web":
+                alive = _send_webpush(sub, payload)
+            elif sub["kind"] == "fcm":
+                alive = _send_fcm(sub, title, body, url)
+            if not alive:
+                delete_subscription(sub["endpoint"])
+    except Exception:
+        log.exception("push: deliver failed")
+
+
+def notify_user(user_code: str, title: str, body: str, url: str = "/"):
+    """Bắn push cho 1 user ở thread nền — không chặn luồng chính, không ném lỗi."""
+    if not user_code:
+        return
+    threading.Thread(
+        target=_deliver, args=(user_code, title, body, url), daemon=True
+    ).start()

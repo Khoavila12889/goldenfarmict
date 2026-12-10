@@ -1242,11 +1242,9 @@
 }
 
 /* Grid Layout */
-.doc-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 1.25rem;
-}
+/* (Đã bỏ rule .doc-grid { display:grid; ... } ở đây: nó đè lên .doc-grid của
+   List View ở đầu file, biến bảng danh sách thành lưới nhiều cột hẹp làm vỡ
+   giao diện điện thoại. Lưới thẻ dùng .doc-card-grid.) */
 
 /* Card */
 .doc-card {
@@ -1297,11 +1295,6 @@
     padding: 0.75rem;
   }
   
-  .doc-grid {
-    grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
-    gap: 0.75rem;
-  }
-  
   .doc-card {
     padding: 1rem 0.25rem;
     border-radius: 10px;
@@ -1309,5 +1302,84 @@
   
   .doc-name {
     font-size: 0.75rem;
+  }
+}
+
+/* ─── Mobile kiểu Google Drive (≤768px) ───────────────────────────
+   List: bỏ header bảng; mỗi dòng gồm icon + tên (1 dòng, cắt …),
+   hàng dưới là meta (ngày • dung lượng), cụm nút thao tác luôn hiện
+   bên phải. Grid: đúng 2 cột như Drive. */
+@media (max-width: 768px) {
+  .doc-grid-header { display: none; }
+
+  .doc-grid-row {
+    flex-wrap: wrap;
+    row-gap: 0.15rem;
+    padding: 0.65rem 0.9rem;
+    min-height: 58px;
+  }
+
+  .doc-col-name {
+    flex: 1 1 52%;
+    min-width: 0;
+    order: 1;
+  }
+
+  .doc-entry-name {
+    white-space: nowrap !important;
+    word-break: normal !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    font-size: 0.92rem;
+  }
+
+  .doc-col-actions {
+    order: 2;
+    width: auto;
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+
+  .doc-row-action {
+    opacity: 0.85;
+    width: 36px;
+    height: 36px;
+  }
+
+  .doc-col-date {
+    display: block;
+    order: 3;
+    width: auto;
+    flex: 0 0 auto;
+    text-align: left;
+    font-size: 0.76rem;
+    padding-left: 2.4rem;
+  }
+
+  .doc-col-size {
+    display: block;
+    order: 4;
+    width: auto;
+    flex: 0 0 auto;
+    text-align: left;
+    font-size: 0.76rem;
+    padding-right: 0;
+  }
+
+  .doc-col-size:empty { display: none; }
+  .doc-col-size:not(:empty)::before {
+    content: '•';
+    margin: 0 0.35rem;
+    color: #94a3b8;
+  }
+
+  .doc-back-row .doc-col-name { flex: 1 1 100%; }
+}
+
+@media (max-width: 600px) {
+  .doc-card-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.6rem;
   }
 }

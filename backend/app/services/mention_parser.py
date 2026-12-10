@@ -41,3 +41,8 @@ def create_mention_notifications(
                     "message": f"{triggered_by_name} đã nhắc đến bạn trong công việc #{todo_id}"
                 }
             )
+            try:
+                from app.core.push import notify_user
+                notify_user(code, "GoldenFarm ICT", f"{triggered_by_name} đã nhắc đến bạn trong công việc #{todo_id}", "/todos")
+            except Exception:
+                pass

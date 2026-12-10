@@ -7,6 +7,7 @@ import {
   CalendarOff, PenTool, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical
 } from 'lucide-react'
 import { changePassword, getProfile, apiUrl } from '../services/api'
+import { initPush } from '../services/push'
 import { driver } from 'driver.js'
 import 'driver.js/dist/driver.css'
 import logoSrc from '../assets/logo.png'
@@ -132,6 +133,9 @@ export default function Layout() {
   const [userName, setUserName] = useState(
     sessionStorage.getItem('user_name') || sessionStorage.getItem('full_name') || userCode || 'Nhân viên'
   )
+
+  // Đăng ký nhận thông báo đẩy (FCM trên APK / Web Push trên web) — 1 lần
+  useEffect(() => { initPush() }, [])
 
   // ─── LOGIC AUTO HIDE TOPBAR BẰNG TỌA ĐỘ CHUỘT ─────────────────
   useEffect(() => {

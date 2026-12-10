@@ -1,0 +1,85 @@
+// Đăng ký nhận thông báo đẩy sau khi đăng nhập:
+// - APK Android: FCM qua @capacitor/push-notifications (cần google-services.json
+//   trong bản build Android; chưa có file đó thì đăng ký lỗi và được bỏ qua).
+// - Web/PWA (kể cả iPhone đã thêm vào màn hình chính): Web Push qua service
+//   worker + khoá VAPID của server.
+// Mọi lỗi đều nuốt — tính năng đẩy không bao giờ được làm hỏng app.
+import api, { isNativeApp } from './api'
+
+let started = false
+
+export function initPush() {
+  if (started) return
+  started = true
+  try {
+    if (isNativeApp()) initNativePush()
+    else initWebPush()
+  } catch { /* noop */ }
+}
+
+// ---------------------------------------------------------------------------
+// APK Android — FCM
+// ---------------------------------------------------------------------------
+
+async function initNativePush() {
+  try {
+    const { PushNotifications } = await import('@capacitor/push-notifications')
+    const perm = await PushNotifications.requestPermissions()
+    if (perm.receive !== 'granted') return
+    await PushNotifications.addListener('registration', async (t) => {
+      try { await api.post('/push/subscribe', { kind: 'fcm', token: t.value }) } catch { /* noop */ }
+    })
+    await PushNotifications.addListener('registrationError', () => {})
+    await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+      const url = action?.notification?.data?.url
+      if (url) window.location.assign(url)
+    })
+    await PushNotifications.register()
+  } catch { /* chưa có google-services.json hoặc plugin lỗi -> bỏ qua */ }
+}
+
+// ---------------------------------------------------------------------------
+// Web / PWA — Web Push
+// ---------------------------------------------------------------------------
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = window.atob(base64)
+  const arr = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i)
+  return arr
+}
+
+async function subscribeWeb() {
+  try {
+    const reg = await navigator.serviceWorker.ready
+    const { data } = await api.get('/push/vapid-public-key')
+    if (!data?.key) return
+    let sub = await reg.pushManager.getSubscription()
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(data.key),
+      })
+    }
+    await api.post('/push/subscribe', { kind: 'web', subscription: sub.toJSON() })
+  } catch { /* noop */ }
+}
+
+function initWebPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return
+  if (Notification.permission === 'granted') {
+    subscribeWeb()
+  } else if (Notification.permission === 'default') {
+    // iOS yêu cầu xin quyền từ một thao tác chạm — chờ lần chạm đầu tiên.
+    const once = async () => {
+      window.removeEventListener('pointerdown', once)
+      try {
+        const p = await Notification.requestPermission()
+        if (p === 'granted') subscribeWeb()
+      } catch { /* noop */ }
+    }
+    window.addEventListener('pointerdown', once)
+  }
+}

@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.8 (versionCode 9)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.9 (versionCode 10)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -21,6 +21,17 @@
   **không phải đăng nhập lại**. Mã NV được nhớ sẵn (`gf_last_user`). Đăng
   xuất sẽ xóa `gf_session`. (Trước đó ô "Ghi nhớ" chỉ là hình thức, phiên
   nằm ở sessionStorage nên tắt app là mất.)
+- **Thông báo đẩy (1.0.9)**: backend `app/core/push.py` + `app/routers/push.py`
+  (bảng `push_subscriptions`, `push_meta`); Web Push tự cài bằng
+  `cryptography` (RFC 8291/8292, khoá VAPID lưu DB) — PWA iOS/Android nhận
+  được ngay. Frontend: `src/services/push.js` (Layout gọi `initPush()`),
+  sw.js có handler `push`/`notificationclick`. Điểm bắn hiện tại: nhắc việc
+  @mention trong Todo (`mention_parser` gọi `notify_user`). **FCM cho APK
+  Android còn chờ**: cần `google-services.json` (từ Firebase project của
+  công ty) đặt vào `android/app/` — build.gradle đã có sẵn đoạn apply plugin
+  có điều kiện — và service-account JSON nạp vào `push_meta` key
+  `fcm_service_account`; code gửi FCM đã xong, thiếu hai file này thì tự
+  bỏ qua.
 - **Fix link chia sẻ (1.0.8)**: link/QR chia sẻ Tài liệu (và link chia sẻ
   NCUD) trước đây dựng từ `window.location.origin` — trong APK origin là
   `https://localhost` nên quét QR không mở/tải được. Nay dựng từ
