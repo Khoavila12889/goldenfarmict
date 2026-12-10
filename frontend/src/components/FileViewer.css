@@ -376,3 +376,21 @@
     padding: 1rem;
   }
 }
+
+/* Dien thoai: header viewer nam duoi thanh trang thai, nut dong 44px,
+   khung toan man hinh (Craft + FileViewer dung chung fv-*) */
+@media (max-width: 768px) {
+  .fv-container {
+    width: 100%;
+    max-width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+  }
+}
+@media (pointer: coarse) {
+  .fv-header {
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px) !important;
+  }
+  .fv-icon-btn { width: 44px; height: 44px; }
+  .fv-header .fv-btn { min-height: 44px; }
+}
