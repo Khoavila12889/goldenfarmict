@@ -496,6 +496,28 @@ export default function Layout() {
           min-height: calc(100vh - env(safe-area-inset-top, 0px));
         }
 
+        /* Mobile/app (2026-12-10): topbar LUON hien — che do an topbar (hover/
+           scroll tren desktop) lam nut menu noi de len tieu de trang, chu bi
+           cat va khong bam duoc. Duoi 768px vo hieu hoa topbar-hidden. */
+        @media (max-width: 768px) {
+          .layout.topbar-hidden .bk-topbar {
+            background: var(--bk-primary);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+            pointer-events: auto;
+          }
+          .layout.topbar-hidden .bk-topbar-center,
+          .layout.topbar-hidden .bk-topbar-right .user-btn {
+            opacity: 1; visibility: visible; transform: none;
+          }
+          .layout.topbar-hidden .bk-topbar-btn.menu-btn {
+            background: transparent; box-shadow: none;
+          }
+          .layout.topbar-hidden .main-content {
+            margin-top: calc(52px + env(safe-area-inset-top, 0px));
+            min-height: calc(100vh - 52px - env(safe-area-inset-top, 0px));
+          }
+        }
+
         @media (max-width: 1024px) {
           .main-content { padding: 1rem; }
         }

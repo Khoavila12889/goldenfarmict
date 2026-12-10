@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.3 (versionCode 4)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.4 (versionCode 5)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -17,7 +17,12 @@
   đo safe-area của máy), đăng nhập, lỗi API, lỗi JS vào localStorage (300 dòng);
   xem tại `/app-log` hoặc link "Nhật ký ứng dụng" ở màn hình Đăng nhập.
 - Thanh menu đã chừa vùng an toàn (safe-area) trong `Layout.jsx` — không bị
-  thanh trạng thái điện thoại đè.
+  thanh trạng thái điện thoại đè. Trên mobile (≤768px) topbar **luôn hiện**:
+  chế độ tự ẩn topbar của desktop bị vô hiệu hóa để nút menu không đè lên
+  tiêu đề trang.
+- Icon app: cối xay gió của logo Golden Farm (trắng trên nền xanh logo
+  `#007A61`), bản tròn + adaptive trong `android/app/src/main/res/mipmap-*`;
+  màu nền adaptive ở `values/ic_launcher_background.xml`.
 - Chữ ký: hiện ký bằng **debug key** trên máy build. App nội bộ không lên store
   nên không bắt buộc release keystore — điều bắt buộc là **một key duy nhất, cố
   định và được sao lưu**: đổi/mất key là mọi máy phải gỡ app cài lại, mất khả
