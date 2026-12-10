@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.10 (versionCode 11)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.11 (versionCode 12)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -21,6 +21,14 @@
   **không phải đăng nhập lại**. Mã NV được nhớ sẵn (`gf_last_user`). Đăng
   xuất sẽ xóa `gf_session`. (Trước đó ô "Ghi nhớ" chỉ là hình thức, phiên
   nằm ở sessionStorage nên tắt app là mất.)
+- **1.0.11 (vá lỗi out sau khi cấp quyền)**: trên 1.0.10, app xin quyền thông
+  báo rồi gọi đăng ký FCM trong khi Firebase chưa cấu hình (chưa có
+  google-services.json) — máy anh báo "cấp quyền xong bị out". Từ 1.0.11,
+  nhánh push native bị khóa bằng cờ `FIREBASE_READY=false` trong
+  `services/push.js` (không xin quyền, không đăng ký) cho tới khi nạp
+  Firebase; khi đó lật cờ trong cùng bản build chứa google-services.json.
+  Bản này cũng đóng gói sẵn các sửa web của bundle 1.0.11 (bỏ dòng tải
+  Dashboard, timeout 25s, footer/login/logo mobile).
 - **Tự cập nhật từ xa (1.0.10)**: 2 lớp, đều self-hosted trên server công ty.
   (1) **OTA bundle web** — plugin `@capgo/capacitor-updater`, `autoUpdate`,
   `updateUrl = https://noibo.canhdongvang.vn/api/app/update`; backend
