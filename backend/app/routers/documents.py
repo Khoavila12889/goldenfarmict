@@ -1760,6 +1760,9 @@ def onlyoffice_config(
         editor_config["editorConfig"]["zoom"] = -1
         editor_config["document"]["permissions"]["edit"] = False
         editor_config["document"]["permissions"]["review"] = False
+        editor_config["document"]["permissions"]["comment"] = False
+        # Ban mobile cua OnlyOffice vo JS voi goi ngon ngu vi (changesError replace)
+        editor_config["editorConfig"]["lang"] = "en"
         # Giao dien mobile cua OnlyOffice de vo voi customization desktop
         # (goback/review/statusBar...) -> chi giu toi thieu
         editor_config["editorConfig"]["customization"] = {
