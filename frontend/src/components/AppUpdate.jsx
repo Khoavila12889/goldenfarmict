@@ -3,6 +3,7 @@
 // lỗi thật của plugin để chẩn đoán khi OTA nền không áp dụng được.
 import React, { useState } from 'react'
 import { RefreshCw, X } from 'lucide-react'
+import { APP_VERSION } from '../version'
 
 const UPDATE_URL = 'https://noibo.canhdongvang.vn/api/app/update'
 
@@ -88,7 +89,8 @@ export default function AppUpdateButton() {
         onClick={() => setOpen(true)}
       >
         <RefreshCw size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
-        Cập nhật ứng dụng
+        Cập nhật
+        <span style={{ opacity: 0.65, fontSize: '0.82em', marginLeft: 6 }}>{APP_VERSION}</span>
       </button>
       {open && (
         <div
@@ -108,7 +110,7 @@ export default function AppUpdateButton() {
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: '1rem' }}>Cập nhật ứng dụng</strong>
+              <strong style={{ fontSize: '1rem' }}>Cập nhật</strong>
               <button
                 onClick={() => !busy && setOpen(false)}
                 style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}
