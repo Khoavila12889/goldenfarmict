@@ -1639,7 +1639,8 @@ def onlyoffice_config(
     file_path: str = Query(...),
     file_id: str = Query(''),
     user_code: str = Query(''),
-    user_role: str = Query('user')
+    user_role: str = Query('user'),
+    mobile: int = Query(0)
 ):
     # Check if OnlyOffice is enabled
     if not _ONLYOFFICE_ENABLED:
@@ -1748,7 +1749,7 @@ def onlyoffice_config(
         "documentType": document_type,
         "height": "100%",
         "width": "100%",
-        "type": "desktop",
+        "type": "mobile" if mobile else "desktop",
     }
 
     # Sign the clean config, then attach token + internal helper field for the React client

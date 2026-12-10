@@ -363,6 +363,7 @@ def create_reply(
 def forum_onlyoffice_config(
     request: Request,
     post_id: int,
+    mobile: int = 0,
     x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
     x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
     x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
@@ -463,7 +464,7 @@ def forum_onlyoffice_config(
         "documentType": document_type,
         "height": "100%",
         "width": "100%",
-        "type": "desktop",
+        "type": "mobile" if mobile else "desktop",
     }
 
     editor_config["token"] = _sign_doc_token(editor_config)

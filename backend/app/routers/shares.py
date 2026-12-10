@@ -720,6 +720,7 @@ def share_onlyoffice_config(
     file_path: str = Query(''),
     file_id: str = Query(''),
     file_name: str = Query(''),
+    mobile: int = Query(0),
 ):
     if not _ONLYOFFICE_ENABLED:
         raise HTTPException(503, "OnlyOffice Document Server không được bật")
@@ -840,7 +841,7 @@ def share_onlyoffice_config(
         "documentType": document_type,
         "height": "100%",
         "width": "100%",
-        "type": "desktop",
+        "type": "mobile" if mobile else "desktop",
     }
 
     editor_config["token"] = _sign_doc_token(editor_config)

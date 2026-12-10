@@ -769,7 +769,7 @@ function todoAuthHeaders() {
 }
 
 export function getTodoOnlyOfficeConfig({ type = 'report', scope = 'all', attachmentId } = {}) {
-  const params = { type, scope }
+  const params = { type, scope, mobile: ooMobileParam() }
   if (attachmentId) params.attachment_id = attachmentId
   return api.get('/todos/onlyoffice/config', { params, headers: todoAuthHeaders() })
 }
@@ -861,9 +861,11 @@ export function getStorageDepartments() {
   return api.get('/documents/departments')
 }
 
+const ooMobileParam = () => (typeof window !== 'undefined' && window.innerWidth < 768 ? 1 : 0)
+
 export function getOnlyOfficeConfig(configId, filePath, userCode, userRole, fileId = '') {
   return api.get('/documents/onlyoffice/config', {
-    params: { config_id: configId, file_path: filePath, file_id: fileId, user_code: userCode, user_role: userRole }
+    params: { config_id: configId, file_path: filePath, file_id: fileId, user_code: userCode, user_role: userRole, mobile: ooMobileParam() }
   })
 }
 
@@ -916,6 +918,7 @@ export function getShareContents(token, path = '') {
 export function getShareOnlyOfficeConfig(token, file = {}) {
   return api.get(`/shares/${token}/onlyoffice/config`, {
     params: {
+      mobile: ooMobileParam(),
       ...(file.file_path ? { file_path: file.file_path } : {}),
       ...(file.file_id ? { file_id: file.file_id } : {}),
       ...(file.file_name ? { file_name: file.file_name } : {}),
@@ -1281,7 +1284,7 @@ export function getForumReplies(postId) {
 }
 
 export function getForumOnlyOfficeConfig(postId) {
-  return api.get(`/forum/posts/${postId}/onlyoffice/config`, { headers: forumAuthHeaders() })
+  return api.get(`/forum/posts/${postId}/onlyoffice/config`, { params: { mobile: ooMobileParam() }, headers: forumAuthHeaders() })
 }
 
 export function createForumReply(postId, content) {
