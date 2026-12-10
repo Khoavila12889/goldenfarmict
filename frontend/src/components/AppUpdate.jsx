@@ -85,7 +85,7 @@ export default function AppUpdateButton() {
           position: fixed; inset: 0; z-index: 9999;
           background: rgba(15, 23, 42, 0.55);
           display: flex; align-items: flex-start; justify-content: center;
-          padding: calc(52px + max(env(safe-area-inset-top, 0px), 30px) + 10vh) 20px 20px;
+          padding: calc(52px + max(env(safe-area-inset-top, 0px), 30px) + 14px) 20px 20px;
         }
         .ota-card {
           background: #fff; border-radius: 16px; max-width: 340px; width: 100%;
