@@ -2,7 +2,22 @@ export const SYSTEM_DATE_FORMAT = 'DD/MM/YYYY'
 
 export function formatDate(s) {
   if (!s) return ''
-  const parts = s.split(/[- :]/)
+  const str = String(s).trim()
+  // Chuỗi ISO có 'T' (vd Google Drive trả "2026-12-10T07:51:56.000Z"):
+  // parse bằng Date để đổi về giờ địa phương của máy. Cách tách chuỗi cũ
+  // chỉ đúng với dạng SQL "YYYY-MM-DD HH:MM:SS" và làm nát chuỗi ISO.
+  if (str.includes('T')) {
+    const d = new Date(str)
+    if (!isNaN(d.getTime())) {
+      const dd = String(d.getDate()).padStart(2, '0')
+      const mm = String(d.getMonth() + 1).padStart(2, '0')
+      const hh = String(d.getHours()).padStart(2, '0')
+      const mi = String(d.getMinutes()).padStart(2, '0')
+      return `${dd}/${mm}/${d.getFullYear()} ${hh}:${mi}`
+    }
+    return str
+  }
+  const parts = str.split(/[- :]/)
   if (parts.length < 3) return s
   const d = parts[2], m = parts[1], y = parts[0]
   const time = parts[3] ? ` ${parts[3]}:${parts[4]}` : ''

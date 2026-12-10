@@ -1,8 +1,12 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · APK hiện tại: **1.0.14 (versionCode 15)** — bản này chứa nút "Cập nhật ứng dụng" trong menu (kiểm tra/tải/áp dụng OTA thủ công + hiện trạng thái bundle và lỗi thật của plugin). Builtin của APK hiển thị Version 1.0.14. · Bundle OTA mới nhất: **1.0.16** (cùng code với builtin 1.0.14, chỉ khác số hiển thị — đích cho nút cập nhật thủ công và OTA nền) · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · APK hiện tại: **1.0.15 (versionCode 16)** · Bundle OTA đích: **1.0.17** (cùng code với builtin 1.0.15, chỉ khác số hiển thị) · Package: `com.goldenfarm.ict`
 >
-> ⚠️ **OTA nền chưa áp dụng được trên máy anh (phát hiện 2026-12-10)**: log server cho thấy máy tải bundle 1.0.14/1.0.15 về nhiều lần (HTTP 200, checksum khớp, zip chuẩn) nhưng sau cả force-stop + mở lại, app vẫn chạy builtin 1.0.13 — plugin tải xong không set/áp dụng, hoặc áp dụng rồi rollback thầm. Phía server đã kiểm chứng đúng hết (endpoint update trả đúng version/url/checksum; sha256 file trên đĩa khớp latest.json). Nút Cập nhật thủ công trong APK 1.0.14 là công cụ chẩn đoán: nó gọi thẳng download()/set() và in lỗi của plugin ra màn hình. Các bản 1.0.14/1.0.15 (test marker + kênh gf_alerts) CHƯA từng chạy trên máy anh — kênh âm thanh chỉ có hiệu lực khi một bundle ≥1.0.15 thực sự được áp dụng.
+> ⚠️ **OTA nền chưa áp dụng được trên máy anh (phát hiện 2026-12-10)**: log server cho thấy máy tải bundle 1.0.14/1.0.15 về nhiều lần (HTTP 200, checksum khớp, zip chuẩn) nhưng sau cả force-stop + mở lại, app vẫn chạy builtin — plugin tải xong không set/áp dụng, hoặc áp dụng rồi rollback thầm. Phía server đã kiểm chứng đúng hết. Bài học API: plugin @capgo/capacitor-updater **8.54.2 KHÔNG có `getCurrentBundle()`** — hàm đúng là **`current()`** (bản chẩn đoán đầu trong APK 1.0.14 chết ngay bước 1 vì gọi sai tên; `notifyAppReady()` thì đúng tên). APK 1.0.15 đã sửa nút Cập nhật dùng `current()` — chạy lại nút này trên 1.0.15 sẽ cho trạng thái thật của các bundle đã tải trên máy.
+>
+> Sửa kèm trong 1.0.15: **Tài liệu — tải file trong app**: WebView bỏ qua blob + `<a download>` (bấm không phản ứng) → trên app native, mở URL tải bằng trình duyệt hệ thống (`window.open(url, '_system')`); web giữ nguyên blob. **Ngày giờ trong Tài liệu**: `utils/date.js formatDate` tách chuỗi theo kiểu SQL nên làm nát chuỗi ISO của Google Drive ("2026-12-10T07:51:56Z" → ký tự lẫn lộn) → gặp chuỗi có 'T' thì parse bằng Date và hiện giờ địa phương.
+>
+> Kênh âm thanh `gf_alerts`: code tạo kênh đã nằm trong builtin từ APK 1.0.14 (push.js) và server gửi kèm channel_id từ bản vá 1.0.15 — không phụ thuộc OTA bundle nữa.
 
 ## Chiến lược cập nhật (hướng phát triển)
 

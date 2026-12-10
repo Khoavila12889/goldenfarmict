@@ -461,6 +461,16 @@ export default function Documents() {
     const fileUrl = buildFileDownloadUrl(activeConfig, entry, currentPath, userCode, userRole)
     const isImg = isImageFile(entry.name)
 
+    // Trong app Android (WebView), cách tải bằng blob + thẻ <a download>
+    // không chạy (WebView bỏ qua, bấm không có gì xảy ra). Mở URL bằng
+    // trình duyệt hệ thống để tải thật về máy; URL đã mang
+    // user_code/user_role như cơ chế xem trước/tải ảnh hiện tại.
+    if (window.Capacitor?.isNativePlatform?.()) {
+      window.open(fileUrl, '_system')
+      setContextMenu({ visible: false })
+      return
+    }
+
     const triggerBlobDownload = (blob, fileName) => {
       const blobUrl = URL.createObjectURL(blob)
       const link = document.createElement('a')

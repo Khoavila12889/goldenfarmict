@@ -23,7 +23,7 @@ export default function AppUpdateButton() {
       }
       const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
 
-      const cur = await CapacitorUpdater.getCurrentBundle()
+      const cur = await CapacitorUpdater.current()
       const curVer = cur?.bundle?.version || '(không rõ)'
       const curId = cur?.bundle?.id || ''
       push(`Bản đang chạy: ${curVer}${curId === 'builtin' ? ' (gốc trong APK)' : ' (OTA)'}`)
