@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.5 (versionCode 6)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.7 (versionCode 8)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -15,6 +15,18 @@
   Đăng nhập và đầu trang Nhật ký).
 - Nhật ký chẩn đoán trong app: đã GỠ ở bản 1.0.5 theo yêu cầu (không cần trên
   APK). Số phiên bản vẫn hiện ở cuối màn hình Đăng nhập (`src/version.js`).
+- Đăng nhập bền (có từ bản build 1.0.6, phát hành gộp vào 1.0.7): tick "Ghi
+  nhớ" (mặc định bật) -> phiên được lưu thêm vào localStorage (`gf_session`);
+  mở lại app, `services/api.js` khôi phục phiên vào sessionStorage nên
+  **không phải đăng nhập lại**. Mã NV được nhớ sẵn (`gf_last_user`). Đăng
+  xuất sẽ xóa `gf_session`. (Trước đó ô "Ghi nhớ" chỉ là hình thức, phiên
+  nằm ở sessionStorage nên tắt app là mất.)
+- **PWA cho iPhone/iOS (1.0.7)**: web tại `noibo.canhdongvang.vn` cài được
+  như app — Safari > Chia sẻ > "Thêm vào màn hình chính". Gồm
+  `public/manifest.webmanifest`, icon trong `public/icons/` (gồm
+  apple-touch-icon 180), thẻ meta Apple trong `index.html`, service worker
+  `public/sw.js` (chỉ cache file tĩnh có hash + icon; `/api/` luôn qua mạng;
+  chỉ đăng ký trên web, APK bỏ qua). Không cần App Store/Mac.
 - Thanh menu đã chừa vùng an toàn (safe-area) trong `Layout.jsx` — không bị
   thanh trạng thái điện thoại đè. Trên mobile (≤768px) topbar **luôn hiện**:
   chế độ tự ẩn topbar của desktop bị vô hiệu hóa để nút menu không đè lên

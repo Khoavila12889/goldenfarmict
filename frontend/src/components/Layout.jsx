@@ -315,6 +315,7 @@ export default function Layout() {
 
   function handleLogout() {
     sessionStorage.clear()
+    try { localStorage.removeItem('gf_session') } catch { /* noop */ }
     navigate('/login')
   }
 

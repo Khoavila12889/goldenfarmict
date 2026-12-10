@@ -1,6 +1,19 @@
 import axios from 'axios'
 import { nativePlatform, buildChatWebSocketUrl, chatAttachmentUrl } from './chatConnection.js'
 
+// Phiên đăng nhập bền: khi user tick "Ghi nhớ", Login lưu bản sao phiên vào
+// localStorage (gf_session). App mở lại thì sessionStorage trống (WebView
+// khởi động mới) -> khôi phục từ localStorage để khỏi phải đăng nhập lại.
+// Mọi nơi khác vẫn đọc sessionStorage như cũ.
+try {
+  if (!sessionStorage.getItem('token')) {
+    const saved = JSON.parse(localStorage.getItem('gf_session') || 'null')
+    if (saved && saved.token) {
+      for (const [k, v] of Object.entries(saved)) sessionStorage.setItem(k, v)
+    }
+  }
+} catch { /* noop */ }
+
 // URL backend được cấu hình lúc build cho Web — đổi nhanh trong frontend/.env (VITE_API_URL).
 // - Khi deploy VPS/domain khác: chỉ cần sửa frontend/.env rồi npm run build.
 // - Nếu VITE_API_URL bị bỏ trống: web dùng '/api' relative (= origin hiện tại),

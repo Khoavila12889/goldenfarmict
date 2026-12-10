@@ -17,10 +17,10 @@ export default function Login() {
   // APK luôn dùng domain chính thức (xem services/api.js) — không còn ô
   // nhập máy chủ / nút Đổi máy chủ cho nhân viên (2026-12-10).
   const [showServerInput] = useState(false)
-  const [code, setCode] = useState('')
+  const [code, setCode] = useState(() => { try { return localStorage.getItem('gf_last_user') || '' } catch { return '' } })
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [remember, setRemember] = useState(false)
+  const [remember, setRemember] = useState(true)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
@@ -56,6 +56,21 @@ export default function Login() {
         sessionStorage.setItem('user_department', res.data.department || '')
         sessionStorage.setItem('user_name', res.data.full_name || res.data.name || res.data.employee_code)
         sessionStorage.setItem('user_permissions', JSON.stringify(res.data.permissions || {}))
+        try {
+          localStorage.setItem('gf_last_user', res.data.employee_code)
+          if (remember) {
+            localStorage.setItem('gf_session', JSON.stringify({
+              token: res.data.token,
+              user_code: res.data.employee_code,
+              user_role: res.data.role,
+              user_department: res.data.department || '',
+              user_name: res.data.full_name || res.data.name || res.data.employee_code,
+              user_permissions: JSON.stringify(res.data.permissions || {}),
+            }))
+          } else {
+            localStorage.removeItem('gf_session')
+          }
+        } catch { /* noop */ }
         navigate('/')
       } else {
         setError(res.data.message)
