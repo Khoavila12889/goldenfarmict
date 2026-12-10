@@ -67,7 +67,7 @@ const allNavItems = [
   { path: '/bookings', label: 'Lịch(Booking)', icon: 'bookings', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/nghiphep', label: 'Nghỉ phép', icon: 'nghiphep', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/documents', label: 'Tài liệu', icon: 'documents', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/tools/drawio', label: 'Vẽ sơ đồ (Draw.io)', icon: 'drawioTools', roles: ['user', 'head', 'deputy', 'admin'] },
+  { path: '/tools/drawio', label: 'Vẽ sơ đồ', icon: 'drawioTools', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/formulas/print', label: '🏭 In công thức', icon: 'formulaPrint', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/formulas/manage', label: '📋 Quản lý công thức', icon: 'formulaManage', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/ncud', label: '🧪 Trợ lý NCUD', icon: 'ncud', roles: ['user', 'head', 'deputy', 'admin'] },
