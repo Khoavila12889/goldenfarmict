@@ -461,7 +461,7 @@ export default function Layout() {
 
         .bk-sidebar {
           position: fixed; left: 0; right: auto; z-index: 100;
-          width: auto; min-width: 0; max-width: 320px; 
+          width: 248px; max-width: 70vw;
           top: calc(52px + env(safe-area-inset-top, 0px));
           height: calc(100vh - 52px - env(safe-area-inset-top, 0px));
           background: var(--bk-primary);
@@ -472,14 +472,19 @@ export default function Layout() {
         }
         .bk-sidebar.open { transform: translateX(0); }
 
-        .sidebar-menu { padding: 1rem 0 0.75rem; flex: 1; overflow-y: auto; }
+        .sidebar-menu { padding: 0.5rem 0; flex: 1; overflow-y: auto; }
         .menu-item {
-          display: flex; align-items: center; gap: 0.6rem;
-          padding: 0.55rem 1.25rem; color: var(--bk-on-primary-muted); text-decoration: none;
-          font-size: 0.85rem; font-weight: 500; white-space: nowrap; transition: all 0.15s ease;
+          display: flex; align-items: center; gap: 11px;
+          min-height: 36px; padding: 6px 12px; margin: 1px 4px;
+          color: rgba(255,255,255,0.8); text-decoration: none;
+          font-size: 13.5px; font-weight: 500; letter-spacing: 0.01em;
+          white-space: nowrap;
+          border: 1px solid transparent; border-radius: 12px;
+          position: relative; overflow: hidden;
+          transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
         }
-        @media (max-width: 768px) {
-          .menu-group {
+        .menu-item svg { width: 17px; height: 17px; flex-shrink: 0; }
+        .menu-group {
             position: relative;
             overflow: hidden;
             background: rgba(255,255,255,0.045);
@@ -499,18 +504,30 @@ export default function Layout() {
             pointer-events: none;
           }
           .menu-group-icon { display: none !important; }
-          .menu-group .menu-item { margin: 1px 4px; }
+        .menu-group .menu-item { margin: 1px 4px; }
+        .menu-item:hover, .menu-item.active {
+          color: #ffffff; font-weight: 600;
+          background: linear-gradient(90deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.05) 100%);
+          border: 1px solid rgba(255,255,255,0.25);
+          box-shadow: 0 4px 12px rgba(134,239,172,0.08), inset 0 1px 1px rgba(255,255,255,0.2);
+          backdrop-filter: blur(8px);
         }
-        .menu-item:hover { background: var(--bk-primary-light); color: #fff; }
-        .menu-item.active { background: var(--bk-primary-dark); color: #fff; font-weight: 600; }
+        .menu-item.active::before {
+          content: "";
+          position: absolute;
+          left: 0; top: 20%; height: 60%; width: 4px;
+          border-radius: 0 4px 4px 0;
+          background-color: #a7f3d0;
+          box-shadow: 0 0 4px rgba(167,243,208,0.7);
+        }
 
         .sidebar-footer {
-          padding: 0.75rem 1.25rem 0.5rem; margin-top: 0.5rem;
-          border-top: 1px solid var(--bk-primary-light);
+          border-top: 1px solid rgba(255,255,255,0.12);
+          padding: 10px 14px 14px; margin-top: 0;
         }
         .user-profile-box {
           display: flex; align-items: center; gap: 0.5rem;
-          color: var(--bk-on-primary); font-size: 0.9rem;
+          color: var(--bk-on-primary); font-size: 13.5px;
           margin-bottom: 0.75rem; padding: 0.4rem 0.5rem;
           border-radius: 6px; cursor: pointer; transition: background 0.2s;
         }
@@ -519,9 +536,9 @@ export default function Layout() {
         .user-profile-box:hover .profile-icon { color: var(--bk-on-primary); }
         .user-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
         .logout-btn {
-          width: 100%; padding: 0.6rem; background: transparent;
-          border: 1px solid var(--bk-on-primary-muted); color: var(--bk-on-primary);
-          border-radius: 20px; cursor: pointer; font-size: 0.85rem; transition: all 0.2s;
+          width: 100%; height: 36px; padding: 0; background: transparent;
+          border: 1px solid rgba(255,255,255,0.4); color: #fff;
+          border-radius: 20px; cursor: pointer; font-size: 13px; transition: all 0.2s;
         }
         .logout-btn:hover { background: var(--bk-primary-light); color: var(--bk-on-primary); border-color: var(--bk-primary-light); }
 
