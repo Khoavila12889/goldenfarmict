@@ -10,6 +10,7 @@ import { changePassword, getProfile, apiUrl } from '../services/api'
 import { initPush } from '../services/push'
 import { reportDevice } from '../services/deviceReport'
 import { checkNativeUpdate } from '../services/appUpdate'
+import AppUpdateButton from './AppUpdate'
 import { driver } from 'driver.js'
 import 'driver.js/dist/driver.css'
 import logoSrc from '../assets/logo.png'
@@ -674,6 +675,7 @@ export default function Layout() {
               <User size={16} className="profile-icon" />
               <span className="user-name">{userName}</span>
             </div>
+            <AppUpdateButton />
             <button className="logout-btn" onClick={handleLogout}>Đăng xuất</button>
           </div>
         </div>

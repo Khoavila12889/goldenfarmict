@@ -1,6 +1,8 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · APK hiện tại: **1.0.13 (versionCode 14)** · Bundle OTA mới nhất: **1.0.15** (1.0.14 là bản test: chỉ đổi số version hiển thị để kiểm chứng OTA; 1.0.15 thêm kênh thông báo `gf_alerts` có âm thanh — app tạo kênh trong push.js, server gửi kèm channel_id; bản 1.0.14 chưa từng được xác nhận áp dụng trên máy anh trước khi 1.0.15 phát hành) · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · APK hiện tại: **1.0.14 (versionCode 15)** — bản này chứa nút "Cập nhật ứng dụng" trong menu (kiểm tra/tải/áp dụng OTA thủ công + hiện trạng thái bundle và lỗi thật của plugin). Builtin của APK hiển thị Version 1.0.14. · Bundle OTA mới nhất: **1.0.16** (cùng code với builtin 1.0.14, chỉ khác số hiển thị — đích cho nút cập nhật thủ công và OTA nền) · Package: `com.goldenfarm.ict`
+>
+> ⚠️ **OTA nền chưa áp dụng được trên máy anh (phát hiện 2026-12-10)**: log server cho thấy máy tải bundle 1.0.14/1.0.15 về nhiều lần (HTTP 200, checksum khớp, zip chuẩn) nhưng sau cả force-stop + mở lại, app vẫn chạy builtin 1.0.13 — plugin tải xong không set/áp dụng, hoặc áp dụng rồi rollback thầm. Phía server đã kiểm chứng đúng hết (endpoint update trả đúng version/url/checksum; sha256 file trên đĩa khớp latest.json). Nút Cập nhật thủ công trong APK 1.0.14 là công cụ chẩn đoán: nó gọi thẳng download()/set() và in lỗi của plugin ra màn hình. Các bản 1.0.14/1.0.15 (test marker + kênh gf_alerts) CHƯA từng chạy trên máy anh — kênh âm thanh chỉ có hiệu lực khi một bundle ≥1.0.15 thực sự được áp dụng.
 
 ## Chiến lược cập nhật (hướng phát triển)
 
