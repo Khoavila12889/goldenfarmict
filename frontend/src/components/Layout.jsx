@@ -478,6 +478,7 @@ export default function Layout() {
           padding: 0.55rem 1.25rem; color: var(--bk-on-primary-muted); text-decoration: none;
           font-size: 0.85rem; font-weight: 500; white-space: nowrap; transition: all 0.15s ease;
         }
+        .menu-divider { height: 1px; background: rgba(255,255,255,0.12); margin: 6px 14px; }
         .menu-item:hover { background: var(--bk-primary-light); color: #fff; }
         .menu-item.active { background: var(--bk-primary-dark); color: #fff; font-weight: 600; }
 
@@ -631,10 +632,25 @@ export default function Layout() {
            dung chung Documents/Chat) */
         @media (pointer: coarse) {
           .bk-topbar-btn { width: 44px; height: 44px; }
-          .menu-item { min-height: 48px; padding-top: 0.7rem; padding-bottom: 0.7rem; font-size: 1rem; gap: 0.75rem; }
-          .menu-item svg { width: 21px; height: 21px; flex-shrink: 0; }
-          .user-profile-box { font-size: 1rem; }
-          .logout-btn { font-size: 0.95rem; }
+          .bk-sidebar { width: 248px; max-width: 70vw; }
+          .sidebar-menu { padding: 0.5rem 0; }
+          .menu-item {
+            min-height: 40px; padding: 8px 12px; margin: 2px 10px;
+            font-size: 13.5px; font-weight: 500; letter-spacing: 0.01em; gap: 11px;
+            border-radius: 8px;
+          }
+          .menu-item svg { width: 17px; height: 17px; flex-shrink: 0; }
+          .menu-item.active {
+            background: rgba(255,255,255,0.14); font-weight: 600; color: #fff;
+            box-shadow: inset 3px 0 0 #86efac;
+          }
+          .sidebar-footer {
+            border-top: 1px solid rgba(255,255,255,0.12);
+            padding: 10px 14px calc(env(safe-area-inset-bottom, 16px) + 14px);
+            margin-top: 0;
+          }
+          .user-profile-box { font-size: 13.5px; min-height: 36px; margin-bottom: 8px; }
+          .logout-btn { height: 36px; padding: 0; font-size: 13px; }
           .user-profile-box { min-height: 44px; }
           .logout-btn { min-height: 44px; }
           .sidebar-footer { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 4px); }
@@ -647,7 +663,6 @@ export default function Layout() {
           .main-content { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 12px); }
         }
         @media (max-width: 768px) {
-          .bk-sidebar { max-width: min(320px, 85vw); }
         }
       `}</style>
 
@@ -679,9 +694,15 @@ export default function Layout() {
       {/* Sidebar Drawer */}
       <aside className={`bk-sidebar${isSidebarOpen ? ' open' : ''}`}>
         <div className="sidebar-menu">
-          {navItems.map(item => {
+          {navItems.map((item, idx) => {
             const IconComp = iconMap[item.icon]
+            const groupOf = (path) => (
+              ['/', '/todos', '/orders', '/bookings', '/nghiphep', '/reports', '/approvals', '/workflows'].includes(path) ? 1
+              : ['/chat', '/mail', '/tickets', '/wa-records', '/zalo-records', '/attendance'].includes(path) ? 2 : 3)
+            const showDivider = idx > 0 && groupOf(item.path) !== groupOf(navItems[idx - 1].path)
             return (
+              <div key={item.path}>
+              {showDivider && <div className="menu-divider" />}
               <NavLink
                 key={item.path}
                 to={item.path}
@@ -692,8 +713,10 @@ export default function Layout() {
               >
                 {IconComp && <IconComp size={18} />} {item.label}
               </NavLink>
+              </div>
             )
           })}
+        </div>
           <div className="sidebar-footer">
             <div className="user-profile-box" onClick={handleOpenProfile} title="Xem thông tin hồ sơ">
               <User size={16} className="profile-icon" />
@@ -702,7 +725,6 @@ export default function Layout() {
             <AppUpdateButton />
             <button className="logout-btn" onClick={handleLogout}>Đăng xuất</button>
           </div>
-        </div>
       </aside>
 
       {/* User Popup */}
