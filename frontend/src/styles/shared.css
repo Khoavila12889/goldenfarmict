@@ -485,6 +485,3 @@
     font-size: 0.82rem;
   }
 }
-@media (max-width: 768px) {
-  .oov-floating-actions .oov-hide-mobile { display: none !important; }
-}

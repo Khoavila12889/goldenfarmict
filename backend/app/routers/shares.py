@@ -844,6 +844,23 @@ def share_onlyoffice_config(
         "type": "mobile" if mobile else "desktop",
     }
 
+
+    if mobile:
+        # Dien thoai: chi xem sach nhu Google Sheets, khong sua
+        editor_config["editorConfig"]["mode"] = "view"
+        editor_config["editorConfig"]["zoom"] = -1
+        editor_config["document"]["permissions"]["edit"] = False
+        editor_config["document"]["permissions"]["review"] = False
+        # Giao dien mobile cua OnlyOffice de vo voi customization desktop
+        # (goback/review/statusBar...) -> chi giu toi thieu
+        editor_config["editorConfig"]["customization"] = {
+            "compactHeader": True,
+            "toolbarNoTabs": True,
+            "compactToolbar": True,
+            "help": False,
+            "plugins": False,
+            "chat": False,
+        }
     editor_config["token"] = _sign_doc_token(editor_config)
     editor_config["_docsApiUrl"] = f"{doc_service}/web-apps/apps/api/documents/api.js"
     return editor_config

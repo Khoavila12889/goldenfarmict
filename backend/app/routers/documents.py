@@ -1753,6 +1753,23 @@ def onlyoffice_config(
     }
 
     # Sign the clean config, then attach token + internal helper field for the React client
+
+    if mobile:
+        # Dien thoai: chi xem sach nhu Google Sheets, khong sua
+        editor_config["editorConfig"]["mode"] = "view"
+        editor_config["editorConfig"]["zoom"] = -1
+        editor_config["document"]["permissions"]["edit"] = False
+        editor_config["document"]["permissions"]["review"] = False
+        # Giao dien mobile cua OnlyOffice de vo voi customization desktop
+        # (goback/review/statusBar...) -> chi giu toi thieu
+        editor_config["editorConfig"]["customization"] = {
+            "compactHeader": True,
+            "toolbarNoTabs": True,
+            "compactToolbar": True,
+            "help": False,
+            "plugins": False,
+            "chat": False,
+        }
     editor_config["token"] = _sign_doc_token(editor_config)
     # Đường dẫn tương đối (mặc định "/onlyoffice") để browser luôn load DocsAPI
     # qua same-origin — nginx của frontend / Vite dev proxy sẽ chuyển tiếp tới DS.
