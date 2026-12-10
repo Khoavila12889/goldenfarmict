@@ -27,6 +27,7 @@ import 'yet-another-react-lightbox/styles.css'
 // Plugin CSS
 import 'yet-another-react-lightbox/plugins/thumbnails.css'
 import 'yet-another-react-lightbox/plugins/captions.css'
+import './ImageLightbox.css'
 
 export default function ImageLightbox({ open, onClose, slides = [], index = 0 }) {
   if (!open || slides.length === 0) return null

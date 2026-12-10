@@ -242,6 +242,12 @@ export default function Documents() {
     return entries.filter(e => !e.is_dir && isImageFile(e.name))
   }, [entries])
 
+  // Thu muc chu yeu la anh -> an nut OnlyOffice/Craft (khong lien quan)
+  const isImageFolder = useMemo(() => {
+    const files = entries.filter(e => !e.is_dir)
+    return files.length > 0 && imageEntries.length / files.length >= 0.6
+  }, [entries, imageEntries])
+
   const lightboxSlides = useMemo(() => {
     if (!activeConfig) return []
     const currentPath = breadcrumbs.at(-1)?.id || '/'
@@ -921,7 +927,7 @@ export default function Documents() {
 
   // ── Render ───────────────────────────────────────────────────────
   return (
-    <div className={`doc-wrap${activeConfig ? ' in-drive' : ''}`}>
+    <div className={`doc-wrap${activeConfig ? ' in-drive' : ''}${isImageFolder ? ' image-folder' : ''}`}>
       {/* ─── Sticky top: tieu de + toolbar dung yen, chi luoi file cuon ─── */}
       <div className="doc-sticky-top">
       {/* ─── Header ───────────────────────────────────────────── */}

@@ -1558,3 +1558,35 @@
   .doc-wrap { padding: 0.5rem 16px; }
   .doc-sticky-top { margin: -0.5rem -16px 0.25rem; padding: 0.5rem 16px 0.5rem; }
 }
+
+/* ─── Thu muc anh: an OnlyOffice/Craft, luoi thoang hon ────────── */
+.doc-wrap.image-folder .doc-view-toggle[role="group"] { display: none !important; }
+.doc-wrap.image-folder .doc-card-grid { gap: 14px; }
+@media (max-width: 768px) {
+  .doc-wrap.image-folder .doc-card-grid { gap: 14px !important; padding: 4px 0 12px; }
+}
+/* Nut noi tren anh: tron, kinh mo, nho gon khong che anh */
+.doc-card.doc-card-image .doc-card-preview,
+.doc-card.doc-card-image .doc-card-share,
+.doc-card.doc-card-image .doc-card-download,
+.doc-card.doc-card-image .doc-card-delete {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.45);
+  color: #fff;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  box-shadow: none;
+  top: 0.45rem;
+}
+.doc-card.doc-card-image .doc-card-share { right: 0.45rem; }
+.doc-card.doc-card-image .doc-card-download { right: 2.35rem; }
+.doc-card.doc-card-image .doc-card-delete { right: 4.25rem; }
+.doc-card.doc-card-image .doc-card-preview:hover,
+.doc-card.doc-card-image .doc-card-share:hover,
+.doc-card.doc-card-image .doc-card-download:hover,
+.doc-card.doc-card-image .doc-card-delete:hover {
+  background: rgba(15, 23, 42, 0.65);
+  color: #fff;
+}

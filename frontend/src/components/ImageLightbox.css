@@ -1,0 +1,13 @@
+/* Lightbox: thanh cong cu nam duoi thanh trang thai dien thoai
+   (env() tren Android WebView thuong bao 0px nen lay max voi 30px) */
+@media (pointer: coarse) {
+  .yarl__toolbar {
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 10px) !important;
+    padding-right: 10px;
+  }
+  .yarl__toolbar .yarl__button {
+    width: 44px;
+    height: 44px;
+    padding: 10px;
+  }
+}
