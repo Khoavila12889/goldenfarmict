@@ -1,6 +1,27 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.13 (versionCode 14)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · APK hiện tại: **1.0.13 (versionCode 14)** · Bundle OTA mới nhất: **1.0.14** (bản test: chỉ đổi số version hiển thị để kiểm chứng OTA trên máy thật) · Package: `com.goldenfarm.ict`
+
+## Chiến lược cập nhật (hướng phát triển)
+
+- **Tầng web** — CSS, giao diện, trang/module hiển thị, logic JS: phát hành
+  bằng **OTA bundle** (mục "Tự cập nhật từ xa" bên dưới). Nhân viên KHÔNG
+  phải cài lại APK; app tự tải nền và áp dụng ở lần mở sau. Số bundle được
+  phép chạy trước số APK (vd APK 1.0.13 chạy bundle 1.0.14) — số Version ở
+  chân trang login luôn là số bundle đang chạy, lấy đó làm mốc hỗ trợ.
+- **Tầng native** — plugin Capacitor mới, quyền Android mới, icon,
+  AndroidManifest, cấu hình Firebase: phải ra **APK mới** (tăng versionCode),
+  phát qua SOFT + banner cập nhật trong app.
+- **An toàn**: bundle mới lỗi → Capgo tự rollback về bundle trước khi app
+  không gọi notifyAppReady kịp; khi cần, phát lại zip của bundle tốt gần
+  nhất và sửa latest.json là toàn bộ máy quay lui.
+- **Theo dõi**: trang Điện thoại nhân viên (admin) cho biết mỗi máy đang ở
+  app_version nào; log server thấy lượt tải bundle và lượt POST
+  /api/app/update của từng đợt phát hành.
+- **Việc nên làm tiếp**: thêm nút "Kiểm tra cập nhật" thủ công trong app
+  (gọi API check/download/apply của Capgo) để nhân viên chủ động cập nhật
+  ngay, thay vì chờ chu trình nền — hữu ích trên máy Xiaomi/MIUI hay giữ
+  tiến trình khiến bundle áp dụng chậm.
 
 ## 1. Hiện trạng
 

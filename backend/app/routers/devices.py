@@ -113,8 +113,8 @@ def list_devices(user: dict = Depends(_require_user),
         SELECT d.user_code, e.full_name, e.department,
                d.platform, d.manufacturer, d.model, d.device_name,
                d.os_version, d.app_version,
-               to_char(d.first_seen, 'DD/MM/YYYY HH24:MI') AS first_seen,
-               to_char(d.last_seen, 'DD/MM/YYYY HH24:MI') AS last_seen
+               to_char(d.first_seen AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh', 'DD/MM/YYYY HH24:MI') AS first_seen,
+               to_char(d.last_seen AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh', 'DD/MM/YYYY HH24:MI') AS last_seen
         FROM user_devices d
         LEFT JOIN employees e ON e.employee_code = d.user_code
         ORDER BY d.last_seen DESC
