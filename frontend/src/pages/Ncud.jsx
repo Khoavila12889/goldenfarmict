@@ -4,7 +4,7 @@ import {
   Sparkles, Download, RefreshCw, Settings,
   FlaskConical, Loader2, Printer, FileDown, Share2, Copy, Link2,
 } from 'lucide-react'
-import api, { apiErrorMessage } from '../services/api'
+import api, { apiErrorMessage, getServerOrigin } from '../services/api'
 import './Ncud.css'
 
 /* =====================================================================
@@ -754,7 +754,7 @@ export default function Ncud() {
           muc_dich: mucDich.trim(), ngay_can: ngayCan.trim(),
         },
       }, { headers: ncudAuthHeaders() })
-      setShareLink(window.location.origin + r.data.path)
+      setShareLink((getServerOrigin() || window.location.origin) + r.data.path)
       loadMyShares()
     } catch (e) { fail(e) }
     finally { setShareBusy(false) }
@@ -1166,7 +1166,7 @@ export default function Ncud() {
                     </span>
                     {!s.revoked && (
                       <>
-                        <a className="ncud-btn" href={window.location.origin + s.path} target="_blank" rel="noreferrer">Mở</a>
+                        <a className="ncud-btn" href={(getServerOrigin() || window.location.origin) + s.path} target="_blank" rel="noreferrer">Mở</a>
                         <button className="ncud-btn" onClick={() => revokeShare(s.token)}>Thu hồi</button>
                       </>
                     )}

@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.7 (versionCode 8)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.8 (versionCode 9)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -21,6 +21,10 @@
   **không phải đăng nhập lại**. Mã NV được nhớ sẵn (`gf_last_user`). Đăng
   xuất sẽ xóa `gf_session`. (Trước đó ô "Ghi nhớ" chỉ là hình thức, phiên
   nằm ở sessionStorage nên tắt app là mất.)
+- **Fix link chia sẻ (1.0.8)**: link/QR chia sẻ Tài liệu (và link chia sẻ
+  NCUD) trước đây dựng từ `window.location.origin` — trong APK origin là
+  `https://localhost` nên quét QR không mở/tải được. Nay dựng từ
+  `getServerOrigin()` (domain chính thức), web tự rơi về origin hiện tại.
 - **PWA cho iPhone/iOS (1.0.7)**: web tại `noibo.canhdongvang.vn` cài được
   như app — Safari > Chia sẻ > "Thêm vào màn hình chính". Gồm
   `public/manifest.webmanifest`, icon trong `public/icons/` (gồm

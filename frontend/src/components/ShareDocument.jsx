@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import QRCode from 'react-qr-code'
 import { X, Loader2, Copy, Check, Link2, Users, Building2, Globe, Trash2, AlertCircle, Eye, Download, Pencil, UserRound, Search } from 'lucide-react'
-import { getStorageDepartments, getDocumentShares, createDocumentShare, deleteDocumentShare, getShareDownloadUrl, getEmployees } from '../services/api'
+import { getStorageDepartments, getDocumentShares, createDocumentShare, deleteDocumentShare, getShareDownloadUrl, getEmployees, getServerOrigin } from '../services/api'
 import { formatDate } from '../utils/date'
 import './ShareDocument.css'
 
@@ -83,7 +83,9 @@ export default function ShareDocument({ file, isOpen, onClose }) {
 
   if (!isOpen || !file) return null
 
-  const baseLink = `${window.location.origin}/s/`
+  // Link chia sẻ phải dùng domain chính thức: trong APK, window.location.origin
+  // là https://localhost (Capacitor) -> link/QR sinh ra không mở được ở máy khác.
+  const baseLink = `${getServerOrigin() || window.location.origin}/s/`
   const buildShareLink = (token) => `${baseLink}${token}`
 
   function fallbackCopy(link) {
