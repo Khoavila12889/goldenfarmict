@@ -54,6 +54,8 @@ def ota_update(payload: dict = Body({})):
         "version": bundle_version,
         "url": f"https://noibo.canhdongvang.vn/api/app/bundles/{bundle_file}",
         "checksum": latest.get("bundle_sha256") or "",
+        "notes": latest.get("notes") or "",
+        "forceUpdate": bool(latest.get("force_update")),
         "session_key": "",
     }
 
