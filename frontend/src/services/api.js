@@ -101,6 +101,27 @@ const api = axios.create({
   timeout: 25000,
 })
 
+// Tự gắn header phiên đăng nhập cho request nào còn thiếu. Các endpoint
+// kiểu mới (push, devices...) bắt buộc X-User-* qua verify_session, nhưng
+// nhiều nơi gọi api trần không truyền header như các helper cũ → bị 401
+// (đã gặp: máy không báo cáo thiết bị, không đăng ký được thông báo đẩy,
+// trang Điện thoại nhân viên báo không tải được). Chỉ điền khi chưa có,
+// không đè header nơi gọi đã truyền tường minh.
+api.interceptors.request.use((config) => {
+  try {
+    const fill = (k, v) => {
+      if (!v) return
+      if (typeof config.headers?.set === 'function') config.headers.set(k, v, false)
+      else if (config.headers && !config.headers[k]) config.headers[k] = v
+    }
+    fill('X-User-Code', sessionStorage.getItem('user_code'))
+    fill('X-User-Role', sessionStorage.getItem('user_role'))
+    fill('X-User-Dept', sessionStorage.getItem('user_department'))
+    fill('X-User-Token', sessionStorage.getItem('token'))
+  } catch { /* noop */ }
+  return config
+})
+
 // Luôn dùng URL server đang lưu (đổi được lúc login, không cần rebuild APK)
 api.interceptors.request.use(config => {
   config.baseURL = getApiBase()

@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.12 (versionCode 13)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.13 (versionCode 14)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -21,6 +21,13 @@
   **không phải đăng nhập lại**. Mã NV được nhớ sẵn (`gf_last_user`). Đăng
   xuất sẽ xóa `gf_session`. (Trước đó ô "Ghi nhớ" chỉ là hình thức, phiên
   nằm ở sessionStorage nên tắt app là mất.)
+- **1.0.13 (vá 401 push/devices)**: bản 1.0.12 gọi các endpoint push/devices
+  bằng axios trần, không gắn header X-User-* → server trả 401 (log thật từ
+  máy anh: subscribe/report/devices đều 401, trong khi token đúc tay vẫn
+  200). Đã thêm request interceptor vào `services/api.js`: tự điền header
+  phiên còn thiếu cho mọi request, không đè header tường minh. Bài học:
+  test endpoint bằng token đúc tay là chưa đủ — phải test qua đúng đường
+  gọi của frontend.
 - **1.0.12 (bật đẩy Android/FCM)**: project Firebase `goldenfarmict` (Spark,
   tạo 2026-12-10). `google-services.json` đặt ở `frontend/android/app/`
   (build.gradle tự áp plugin khi có file); service account JSON nạp vào
