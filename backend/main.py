@@ -23,7 +23,7 @@ from app.core.auth import hash_password, verify_session
 from app.core.db import fetchone
 from app.core.todo_permissions import can_view
 from app.core import events
-from app.routers import auth, employees, equipment, tickets, bookings, dashboard, licenses, software, approvals, business_trips, departments, salary_slips, salary_user, documents, todos, comments, attachments, monitor, shares, chat, forum, formulas, module_backups, craft, orders, mail, reports, wa_records, zalo_records, attendance, ncud, push, devices, app_update
+from app.routers import auth, employees, equipment, tickets, bookings, dashboard, licenses, software, approvals, business_trips, departments, salary_slips, salary_user, documents, todos, comments, attachments, monitor, shares, chat, forum, formulas, module_backups, craft, orders, mail, reports, wa_records, zalo_records, attendance, ncud, push, devices, app_update, diacraft
 
 app = FastAPI(title="GOLDENFARM ICT API", version="1.0.0")
 
@@ -41,6 +41,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(diacraft.router)
 app.include_router(employees.router)
 app.include_router(equipment.router)
 app.include_router(tickets.router)
