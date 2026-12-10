@@ -654,9 +654,29 @@ export default function Layout() {
             border-radius: 8px;
           }
           .menu-item svg { width: 17px; height: 17px; flex-shrink: 0; }
-          .menu-item.active {
-            background: rgba(255,255,255,0.15); font-weight: 600; color: #fff;
-            box-shadow: inset 3px 0 0 #4ade80;
+          .menu-item {
+            color: rgba(255,255,255,0.8);
+            border: 1px solid transparent;
+            border-radius: 12px;
+            position: relative;
+            overflow: hidden;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+          }
+          .menu-item:hover, .menu-item.active {
+            color: #ffffff;
+            font-weight: 600;
+            background: linear-gradient(90deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.08) 100%);
+            border: 1px solid rgba(255,255,255,0.25);
+            box-shadow: 0 4px 15px rgba(134,239,172,0.15), inset 0 1px 1px rgba(255,255,255,0.3);
+            backdrop-filter: blur(8px);
+          }
+          .menu-item.active::before {
+            content: "";
+            position: absolute;
+            left: 0; top: 20%; height: 60%; width: 4px;
+            border-radius: 0 4px 4px 0;
+            background-color: #a7f3d0;
+            box-shadow: 0 0 8px #a7f3d0;
           }
           .sidebar-footer {
             border-top: 1px solid rgba(255,255,255,0.12);
