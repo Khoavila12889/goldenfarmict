@@ -86,6 +86,8 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: goldenfarm-frontend
+    volumes:
+      - ./diacraft-web:/usr/share/nginx/diacraft:ro
     ports:
       - "${FRONTEND_PORT}:80"
     depends_on:

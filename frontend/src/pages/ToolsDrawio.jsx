@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react'
+import { getServerOrigin } from '../services/api'
 import { PenTool, Save, ImageDown, Check, Trash2, Search, X, Shapes } from 'lucide-react'
 import LogicFlow from '@logicflow/core'
 import {
@@ -33,6 +34,7 @@ export default function ToolsDrawio() {
   const containerRef = useRef(null)
   const lfRef = useRef(null)
   const clipboardRef = useRef(null)
+  const [engine, setEngine] = useState(() => localStorage.getItem('gf_diagram_engine') || 'diacraft')
   const [fileName, setFileName] = useState(() => localStorage.getItem(LS_NAME) || 'So_do_1')
   const [saved, setSaved] = useState(false)
   const [tab, setTab] = useState('process')
@@ -44,6 +46,7 @@ export default function ToolsDrawio() {
   const refresh = useCallback(() => setTick((t) => t + 1), [])
 
   useEffect(() => {
+    if (engine !== 'logicflow') return
     if (!containerRef.current || lfRef.current) return
     const lf = new LogicFlow({
       container: containerRef.current,
@@ -165,7 +168,7 @@ export default function ToolsDrawio() {
     const pos = point?.canvasOverlayPosition || { x: 300, y: 250 }
     lf.addNode(stencilNodeConfig(item, Math.round(pos.x), Math.round(pos.y)))
     if (window.innerWidth < 768) setPanelOpen(false)
-  }, [])
+  }, [engine])
 
   const onStencilMouseDown = useCallback((item) => (e) => {
     const lf = lfRef.current
@@ -269,6 +272,10 @@ export default function ToolsDrawio() {
         .lf-page { display:flex; flex-direction:column;
           height: calc(100dvh - 52px - max(env(safe-area-inset-top, 0px), 30px));
           background:#f4f7f6; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+        .lf-engine-toggle { display:flex; background:#eef4f0; border-radius:9px; padding:2px; flex-shrink:0; }
+        .lf-engine-toggle button { border:none; background:transparent; padding:6px 10px;
+          font-size:12.5px; font-weight:600; color:#64748b; border-radius:7px; cursor:pointer; }
+        .lf-engine-toggle button.active { background:#0a5b35; color:#fff; }
         .lf-toolbar { display:flex; align-items:center; gap:8px; padding:8px 12px;
           background:#fff; border-bottom:1px solid #e2e8f0; flex-shrink:0; }
         .lf-title { display:flex; align-items:center; gap:8px; font-size:15px;
@@ -355,6 +362,13 @@ export default function ToolsDrawio() {
           onChange={(e) => setFileName(e.target.value)}
           placeholder="Tên sơ đồ..." spellCheck={false} />
         <div style={{ flex: 1 }} />
+        <div className="lf-engine-toggle">
+          <button className={engine === 'diacraft' ? 'active' : ''}
+            onClick={() => { setEngine('diacraft'); localStorage.setItem('gf_diagram_engine', 'diacraft') }}>DiaCraft</button>
+          <button className={engine === 'logicflow' ? 'active' : ''}
+            onClick={() => { setEngine('logicflow'); localStorage.setItem('gf_diagram_engine', 'logicflow') }}>LogicFlow</button>
+        </div>
+        {engine === 'logicflow' && (<>
         <button className="lf-btn" onClick={handleClear} title="Xóa toàn bộ">
           <Trash2 size={15} />
         </button>
@@ -365,8 +379,14 @@ export default function ToolsDrawio() {
           {saved ? <Check size={15} /> : <Save size={15} />}
           <span className="lf-btn-label">{saved ? 'Đã lưu!' : 'Lưu sơ đồ'}</span>
         </button>
+        </>)}
       </div>
 
+      {engine === 'diacraft' ? (
+        <iframe title="DiaCraft" src={`${getServerOrigin()}/diacraft/`}
+          style={{ flex: 1, border: 'none', width: '100%', minHeight: 0 }}
+          allow="clipboard-read; clipboard-write" />
+      ) : (
       <div className="lf-body">
         <aside className={`lf-stencils${panelOpen ? ' open' : ''}`}>
           <div className="lf-search">
@@ -563,6 +583,7 @@ export default function ToolsDrawio() {
           </aside>
         )}
       </div>
+      )}
     </div>
   )
 }
