@@ -72,7 +72,7 @@ def unsubscribe(payload: dict = Body({}), user: dict = Depends(_require_user)):
 def test_push(user: dict = Depends(_require_user)):
     push_core.notify_user(
         user.get("user_code"),
-        "GoldenFarm ICT",
+        "GoldenFarm",
         "Thông báo thử — tính năng thông báo đẩy đã hoạt động.",
         "/",
     )

@@ -42,7 +42,7 @@ async function initNativePush() {
       await PushNotifications.createChannel({
         id: 'gf_alerts',
         name: 'Thông báo GoldenFarm',
-        description: 'Thông báo công việc từ GoldenFarm ICT',
+        description: 'Thông báo công việc từ GoldenFarm',
         importance: 5,
         visibility: 1,
         sound: 'default',
