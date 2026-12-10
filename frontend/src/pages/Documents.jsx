@@ -182,6 +182,7 @@ export default function Documents() {
     try { return localStorage.getItem('craft_viewer') === '1' } catch (_) { return false }
   })
   const [craftFile, setCraftFile] = useState(null)
+  const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [craftEntry, setCraftEntry] = useState(null)
   // Draw.io viewer state
   const [drawioFile, setDrawioFile] = useState(null)
@@ -896,16 +897,39 @@ export default function Documents() {
   }
 
 
+  const breadcrumbEl = (
+    <>
+      <span className="doc-breadcrumb-home" onClick={() => browseBreadcrumb(0)} title="Home">
+        <Home size={14} />
+      </span>
+      {breadcrumbs.map((b, i) => {
+        if (i === 0) return null
+        return (
+          <React.Fragment key={b.id + i}>
+            <ChevronRight size={11} className="doc-bc-sep" />
+            <span
+              className={`doc-bc-item${i === breadcrumbs.length - 1 ? ' active' : ''}`}
+              onClick={() => browseBreadcrumb(i)}
+            >
+              {b.name}
+            </span>
+          </React.Fragment>
+        )
+      })}
+    </>
+  )
+
   // ── Render ───────────────────────────────────────────────────────
   return (
-    <div className="doc-wrap">
+    <div className={`doc-wrap${activeConfig ? ' in-drive' : ''}`}>
       {/* ─── Sticky top: tieu de + toolbar dung yen, chi luoi file cuon ─── */}
       <div className="doc-sticky-top">
       {/* ─── Header ───────────────────────────────────────────── */}
       <div className="doc-header">
         <div className="doc-header-left">
-          <Folder size={22} />
+          <Folder size={22} className="doc-title-icon" />
           <h2>Tài liệu</h2>
+          <div className="doc-breadcrumb doc-breadcrumb-inline">{breadcrumbEl}</div>
         </div>
         <div className="doc-header-right">
           {isAdmin && (
@@ -918,26 +942,7 @@ export default function Documents() {
 
       {/* ─── Toolbar ──────────────────────────────────────────── */}
       <div className="doc-toolbar">
-        <div className="doc-breadcrumb">
-          <span className="doc-breadcrumb-home" onClick={() => browseBreadcrumb(0)} title="Home">
-            <Home size={14} />
-          </span>
-          {breadcrumbs.map((b, i) => {
-            // Không render chữ Home nữa vì đã dùng Icon, bắt đầu render từ ổ đĩa (index > 0)
-            if (i === 0) return null 
-            return (
-              <React.Fragment key={b.id + i}>
-                <ChevronRight size={11} className="doc-bc-sep" />
-                <span
-                  className={`doc-bc-item${i === breadcrumbs.length - 1 ? ' active' : ''}`}
-                  onClick={() => browseBreadcrumb(i)}
-                >
-                  {b.name}
-                </span>
-              </React.Fragment>
-            )
-          })}
-        </div>
+        <div className="doc-breadcrumb doc-breadcrumb-desktop">{breadcrumbEl}</div>
         
         <div className="doc-toolbar-actions">
           {/* Các nút này chỉ hiện khi đã chui vào 1 ổ đĩa (activeConfig != null) */}
@@ -965,7 +970,7 @@ export default function Documents() {
                 </div>
               )}
               {isAdmin && (
-                <button className="doc-btn doc-btn-ghost" onClick={() => loadPerms(activeConfig.id)} title="Phân quyền ổ đĩa">
+                <button className="doc-btn doc-btn-ghost doc-hide-mobile" onClick={() => loadPerms(activeConfig.id)} title="Phân quyền ổ đĩa">
                   <Shield size={15} />
                 </button>
               )}
@@ -993,12 +998,36 @@ export default function Documents() {
               <FileCog size={15} /> Craft (beta)
             </button>
           </div>
-          <button className="doc-btn doc-btn-ghost doc-btn-icon" onClick={() => {
+          <button className="doc-btn doc-btn-ghost doc-btn-icon doc-hide-mobile" onClick={() => {
             if (activeConfig) browseFolder(activeConfig.id, breadcrumbs.at(-1).id)
             else loadConfigs()
           }} title="Làm mới">
             <RefreshCw size={15} />
           </button>
+          <div className="doc-more-wrap">
+            <button className="doc-btn doc-btn-ghost doc-btn-icon" onClick={() => setShowMoreMenu(v => !v)} title="Thêm">
+              <MoreVertical size={16} />
+            </button>
+            {showMoreMenu && (
+              <>
+                <div className="doc-more-backdrop" onClick={() => setShowMoreMenu(false)} />
+                <div className="doc-more-menu">
+                  {isAdmin && activeConfig && (
+                    <button onClick={() => { setShowMoreMenu(false); loadPerms(activeConfig.id) }}>
+                      <Shield size={15} /> Phân quyền ổ đĩa
+                    </button>
+                  )}
+                  <button onClick={() => {
+                    setShowMoreMenu(false)
+                    if (activeConfig) browseFolder(activeConfig.id, breadcrumbs.at(-1).id)
+                    else loadConfigs()
+                  }}>
+                    <RefreshCw size={15} /> Làm mới
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
