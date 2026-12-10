@@ -206,7 +206,7 @@
   margin-top: 0.5rem;
   padding: 0.4rem 0.6rem;
   background: #f0f9ff;
-  color: #00468c;
+  color: #0a5b35;
   border: 1px solid #bfdbfe;
   border-radius: 8px;
   font-size: 0.78rem;
@@ -262,7 +262,7 @@
 }
 .toast-error { background: #dc2626; }
 .toast-success { background: #16a34a; }
-.toast-info { background: #00468C; }
+.toast-info { background: #0a5b35; }
 
 .modal-overlay {
   position: fixed;
@@ -671,4 +671,24 @@
 .expand-reason strong {
   color: #0f172a;
   font-weight: 600;
+}
+
+/* Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) */
+@media (max-width: 768px) {
+  .grid-4 { grid-template-columns: repeat(2, 1fr); gap: 0.75rem; margin-bottom: 1rem; }
+  .grid-2, .kanban-grid { grid-template-columns: 1fr; gap: 0.75rem; }
+  .stat-card, .admin-card, .kanban-col { padding: 0.9rem; min-width: 0; }
+  .stat-value { font-size: 1.35rem; }
+  .page-title { font-size: 1.15rem; margin-bottom: 0.9rem; }
+  .modal-overlay { padding: 12px; box-sizing: border-box; }
+  .modal-card { width: 100%; max-width: 100%; max-height: calc(100dvh - 24px); display: flex; flex-direction: column; }
+  .modal-body { max-height: none; flex: 1; }
+  .btn-row { gap: 8px; }
+}
+@media (pointer: coarse) {
+  .toast-box { top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px); right: 12px; left: 12px; max-width: none; }
+  .modal-close-btn { width: 44px; height: 44px; }
+  .view-all-btn, .history-toggle-btn, .approve-btn { min-height: 40px; }
+  .approve-btn { padding: 0.5rem 0.9rem; }
+  .modal-row { min-height: 44px; }
 }

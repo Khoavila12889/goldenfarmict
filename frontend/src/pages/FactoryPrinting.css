@@ -437,3 +437,51 @@
   .recipe-card { padding: 15px; }
   .toast { top: 10px; right: 10px; left: 10px; justify-content: space-between; }
 }
+
+/* ═══ Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ═══
+   CSS-only, scoped ≤768px (+ coarse-pointer safe-area) — desktop unchanged.
+   (Existing ≤600px stacked search / 1-col grid / 44px search button kept.) */
+@media (max-width: 768px) {
+  .factory-print-container { padding: 12px 12px calc(16px + max(env(safe-area-inset-bottom, 0px), 8px)); }
+  .simple-page-title { overflow-wrap: anywhere; }
+  .fp-subtitle { margin-left: 0; }
+  .factory-print-container .search-section { padding: 12px; margin-bottom: 16px; }
+  .factory-print-container .search-form { gap: 8px; }
+  .search-input-group { min-width: 0; }
+  .factory-print-container .search-input { padding-right: 48px; box-sizing: border-box; }
+  /* Clear (×) was a bare ~18px glyph */
+  .factory-print-container .clear-btn {
+    width: 40px; height: 40px; right: 2px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .factory-print-container .search-btn { min-height: 44px; }
+  .search-hints { gap: 8px; }
+  .search-hints button { min-height: 40px; padding: 0 8px; }
+  .results-header { gap: 12px; flex-wrap: wrap; }
+  .results-count { white-space: nowrap; flex-shrink: 0; }
+  .factory-print-container .recipe-grid { gap: 10px; }
+  .factory-print-container .recipe-card { padding: 14px; min-width: 0; }
+  .recipe-card-header { gap: 8px; }
+  .recipe-badge { max-width: 100%; overflow-wrap: anywhere; text-align: right; }
+  .recipe-name { min-width: 0; }
+  .meta-item { min-width: 0; overflow-wrap: anywhere; }
+  .factory-print-container .btn-print { min-height: 48px; }
+  .factory-print-container .alert { overflow-wrap: anywhere; }
+  .empty-state, .loading-state, .access-denied { padding: 32px 16px; }
+  .empty-reset { min-height: 44px; padding-left: 16px; padding-right: 16px; }
+  .factory-print-container .toast { left: 12px; right: 12px; gap: 8px; }
+  .toast-close { width: 40px; height: 40px; align-items: center; justify-content: center; flex-shrink: 0; }
+  /* Print preview overlay/modal */
+  .print-overlay { padding: 12px; box-sizing: border-box; }
+  .print-modal {
+    width: 100%;
+    height: calc(100dvh - max(env(safe-area-inset-top, 0px), 30px) - max(env(safe-area-inset-bottom, 0px), 8px) - 24px);
+  }
+  .print-modal-header { padding: 10px 12px; gap: 8px; }
+  .print-modal-header h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .print-modal-header button { width: 40px; height: 40px; flex-shrink: 0; }
+}
+@media (pointer: coarse) and (max-width: 768px) {
+  /* Fixed toast was top:10px on mobile — under the status bar */
+  .factory-print-container .toast { top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px); }
+}

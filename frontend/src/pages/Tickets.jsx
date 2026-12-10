@@ -15,7 +15,7 @@ const statusMap = {
   'Da huy': { label: 'Đã hủy', color: '#6b7280', bg: '#f3f4f6', icon: '❌' },
 }
 const priorityMap = {
-  'Binh thuong': { label: 'Bình thường', color: '#00468C', bg: '#e8f0fe' },
+  'Binh thuong': { label: 'Bình thường', color: '#0a5b35', bg: '#e8f0fe' },
   'Quan trong': { label: 'Quan trọng', color: '#d97706', bg: '#fef3c7' },
   'Khan cap': { label: 'Khẩn cấp', color: '#dc2626', bg: '#fef2f2' },
 }

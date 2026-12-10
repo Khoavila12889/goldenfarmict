@@ -413,7 +413,7 @@ export default function Employees() {
       <div className="module-header">
         <h1 style={{ fontSize: '1.35rem', fontWeight: 700, color: '#0f172a' }}>👥 Quản lý Nhân viên</h1>
         <div className="module-header-actions">
-          <span style={{ background: '#e8f0fe', color: '#00468C', padding: '0.3rem 0.8rem', borderRadius: 20, fontSize: '0.8rem', fontWeight: 600 }}>
+          <span style={{ background: '#e8f0fe', color: '#0a5b35', padding: '0.3rem 0.8rem', borderRadius: 20, fontSize: '0.8rem', fontWeight: 600 }}>
             {loading ? '...' : `${emps.length} NV`}
           </span>
           {canEditEmployees && (
@@ -424,7 +424,7 @@ export default function Employees() {
                 cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
               }}>📂 Phòng ban</button>
               <button onClick={openAdd} style={{
-                padding: '0.45rem 0.9rem', height: 36, background: '#00468C', color: '#fff',
+                padding: '0.45rem 0.9rem', height: 36, background: '#0a5b35', color: '#fff',
                 border: 'none', borderRadius: 8, fontWeight: 600, fontSize: '0.82rem',
                 cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
               }}>➕ Thêm NV</button>
@@ -595,7 +595,7 @@ export default function Employees() {
                   cursor: 'pointer', fontFamily: 'inherit',
                 }}>Hủy bỏ</button>
                 <button type="submit" style={{
-                  padding: '0.45rem 1.25rem', background: '#00468C', border: 'none',
+                  padding: '0.45rem 1.25rem', background: '#0a5b35', border: 'none',
                   borderRadius: 8, fontSize: '0.85rem', fontWeight: 600, color: '#fff',
                   cursor: 'pointer', fontFamily: 'inherit',
                 }}>💾 Lưu thông tin</button>
@@ -654,7 +654,7 @@ export default function Employees() {
               </div>
               <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', justifyContent: 'flex-end' }}>
                 <button type="submit" style={{
-                  padding: '0.4rem 0.9rem', background: '#00468C', border: 'none',
+                  padding: '0.4rem 0.9rem', background: '#0a5b35', border: 'none',
                   borderRadius: 8, fontSize: '0.8rem', fontWeight: 600, color: '#fff',
                   cursor: 'pointer', fontFamily: 'inherit',
                 }}>{deptEditId ? '💾 Cập nhật' : '➕ Thêm'}</button>
@@ -734,7 +734,7 @@ export default function Employees() {
               const st = getStatusInfo(emp.status)
               return (
                 <tr key={emp.id} className={sel ? 'selected' : ''} onClick={() => selectEmployee(emp)}>
-                  <td style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.78rem', color: sel ? '#00468C' : '#475569' }}>{emp.employee_code}</td>
+                  <td style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.78rem', color: sel ? '#0a5b35' : '#475569' }}>{emp.employee_code}</td>
                   <td style={{ fontWeight: 500, color: '#0f172a' }}>{emp.full_name}</td>
                   <td>
                     {emp.department ? (
@@ -751,7 +751,7 @@ export default function Employees() {
                   <td style={{ textAlign: 'center' }}>
                     <span style={{
                       background: emp.eq_count > 0 ? '#e8f0fe' : '#f1f5f9',
-                      color: emp.eq_count > 0 ? '#00468C' : '#94a3b8',
+                      color: emp.eq_count > 0 ? '#0a5b35' : '#94a3b8',
                       padding: '0.1rem 0.45rem', borderRadius: 20, fontSize: '0.72rem', fontWeight: 600,
                     }}>{emp.eq_count || 0}</span>
                   </td>
@@ -837,7 +837,7 @@ export default function Employees() {
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 600, color: '#0f172a', marginBottom: '0.15rem', fontSize: '0.82rem' }}>
                         {eq.equipment_type}
-                        {eq.asset_code && <span style={{ marginLeft: '0.3rem', color: '#00468C', background: '#eff6ff', padding: '0.05rem 0.3rem', borderRadius: 4, fontSize: '0.72rem' }}>{eq.asset_code}</span>}
+                        {eq.asset_code && <span style={{ marginLeft: '0.3rem', color: '#0a5b35', background: '#eff6ff', padding: '0.05rem 0.3rem', borderRadius: 4, fontSize: '0.72rem' }}>{eq.asset_code}</span>}
                       </div>
                       {eq.specs && <div style={{ color: '#64748b', fontSize: '0.75rem', marginBottom: '0.2rem' }}>{eq.specs}</div>}
                       <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>S/N: {eq.serial_number || '—'}</div>

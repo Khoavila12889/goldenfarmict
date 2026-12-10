@@ -1681,3 +1681,58 @@
   text-align: center;
   color: var(--bk-text-muted);
 }
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+/* Booking-module classes only; shell layout (.bk-topbar/.bk-sidebar/.bk-main) untouched */
+@media (max-width: 768px) {
+  .bk-btn { height: auto; min-height: 44px; padding: 10px 14px; justify-content: center; }
+  .bk-btn-sm { min-height: 40px; padding: 8px 12px; }
+  .bk-btn-icon { width: 40px; height: 40px; flex-shrink: 0; }
+  .bk-toolbar-row { gap: 8px; }
+  .bk-toolbar-left, .bk-toolbar-right { gap: 8px; }
+  .bk-toolbar-stats { gap: 8px; }
+  .bk-input { min-height: 48px; font-size: 16px; box-sizing: border-box; }
+  .bk-select { height: 44px; font-size: 16px; min-width: 0; }
+  .bk-search-wrapper { min-width: 0; }
+  .bk-date-nav { height: 44px; }
+  .bk-date-nav-btn { width: 40px; }
+  .bk-date-display { padding: 0 12px; font-size: 0.85rem; }
+  .bk-toolbar-filter-type { height: 44px; font-size: 16px; }
+  .bk-tabs { scrollbar-width: none; }
+  .bk-tabs::-webkit-scrollbar { display: none; }
+  .bk-tab { min-height: 44px; padding: 12px 14px; }
+  .bk-stat-card { min-width: 0; }
+  .bk-stat-label { overflow: hidden; text-overflow: ellipsis; }
+  .bk-stat-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bk-context-menu { max-width: calc(100vw - 24px); }
+  .bk-context-item { min-height: 44px; padding: 12px 16px; box-sizing: border-box; }
+  .bk-tooltip { max-width: calc(100vw - 24px); }
+  .bk-drawer-header { padding: 12px 16px; }
+  .bk-drawer-close { width: 40px; height: 40px; flex-shrink: 0; }
+  .bk-drawer-body { padding: 16px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); }
+  .bk-dialog-overlay { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px); box-sizing: border-box; }
+  .bk-dialog { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); margin: 0; padding: 16px; box-sizing: border-box; }
+  .bk-dialog-close { width: 40px; height: 40px; flex-shrink: 0; }
+  .bk-submit-btn { min-height: 48px; }
+  .bt-detail { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px); box-sizing: border-box; }
+  .bt-detail-card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); box-sizing: border-box; }
+  .bt-detail-value { min-width: 0; overflow-wrap: anywhere; }
+  .bt-detail-actions { gap: 8px; flex-wrap: wrap; }
+  .bt-detail-actions .bk-btn { flex: 1; min-height: 44px; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .bk-drawer-header { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 12px); }
+  .bk-dialog-overlay, .bt-detail { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 12px); }
+  .bk-shortcuts-hint { display: none; }
+  .bk-resize-handle { height: 12px; }
+}
+@media (max-width: 480px) {
+  .bk-tab { min-height: 44px; padding: 12px 14px; font-size: 0.85rem; }
+  .bk-btn { min-height: 44px; padding: 10px 12px; font-size: 0.85rem; }
+  .bk-toolbar-left .bk-btn { min-height: 44px; padding: 10px 12px; font-size: 0.82rem; }
+  .bk-date-nav-btn { width: 40px; }
+  .bk-date-display { font-size: 0.85rem; padding: 0 10px; }
+  .bt-detail-actions .bk-btn { min-height: 44px; padding: 10px 12px; }
+}

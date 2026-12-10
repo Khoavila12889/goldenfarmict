@@ -28,7 +28,7 @@ const GUIDES = [
     desc: 'Đăng ký công tác — đăng ký & theo dõi lịch công tác ngoài tỉnh', content: tripsMd },
   { key: 'Approvals', icon: CheckCircle, color: '#059669', bg: '#d1fae5',
     desc: 'Phê duyệt — gửi yêu cầu trình ký theo quy trình động', content: approvalsMd },
-  { key: 'Employees', icon: Users, color: '#00468C', bg: '#e8f0fe',
+  { key: 'Employees', icon: Users, color: '#0a5b35', bg: '#e8f0fe',
     desc: 'Quản lý nhân viên — danh bạ toàn công ty, thêm/sửa/xóa NV', content: employeesMd },
   { key: 'Equipment', icon: Monitor, color: '#0d9488', bg: '#ccfbf1',
     desc: 'Quản lý thiết bị CNTT — theo dõi vòng đời tài sản', content: equipmentMd },
@@ -109,7 +109,7 @@ export default function HelpPage() {
           }} onClick={() => setSelected(null)} />
           <div style={{
             position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
-            zIndex: 1001, width: '90%', maxWidth: 680, maxHeight: '85vh',
+            zIndex: 1001, width: '92vw', maxWidth: 680, maxHeight: '85dvh',
             background: '#fff', borderRadius: 14, display: 'flex', flexDirection: 'column',
             boxShadow: '0 20px 60px rgba(0,0,0,0.15)',
           }}>
@@ -124,7 +124,7 @@ export default function HelpPage() {
                 <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0f172a' }}>{selected.key}</span>
               </div>
               <button onClick={() => setSelected(null)}
-                style={{ width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f1f5f9', border: 'none', borderRadius: 6, cursor: 'pointer', color: '#64748b' }}>
+                style={{ width: 40, height: 40, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f1f5f9', border: 'none', borderRadius: 6, cursor: 'pointer', color: '#64748b' }}>
                 <X size={16} />
               </button>
             </div>

@@ -485,3 +485,18 @@
     font-size: 0.82rem;
   }
 }
+
+/* Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max): quy tac dung chung.
+   font 16px cho o nhap tren dien thoai tranh iOS tu zoom; !important de
+   thang inline style cua cac trang cu (Employees, nghiphep...). */
+@media (max-width: 768px) {
+  input, select, textarea { font-size: 16px !important; }
+  .module-header-actions { width: 100%; }
+  .module-header-actions > * { min-height: 44px; }
+  .side-panel { height: 100dvh; }
+}
+@media (pointer: coarse) {
+  .panel-body { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 12px); }
+  .salary-btn { min-height: 44px; }
+  .ticket-card { min-height: 44px; }
+}

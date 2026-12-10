@@ -137,9 +137,9 @@
   transition: all 0.15s;
 }
 .eq-search-wrap input:focus {
-  border-color: #00468C;
+  border-color: #0a5b35;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(0,70,140,0.1);
+  box-shadow: 0 0 0 3px rgba(10,91,53,0.1);
 }
 .eq-search-wrap .eq-search-clear {
   position: absolute;
@@ -174,7 +174,7 @@
   transition: all 0.12s;
 }
 .eq-toolbar-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
-.eq-toolbar-btn.primary { background: #00468C; color: #fff; border-color: #00468C; }
+.eq-toolbar-btn.primary { background: #0a5b35; color: #fff; border-color: #0a5b35; }
 .eq-toolbar-btn.primary:hover { background: #003570; }
 
 .eq-toolbar-select {
@@ -242,7 +242,7 @@
   flex-shrink: 0;
   background: #fff;
 }
-.eq-col-item .eq-col-check.checked { background: #00468C; border-color: #00468C; }
+.eq-col-item .eq-col-check.checked { background: #0a5b35; border-color: #0a5b35; }
 
 /* Table */
 .eq-table-wrap {
@@ -283,7 +283,7 @@
 .eq-table tbody tr { cursor: pointer; transition: background 0.1s; }
 .eq-table tbody tr:hover td { background: #f8fafc; }
 .eq-table tbody tr.eq-row-selected td { background: #eff6ff; }
-.eq-table tbody tr.eq-row-selected td:first-child { box-shadow: inset 3px 0 0 #00468C; }
+.eq-table tbody tr.eq-row-selected td:first-child { box-shadow: inset 3px 0 0 #0a5b35; }
 .eq-table tbody tr:last-child td { border-bottom: none; }
 
 .eq-density-compact td { padding-top: 0.35rem !important; padding-bottom: 0.35rem !important; font-size: 0.78rem !important; }
@@ -317,7 +317,7 @@
   flex-shrink: 0;
   appearance: none;
 }
-.eq-checkbox:checked { background: #00468C; border-color: #00468C; }
+.eq-checkbox:checked { background: #0a5b35; border-color: #0a5b35; }
 
 .eq-cell-check { display: flex; align-items: center; justify-content: center; }
 .eq-cell-actions { position: relative; text-align: center; }
@@ -402,7 +402,7 @@
 }
 .eq-pagination .eq-page-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
 .eq-pagination .eq-page-btn:disabled { opacity: 0.4; cursor: default; }
-.eq-pagination .eq-page-btn.active { background: #00468C; color: #fff; border-color: #00468C; }
+.eq-pagination .eq-page-btn.active { background: #0a5b35; color: #fff; border-color: #0a5b35; }
 
 /* Side panel */
 .eq-panel-overlay {
@@ -530,7 +530,7 @@
 .eq-form-section:last-child { border-bottom: none; }
 .eq-form-section-title {
   font-size: 0.75rem;
-  color: #00468C;
+  color: #0a5b35;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -558,9 +558,9 @@
   transition: all 0.15s;
 }
 .eq-form-input:focus, .eq-form-select:focus, .eq-form-textarea:focus {
-  border-color: #00468C;
+  border-color: #0a5b35;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(0,70,140,0.1);
+  box-shadow: 0 0 0 3px rgba(10,91,53,0.1);
 }
 .eq-form-textarea { resize: vertical; min-height: 44px; }
 
@@ -622,7 +622,7 @@
     border-radius: 12px;
     box-shadow: 0 1px 4px rgba(0,0,0,0.04);
   }
-  .eq-table tr.eq-row-selected { border-color: #00468C; box-shadow: 0 0 0 2px rgba(0,70,140,0.18); }
+  .eq-table tr.eq-row-selected { border-color: #0a5b35; box-shadow: 0 0 0 2px rgba(10,91,53,0.18); }
   .eq-table tbody tr:hover td { background: transparent; }
   .eq-table tbody tr.eq-row-selected td { background: transparent; }
   .eq-table tbody tr.eq-row-selected td:first-child { box-shadow: none; }
@@ -720,4 +720,53 @@
 /* ─── Very small screens: stats grid → 1 col ───────────────────── */
 @media (max-width: 400px) {
   .eq-stats-grid { grid-template-columns: 1fr; }
+}
+/* ═══ Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ═══
+   CSS-only, scoped ≤768px (+ coarse-pointer safe-area) — desktop unchanged.
+   (Existing ≤768px card layout / 44px search+select / bottom-sheet modal kept.) */
+@media (max-width: 768px) {
+  .eq-header-add { min-height: 44px; }
+  .eq-header-title { overflow-wrap: anywhere; }
+  .eq-toast { left: 12px; right: 12px; }
+  .eq-stats-grid { gap: 10px; }
+  .eq-stat-card { min-width: 0; }
+  .eq-stat-value, .eq-stat-label { overflow-wrap: anywhere; }
+  /* Toolbar was sticky at top:0 — it slid under the fixed shell topbar */
+  .eq-toolbar {
+    top: calc(52px + max(env(safe-area-inset-top, 0px), 30px));
+    z-index: 50; gap: 8px;
+  }
+  .eq-toolbar-actions { gap: 8px; }
+  .eq-toolbar-btn { min-height: 44px; }
+  .eq-search-wrap .eq-search-clear {
+    width: 40px; height: 40px; right: 2px; padding: 0;
+    align-items: center; justify-content: center;
+  }
+  .eq-col-menu, .eq-action-menu { max-width: calc(100vw - 24px); }
+  .eq-action-item, .eq-col-item { min-height: 44px; }
+  .eq-checkbox { width: 20px; height: 20px; }
+  .eq-table td { min-width: 0; overflow-wrap: anywhere; }
+  .eq-table td > * { min-width: 0; }
+  .eq-action-btn { width: 44px; height: 44px; }
+  .eq-pagination { gap: 8px; padding: 10px 12px calc(10px + max(env(safe-area-inset-bottom, 0px), 8px)); }
+  .eq-pagination-btns { gap: 8px; }
+  .eq-pagination .eq-page-btn { width: 44px; height: 44px; min-width: 44px; }
+  .eq-close-btn { width: 44px; height: 44px; }
+  .eq-spec-card, .eq-detail-item-value, .eq-spec-value { min-width: 0; overflow-wrap: anywhere; }
+  .eq-emp-item { min-height: 44px; }
+  /* Bottom-sheet modal: keep clear of the status bar, gesture-bar clearance */
+  .eq-modal { max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 30px) - 12px); }
+  .eq-form-section { padding-left: 14px; padding-right: 14px; }
+  .eq-form-section:last-child { padding-bottom: calc(16px + max(env(safe-area-inset-bottom, 0px), 8px)); }
+}
+@media (pointer: coarse) and (max-width: 768px) {
+  .eq-toast { top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px); }
+  /* Side-panel header/scroll use inline padding in JSX — !important is the
+     only CSS-only way to clear the status/gesture bars there. */
+  .eq-side-panel > div:first-child {
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 12px) !important;
+  }
+  .eq-side-panel > div:nth-child(2) {
+    padding-bottom: calc(16px + max(env(safe-area-inset-bottom, 0px), 8px)) !important;
+  }
 }

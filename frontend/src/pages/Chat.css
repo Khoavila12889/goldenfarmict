@@ -1403,3 +1403,69 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+/* ═══ Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ═══
+   CSS-only, scoped ≤768px (+ coarse-pointer safe-area) — desktop unchanged. */
+@media (max-width: 768px) {
+  .chat-panel-header, .chat-window-header { padding-left: 12px; padding-right: 12px; gap: 8px; }
+  .chat-panel-actions { gap: 8px; }
+  .chat-icon-btn, .chat-back-btn, .chat-manage-btn { width: 40px; height: 40px; flex-shrink: 0; }
+  .chat-room-item { min-height: 56px; }
+  .chat-messages { padding-left: 12px; padding-right: 12px; }
+  .chat-msg-img { max-width: min(220px, 100%); }
+  .chat-file-card { min-width: 0; max-width: min(260px, 100%); }
+  /* Pin button was hover-only (invisible on touch) and 22px */
+  .chat-msg-pin { width: 32px; height: 32px; opacity: 0.65; }
+  .chat-msg-pin.active { opacity: 1; }
+  .chat-pinned-bar { padding-left: 12px; padding-right: 12px; gap: 8px; }
+  .chat-pin-item { min-height: 36px; }
+  .chat-pin-open, .chat-pin-more { min-width: 40px; min-height: 40px; }
+  /* Input bar: 44px targets, ≥16px font (no iOS zoom), gesture-bar clearance */
+  .chat-input-bar {
+    gap: 8px; padding-left: 12px; padding-right: 12px;
+    padding-bottom: calc(10px + max(env(safe-area-inset-bottom, 0px), 8px));
+  }
+  .chat-input-text { font-size: 16px; min-height: 44px; }
+  .chat-attach-btn, .chat-send-btn { width: 44px; height: 44px; }
+  .chat-pending-attach { margin-left: 12px; margin-right: 12px; gap: 8px; }
+  .chat-pending-remove { width: 40px; height: 40px; }
+  /* Modals: keep clear of status/gesture bars, 44px actions */
+  .chat-modal {
+    width: calc(100% - 24px);
+    max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 30px) - max(env(safe-area-inset-bottom, 0px), 12px) - 24px);
+  }
+  .chat-modal-header, .chat-modal-body { padding-left: 14px; padding-right: 14px; }
+  .chat-modal-footer {
+    flex-wrap: wrap; gap: 8px; padding-left: 14px; padding-right: 14px;
+    padding-bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), 8px));
+  }
+  .chat-btn-primary, .chat-btn-secondary, .chat-btn-danger-solid { min-height: 44px; justify-content: center; }
+  .chat-type-tab, .chat-manage-tab { min-height: 44px; }
+  .chat-field input[type="text"], .chat-field-select,
+  .chat-archive-date, .chat-archive-days input { font-size: 16px; min-height: 44px; }
+  .chat-archive-days input { min-width: 0; }
+  .chat-emp-search { min-height: 44px; box-sizing: border-box; }
+  .chat-emp-search input { font-size: 16px; min-width: 0; }
+  .chat-emp-item, .chat-member-item { min-height: 44px; }
+  .chat-member-remove, .chat-pins-unpin { width: 40px; height: 40px; }
+  .chat-archive-item-actions { gap: 8px; }
+  .chat-archive-item { gap: 8px; }
+  .chat-archive-item > div { min-width: 0; }
+  .chat-archive-item strong { max-width: 100%; }
+  .chat-archive-checks { gap: 8px; flex-wrap: wrap; }
+  .chat-archive-checks label { min-height: 40px; }
+  .chat-archive-checks input[type="checkbox"],
+  .chat-archive-room-option input[type="checkbox"],
+  .chat-archive-select-all input[type="checkbox"] { width: 20px; height: 20px; flex-shrink: 0; }
+  .chat-archive-room-option, .chat-archive-select-all { min-height: 44px; }
+  .chat-lightbox-actions { gap: 8px; }
+  .chat-lightbox-btn { width: 44px; height: 44px; }
+  .chat-lightbox-body { padding-bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), 8px)); }
+}
+@media (pointer: coarse) and (max-width: 768px) {
+  /* Fixed lightbox header sits under the status bar (env() reports 0 in Android WebView) */
+  .chat-lightbox-header {
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px);
+    padding-left: 12px; padding-right: 12px; padding-bottom: 8px;
+  }
+}

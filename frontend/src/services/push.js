@@ -48,7 +48,7 @@ async function initNativePush() {
         sound: 'default',
         vibration: true,
         lights: true,
-        lightColor: '#007A61',
+        lightColor: '#0a5b35',
       })
     } catch { /* máy không hỗ trợ kênh — bỏ qua */ }
     await PushNotifications.addListener('registration', async (t) => {

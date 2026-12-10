@@ -109,11 +109,12 @@
 .doc-btn:hover { background: #f8fafc; color: #0f172a; }
 
 .doc-btn-primary {
-  background: #00468C;
+  background: #0a5b35;
   color: #fff;
-  border-color: #00468C;
+  border-color: #0a5b35;
 }
-.doc-btn-primary:hover { background: #003670; }
+.doc-btn-primary:hover { background: #084729; }
+.doc-btn-primary:active { background: #084729; }
 
 .doc-btn-secondary {
   background: #f8fafc;
@@ -247,7 +248,7 @@
   flex-shrink: 0;
   transition: color 0.12s;
 }
-.doc-breadcrumb-home:hover { color: #00468C; }
+.doc-breadcrumb-home:hover { color: #0a5b35; }
 
 .doc-bc-sep { color: #94a3b8; flex-shrink: 0; }
 
@@ -262,7 +263,7 @@
   border-radius: 6px;
 }
 
-.doc-bc-item:hover { color: #00468C; background: #f8fafc; }
+.doc-bc-item:hover { color: #0a5b35; background: #f8fafc; }
 .doc-bc-item.active { color: #0f172a; font-weight: 600; cursor: default; }
 .doc-bc-item.active:hover { background: transparent; }
 
@@ -305,7 +306,7 @@
 .doc-grid-row:hover { background: #f8fafc; }
 
 .doc-back-row .doc-back-link {
-  color: #00468C;
+  color: #0a5b35;
   font-weight: 500;
   font-size: 0.85rem;
 }
@@ -329,7 +330,7 @@
   color: #0f172a;
 }
 
-.doc-grid-row:hover .doc-entry-name { color: #00468C; }
+.doc-grid-row:hover .doc-entry-name { color: #0a5b35; }
 
 .doc-col-size {
   width: 100px;
@@ -407,7 +408,7 @@
 
 .doc-view-btn.active {
   background: #fff;
-  color: #00468C;
+  color: #0a5b35;
   box-shadow: 0 1px 3px rgba(0,0,0,0.06);
 }
 
@@ -426,7 +427,7 @@
 }
 
 .doc-search-wrap-mini:focus-within {
-  border-color: #00468C;
+  border-color: #0a5b35;
   width: 220px;
   background: #fff;
 }
@@ -485,8 +486,8 @@
 }
 
 .doc-card:hover {
-  border-color: #00468C;
-  box-shadow: 0 4px 12px rgba(0, 70, 140, 0.12);
+  border-color: #0a5b35;
+  box-shadow: 0 4px 12px rgba(10,91,53, 0.12);
   transform: translateY(-2px);
 }
 
@@ -494,7 +495,7 @@
 .doc-card-dir:hover { border-color: #f59e0b; box-shadow: 0 4px 12px rgba(245,158,11,0.15); }
 
 .doc-card-back { cursor: pointer; justify-content: center; border-style: dashed; }
-.doc-card-back:hover { border-color: #00468C; box-shadow: 0 4px 12px rgba(0,70,140,0.1); }
+.doc-card-back:hover { border-color: #0a5b35; box-shadow: 0 4px 12px rgba(10,91,53,0.1); }
 
 .doc-card-icon {
   width: 100% !important;
@@ -569,7 +570,7 @@
 .doc-card:hover .doc-card-download,
 .doc-card:hover .doc-card-delete { opacity: 1; }
 
-.doc-card-preview:hover { color: #00468C; background: #eff6ff; }
+.doc-card-preview:hover { color: #0a5b35; background: #eff6ff; }
 .doc-card-download:hover { color: #16a34a; background: #f0fdf4; }
 .doc-card-share:hover { color: #7c3aed; background: #f5f3ff; }
 .doc-card-delete:hover { color: #dc2626; background: #fef2f2; }
@@ -715,8 +716,8 @@
 }
 
 .panel-config .salary-pwd-input:focus {
-  border-color: #00468C;
-  box-shadow: 0 0 0 3px rgba(0, 70, 140, 0.12);
+  border-color: #0a5b35;
+  box-shadow: 0 0 0 3px rgba(10,91,53, 0.12);
 }
 
 .panel-config textarea.salary-pwd-input {
@@ -1599,4 +1600,19 @@
 @media (max-width: 380px) {
   .craft-beta { display: none; }
   .doc-toolbar-actions > .doc-view-toggle[role="group"] .doc-btn { padding: 0 9px; }
+}
+
+/* Pill OnlyOffice/Craft dang chon: chu trang tren xanh thuong hieu */
+.doc-view-toggle[role="group"] .doc-btn-primary {
+  background: #0a5b35 !important;
+  border-color: #0a5b35 !important;
+  color: #ffffff !important;
+}
+.doc-view-toggle[role="group"] .doc-btn-primary:active {
+  background: #084729 !important;
+}
+.doc-view-toggle[role="group"] .doc-btn-ghost {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  color: #1e293b;
 }

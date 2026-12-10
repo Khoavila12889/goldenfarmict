@@ -625,6 +625,27 @@ export default function Layout() {
         }
         .user-popup-submit:hover { background: var(--bk-primary-dark); }
         .user-popup-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        /* Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max): touch target 44px,
+           safe-area cho drawer/popup, khong doi chieu cao topbar (offset
+           dung chung Documents/Chat) */
+        @media (pointer: coarse) {
+          .bk-topbar-btn { width: 44px; height: 44px; }
+          .menu-item { min-height: 44px; padding-top: 0.65rem; padding-bottom: 0.65rem; }
+          .user-profile-box { min-height: 44px; }
+          .logout-btn { min-height: 44px; }
+          .sidebar-footer { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 4px); }
+          .user-popup-header { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 10px); }
+          .user-popup-close { width: 44px; height: 44px; }
+          .user-popup-section { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 8px); }
+          .user-popup-pwd input { min-height: 44px; font-size: 16px; }
+          .user-popup-eye { width: 44px; height: 44px; align-items: center; justify-content: center; right: 0; }
+          .user-popup-submit { min-height: 44px; }
+          .main-content { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 12px); }
+        }
+        @media (max-width: 768px) {
+          .bk-sidebar { max-width: min(320px, 85vw); }
+        }
       `}</style>
 
       {/* Vùng kích hoạt ẩn Topbar */}
@@ -790,7 +811,7 @@ export default function Layout() {
       {apkUpdate && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap',
-          background: '#007A61', color: '#fff', padding: '0.55rem 0.9rem',
+          background: '#0a5b35', color: '#fff', padding: '0.55rem 0.9rem',
           fontSize: '0.88rem', position: 'relative', zIndex: 60,
         }}>
           <span style={{ flex: 1, minWidth: 180 }}>
@@ -799,7 +820,7 @@ export default function Layout() {
           <button
             onClick={() => window.open(apkUpdate.url, '_system')}
             style={{
-              background: '#fff', color: '#007A61', border: 'none', fontWeight: 700,
+              background: '#fff', color: '#0a5b35', border: 'none', fontWeight: 700,
               padding: '0.35rem 0.8rem', borderRadius: 999, cursor: 'pointer',
             }}
           >

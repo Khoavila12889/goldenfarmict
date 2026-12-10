@@ -153,7 +153,7 @@ export default function BookingDialog({
             }}>
               <div style={{
                 width: 36, height: 36, borderRadius: '50%',
-                background: '#00468C', color: '#fff',
+                background: '#0a5b35', color: '#fff',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontSize: '0.85rem', fontWeight: 700, flexShrink: 0,
               }}>

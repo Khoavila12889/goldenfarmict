@@ -178,3 +178,44 @@
   .at-loc-actions { width: 100%; }
   .at-loc-actions .at-btn { flex: 1; justify-content: center; }
 }
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .at-page { padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); }
+  .at-btn { min-height: 44px; justify-content: center; }
+  .at-tabs { gap: 8px; }
+  .at-tabs button { min-height: 44px; }
+  .at-view-toggle button { min-height: 44px; }
+  /* Filters: 2-col grid (select full row, dates side by side, search full row) */
+  .at-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: stretch; }
+  .at-filters > select { grid-column: 1 / -1; }
+  .at-filters select, .at-filters input[type="date"] { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; box-sizing: border-box; }
+  .at-date { flex-direction: column; align-items: stretch; gap: 4px; width: auto; }
+  .at-search { grid-column: 1 / -1; min-width: 0; min-height: 44px; box-sizing: border-box; }
+  .at-search input { min-width: 0; font-size: 16px; }
+  .at-chips { gap: 8px; }
+  .at-chip-btn { min-height: 40px; padding: 8px 12px; }
+  .at-icon-btn { width: 40px; height: 40px; justify-content: center; flex-shrink: 0; }
+  .at-map-link { min-height: 40px; }
+  .at-map-form input { min-height: 44px; font-size: 16px; }
+  .at-place-edit input { min-width: 0; min-height: 44px; font-size: 16px; }
+  .at-loc-main { flex: 1 1 100%; min-width: 0; }
+  .at-loc-grid { grid-template-columns: 1fr; }
+  .at-loc-grid input, .at-cluster-form input { min-height: 44px; font-size: 16px; box-sizing: border-box; }
+  .at-loc-tools { width: 100%; }
+  .at-loc-tools .at-btn { flex: 1; }
+  .at-loc-actions { gap: 8px; }
+  .at-pagination { gap: 8px; }
+  .at-modal-backdrop { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px); }
+  .at-modal { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); padding: 16px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); box-sizing: border-box; }
+  .at-modal-close { top: 8px; right: 8px; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  .at-detail-grid { grid-template-columns: 96px minmax(0, 1fr); }
+  .at-detail-grid dd { min-width: 0; overflow-wrap: anywhere; }
+  .at-actions { gap: 8px; }
+  .at-actions .at-btn { flex: 1; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .at-modal-backdrop { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 12px); }
+}

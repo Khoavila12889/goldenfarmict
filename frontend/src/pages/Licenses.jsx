@@ -698,7 +698,7 @@ export default function Licenses() {
                       <td data-label="Hợp đồng">
                         {item.contract_info ? (
                           <a href={apiUrl(`/software/contracts/${item.contract_info}`)} target="_blank" rel="noopener noreferrer"
-                            style={{ color: 'var(--bk-primary, #00468C)', fontSize: '0.78rem', fontWeight: 500, textDecoration: 'none' }}>
+                            style={{ color: 'var(--bk-primary, #0a5b35)', fontSize: '0.78rem', fontWeight: 500, textDecoration: 'none' }}>
                             Xem PDF
                           </a>
                         ) : <span className="sw-cell-muted" style={{ fontSize: '0.75rem' }}>—</span>}

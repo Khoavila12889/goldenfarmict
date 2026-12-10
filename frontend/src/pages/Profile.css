@@ -259,3 +259,17 @@ form:last-child .pf-submit {
     font-size: 1.15rem;
   }
 }
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .pf-wrap { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); box-sizing: border-box; }
+  .pf-card { padding: 16px; }
+  .pf-info-row { gap: 12px; }
+  .pf-label { flex-shrink: 0; }
+  .pf-value { min-width: 0; }
+  .pf-field input { min-height: 48px; box-sizing: border-box; }
+  .pf-pwd-toggle { right: 4px; width: 40px; height: 40px; }
+  .pf-submit { min-height: 48px; }
+}

@@ -42,7 +42,7 @@
   border-radius: 6px;
   flex-shrink: 0;
 }
-.sf-breadcrumb-home:hover { color: #00468C; background: #eef4fc; }
+.sf-breadcrumb-home:hover { color: #0a5b35; background: #eef4fc; }
 
 .sf-bc-sep { color: #cbd5e1; flex-shrink: 0; }
 
@@ -55,7 +55,7 @@
   text-overflow: ellipsis;
   flex-shrink: 1;
 }
-.sf-bc-item:hover { color: #00468C; }
+.sf-bc-item:hover { color: #0a5b35; }
 .sf-bc-item.active { font-weight: 600; color: #0f172a; cursor: default; }
 
 .sf-zip-btn { flex-shrink: 0; }
@@ -123,7 +123,7 @@
   transition: opacity 0.15s ease;
 }
 .sf-card:hover .sf-card-action { opacity: 1; }
-.sf-card-action:hover { color: #00468C; background: #eef4fc; }
+.sf-card-action:hover { color: #0a5b35; background: #eef4fc; }
 
 /* ─── File view inside a shared folder ─── */
 
@@ -385,4 +385,32 @@
 @media (max-width: 480px) {
   .sf-card.sf-card-image .sf-card-icon { height: 65px; }
   .sf-card.sf-card-image .sf-card-name { font-size: 0.75rem; }
+}
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .sf-browse { gap: 12px; }
+  .sf-toolbar { gap: 8px; }
+  .sf-breadcrumb { min-height: 48px; padding: 4px 8px; box-sizing: border-box; }
+  .sf-breadcrumb-home { width: 40px; height: 40px; align-items: center; justify-content: center; }
+  .sf-bc-item { display: inline-flex; align-items: center; min-height: 40px; padding: 0 4px; }
+  .sf-zip-btn { min-height: 44px; }
+  .sf-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sf-card { padding: 12px 8px; }
+  .sf-file-bar { padding: 10px 12px; gap: 8px; flex-wrap: wrap; }
+  .sf-file-bar button { min-height: 44px; }
+  .sf-editor-wrap { min-height: 55vh; min-height: 55dvh; }
+  .sf-overlay { box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .sf-overlay-bar { padding: 10px 12px; gap: 8px; }
+  .sf-overlay-bar-right { gap: 8px; }
+  .sf-overlay-close { min-height: 44px; padding: 10px 14px; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  /* Breadcrumb/zip bar sticks inside the share page's own scroll area */
+  .sf-toolbar { position: sticky; top: 8px; z-index: 40; background: var(--bk-bg, #f1f5f9); padding: 8px 0; }
+  /* Card action is hover-only (opacity 0) -> invisible on touch */
+  .sf-card-action { opacity: 1; width: 40px; height: 40px; align-items: center; justify-content: center; top: 4px; right: 4px; }
+  .sf-overlay-bar { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 10px); }
 }

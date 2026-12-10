@@ -402,7 +402,7 @@ export default function BookingPage() {
                         outline: 'none', fontFamily: 'inherit', color: '#334155',
                       }} />
                     <button onClick={handleCreateResource} style={{
-                      padding: '0.4rem 0.8rem', background: '#00468C', color: '#fff',
+                      padding: '0.4rem 0.8rem', background: '#0a5b35', color: '#fff',
                       border: 'none', borderRadius: 8, fontWeight: 600, fontSize: '0.82rem',
                       cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
                     }}>➕ Thêm</button>

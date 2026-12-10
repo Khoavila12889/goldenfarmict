@@ -49,7 +49,7 @@ const STORAGE_KEYS = {
 
 function statusInfo(eq) {
   if (eq.employee_id) return { label: 'Đang sử dụng', bg: '#dcfce7', color: '#16a34a' }
-  return { label: 'Trong kho', bg: '#e8f0fe', color: '#00468C' }
+  return { label: 'Trong kho', bg: '#e8f0fe', color: '#0a5b35' }
 }
 
 function categorizeSpecs(specs) {
@@ -562,7 +562,7 @@ export default function Equipment() {
   }
 
   const statCards = [
-    { key: 'total', label: 'Tổng thiết bị', value: computedStats.total, icon: Monitor, color: '#00468C', bg: '#e8f0fe' },
+    { key: 'total', label: 'Tổng thiết bị', value: computedStats.total, icon: Monitor, color: '#0a5b35', bg: '#e8f0fe' },
     { key: 'allocated', label: 'Đang sử dụng', value: computedStats.allocated, icon: Users, color: '#16a34a', bg: '#dcfce7' },
     { key: 'inStock', label: 'Trong kho', value: computedStats.inStock, icon: Box, color: '#d97706', bg: '#fef3c7' },
     { key: 'maintenance', label: 'Cần bảo trì', value: computedStats.maintenance, icon: AlertOctagon, color: '#dc2626', bg: '#fef2f2' },
@@ -592,7 +592,7 @@ export default function Equipment() {
       <div className="eq-header">
         <div>
           <h1 className="eq-header-title">
-            <Monitor size={24} style={{ color: '#00468C' }} />
+            <Monitor size={24} style={{ color: '#0a5b35' }} />
             Quản lý thiết bị
           </h1>
           <p className="eq-header-sub">
@@ -820,7 +820,7 @@ export default function Equipment() {
                               </div>
                               <div>
                                 <div style={{ fontWeight: 600, color: '#0f172a', fontSize: '0.82rem' }}>
-                                  <span style={{ color: '#00468C' }}>[{eq.asset_code}]</span> {eq.equipment_type || '—'}
+                                  <span style={{ color: '#0a5b35' }}>[{eq.asset_code}]</span> {eq.equipment_type || '—'}
                                 </div>
                               </div>
                             </div>
@@ -914,7 +914,7 @@ export default function Equipment() {
             {loading ? 'Đang tải...' : (
               <>
                 Hiển thị {sorted.length === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, sorted.length)} / {sorted.length} thiết bị
-                {selectedIds.size > 0 && <span style={{ marginLeft: '0.5rem', color: '#00468C', fontWeight: 600 }}>(chọn {selectedIds.size})</span>}
+                {selectedIds.size > 0 && <span style={{ marginLeft: '0.5rem', color: '#0a5b35', fontWeight: 600 }}>(chọn {selectedIds.size})</span>}
               </>
             )}
           </span>
@@ -962,7 +962,7 @@ export default function Equipment() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
             {selectedEq && (() => {
               const IconType = TYPE_ICONS[selectedEq.equipment_type] || Package
-              return <IconType size={22} style={{ color: '#00468C', flexShrink: 0 }} />
+              return <IconType size={22} style={{ color: '#0a5b35', flexShrink: 0 }} />
             })()}
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1010,7 +1010,7 @@ export default function Equipment() {
                     </button>
                   </>
                 ) : (
-                  <button onClick={() => { setAllocOpen(true); setEmpSearch(''); setEmpResults([]) }} className="eq-toolbar-btn" style={{ background: '#e8f0fe', color: '#00468C', borderColor: '#b3d0f0' }}>
+                  <button onClick={() => { setAllocOpen(true); setEmpSearch(''); setEmpResults([]) }} className="eq-toolbar-btn" style={{ background: '#e8f0fe', color: '#0a5b35', borderColor: '#b3d0f0' }}>
                     <UserPlus size={14} /> Cấp phát
                   </button>
                 )}

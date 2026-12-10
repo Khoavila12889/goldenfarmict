@@ -271,7 +271,7 @@
   letter-spacing: 0.3px;
 }
 
-.tk-priority-0 { background: #e8f0fe; color: #00468C; }
+.tk-priority-0 { background: #e8f0fe; color: #0a5b35; }
 .tk-priority-1 { background: #fef3c7; color: #d97706; }
 .tk-priority-2 { background: #ffe4e6; color: #be123c; }
 
@@ -397,4 +397,33 @@
   padding: 2rem 1rem;
   color: var(--todo-text-muted, #94a3b8);
   font-size: 0.85rem;
+}
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .tickets-kanban { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); gap: 12px; box-sizing: border-box; }
+  .tk-title { font-size: 1.15rem; }
+  .tk-title-section { min-width: 0; }
+  .tk-subtitle { overflow-wrap: anywhere; }
+  .tk-toolbar { padding: 12px; box-sizing: border-box; }
+  .tk-controls { gap: 8px; min-width: 0; }
+  .tk-controls select { flex: 1 1 140px; min-width: 0; min-height: 44px; font-size: 16px; }
+  .tk-search { flex: 1 1 100%; min-width: 0; }
+  .tk-search input { min-height: 44px; font-size: 16px; }
+  /* Single-column board: columns size to content, cap internal scroll */
+  .tk-column { min-height: 0; max-height: 75vh; max-height: 75dvh; }
+  .tk-col-cards { padding: 10px; gap: 10px; -webkit-overflow-scrolling: touch; }
+  .tk-card { padding: 12px; }
+  .tk-card select { min-height: 44px; font-size: 16px; }
+  .tk-card-title, .tk-card-req, .tk-card-dept { overflow-wrap: anywhere; }
+  .tk-toast { left: 12px; right: 12px; }
+  .tk-toast-close { width: 40px; height: 40px; flex-shrink: 0; margin-left: auto; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .tk-toast { top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px); }
+}
+@media (hover: none) {
+  .tk-card:hover { transform: none; }
 }

@@ -884,3 +884,73 @@
   .mail-cc-row { grid-template-columns: 1fr; }
   .mail-compose-hint { display: none; }
 }
+
+/* ═══ Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ═══
+   CSS-only, scoped ≤768px (+ coarse-pointer safe-area) — desktop unchanged. */
+@media (max-width: 768px) {
+  .mail-page { height: calc(100dvh - 52px); }
+  .mail-compose-btn, .mail-folder { min-height: 44px; }
+  .mail-account select { font-size: 16px; min-height: 40px; }
+  .mail-account-actions { gap: 8px; }
+  .mail-account-actions button { min-height: 40px; }
+  .mail-list-head { padding: 12px 12px 8px; }
+  .mail-search { min-height: 44px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
+  .mail-search input { font-size: 16px; }
+  .mail-search button { width: 40px; height: 40px; align-items: center; justify-content: center; flex-shrink: 0; }
+  .mail-filter-row { gap: 8px; padding-bottom: 2px; }
+  .mail-chip { min-height: 40px; padding-left: 12px; padding-right: 12px; }
+  .mail-item { padding-left: 12px; padding-right: 12px; }
+  /* Star was hover-only (invisible on touch) and ~20px */
+  .mail-star { width: 40px; height: 40px; opacity: 1; align-self: center; }
+  .mail-pager {
+    gap: 8px; padding: 8px 12px;
+    padding-bottom: calc(8px + max(env(safe-area-inset-bottom, 0px), 8px));
+  }
+  .mail-pager button { width: 40px; height: 40px; }
+  /* Reader toolbar: 40px targets, scrolls instead of overflowing */
+  .mail-reader-toolbar { gap: 8px; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; }
+  .mail-reader-toolbar::-webkit-scrollbar { display: none; }
+  .mail-reader-toolbar button { width: 40px; height: 40px; flex-shrink: 0; }
+  .mail-toolbar-sep { margin: 0; flex-shrink: 0; }
+  .mail-reader-scroll {
+    padding-left: 14px; padding-right: 14px;
+    padding-bottom: calc(16px + max(env(safe-area-inset-bottom, 0px), 8px));
+  }
+  .mail-reader-head h1, .mail-reader-sender { overflow-wrap: anywhere; }
+  .mail-reader-from > div { min-width: 0; }
+  .mail-html { overflow-wrap: anywhere; }
+  .mail-html table { display: block; overflow-x: auto; max-width: 100%; }
+  .mail-html pre { overflow-x: auto; max-width: 100%; }
+  .mail-attachment { max-width: 100%; min-height: 44px; box-sizing: border-box; }
+  /* Compose / account modal */
+  .mail-compose { height: min(640px, calc(100dvh - 4rem)); }
+  .mail-compose-head button, .mail-modal-head button {
+    width: 40px; height: 40px; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .mail-field input, .mail-compose-text { font-size: 16px; }
+  .mail-field input { min-height: 44px; box-sizing: border-box; }
+  .mail-btn { min-height: 44px; justify-content: center; }
+  .mail-icon-btn { width: 44px; height: 44px; }
+  .mail-compose-foot {
+    flex-wrap: wrap; gap: 8px;
+    padding-bottom: calc(10px + max(env(safe-area-inset-bottom, 0px), 8px));
+  }
+  .mail-compose-left { gap: 8px; }
+  .mail-attachment-chip { min-height: 36px; }
+  .mail-attachment-chip button { width: 32px; height: 32px; align-items: center; justify-content: center; }
+  .mail-modal-overlay { padding: 12px; box-sizing: border-box; }
+  .mail-modal { width: 100%; max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 30px) - max(env(safe-area-inset-bottom, 0px), 12px) - 24px); }
+  .mail-modal-foot { flex-wrap: wrap; gap: 8px; padding-bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), 8px)); }
+  .mail-check { min-height: 40px; }
+  .mail-check input[type="checkbox"] { width: 20px; height: 20px; }
+  .mail-empty-card { padding: 20px 16px; box-sizing: border-box; }
+  .mail-toast {
+    left: 12px; right: 12px; max-width: none;
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), 8px));
+  }
+}
+@media (pointer: coarse) and (max-width: 640px) {
+  /* Full-screen compose (≤640px) header sits under the status bar */
+  .mail-compose { height: 100dvh; }
+  .mail-compose-head { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px); }
+}

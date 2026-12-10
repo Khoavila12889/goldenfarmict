@@ -307,7 +307,7 @@ export default function NghiPhep() {
           position: 'fixed', top: 18, right: 18, zIndex: 1200, maxWidth: 380,
           padding: '0.7rem 1rem', borderRadius: 10, fontSize: '0.82rem', fontWeight: 600,
           color: '#fff',
-          background: toast.type === 'error' ? '#dc2626' : toast.type === 'success' ? '#16a34a' : '#00468C',
+          background: toast.type === 'error' ? '#dc2626' : toast.type === 'success' ? '#16a34a' : '#0a5b35',
           boxShadow: '0 6px 18px rgba(0,0,0,0.18)',
         }}>
           {toast.text}
@@ -347,7 +347,7 @@ export default function NghiPhep() {
         <div style={{ padding: '0.75rem 1rem', borderBottom: '1px solid #e6edf5', fontWeight: 700, fontSize: '0.9rem', color: '#0f172a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>🔔 Thông báo</span>
           {notifs.length > 0 && (
-            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#fff', background: '#00468C', padding: '0.1rem 0.45rem', borderRadius: 20 }}>{notifs.length}</span>
+            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#fff', background: '#0a5b35', padding: '0.1rem 0.45rem', borderRadius: 20 }}>{notifs.length}</span>
           )}
         </div>
         {notifs.length === 0 ? (

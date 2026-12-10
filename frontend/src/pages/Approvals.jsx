@@ -206,7 +206,7 @@ export default function Approvals() {
         }
         .ap-tab:last-child { border-right: none; }
         .ap-tab:hover { background: #f8fafc; }
-        .ap-tab.active { background: #00468C; color: #fff; }
+        .ap-tab.active { background: #0a5b35; color: #fff; }
 
         .ap-toolbar {
           display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
@@ -219,7 +219,7 @@ export default function Approvals() {
           background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
           font-size: 0.82rem; outline: none; font-family: inherit; color: #0f172a;
         }
-        .ap-search-wrap input:focus { border-color: #00468C; background: #fff; box-shadow: 0 0 0 3px rgba(0,70,140,0.1); }
+        .ap-search-wrap input:focus { border-color: #0a5b35; background: #fff; box-shadow: 0 0 0 3px rgba(10,91,53,0.1); }
         .ap-search-wrap .ap-search-icon { position: absolute; left: 0.6rem; top: 50%; transform: translateY(-50%); color: #94a3b8; pointer-events: none; }
 
         .ap-toolbar-select {
@@ -234,7 +234,7 @@ export default function Approvals() {
           border: 1px solid #e2e8f0; background: #fff; color: #475569; transition: all 0.12s;
         }
         .ap-toolbar-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
-        .ap-toolbar-btn.primary { background: #00468C; color: #fff; border-color: #00468C; }
+        .ap-toolbar-btn.primary { background: #0a5b35; color: #fff; border-color: #0a5b35; }
         .ap-toolbar-btn.primary:hover { background: #003570; }
         .ap-toolbar-btn.danger { background: #fef2f2; color: #dc2626; border-color: #fca5a5; }
         .ap-toolbar-btn.danger:hover { background: #fee2e2; }
@@ -260,7 +260,7 @@ export default function Approvals() {
         .ap-table tbody tr { cursor: pointer; transition: background 0.1s; }
         .ap-table tbody tr:hover td { background: #f8fafc; }
         .ap-table tbody tr.ap-row-selected td { background: #eff6ff; }
-        .ap-table tbody tr.ap-row-selected td:first-child { box-shadow: inset 3px 0 0 #00468C; }
+        .ap-table tbody tr.ap-row-selected td:first-child { box-shadow: inset 3px 0 0 #0a5b35; }
         .ap-table tbody tr:last-child td { border-bottom: none; }
 
         .ap-panel-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.25); z-index: 200; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
@@ -320,13 +320,32 @@ export default function Approvals() {
           border-radius: 8px; font-size: 0.82rem; outline: none; font-family: inherit; color: #0f172a;
         }
         .ap-form-input:focus, .ap-form-select:focus, .ap-form-textarea:focus {
-          border-color: #00468C; background: #fff; box-shadow: 0 0 0 3px rgba(0,70,140,0.1);
+          border-color: #0a5b35; background: #fff; box-shadow: 0 0 0 3px rgba(10,91,53,0.1);
         }
         .ap-form-textarea { resize: vertical; min-height: 60px; }
 
         .ap-count {
-          background: #e8f0fe; color: #00468C; padding: 0.15rem 0.5rem; border-radius: 20px;
+          background: #e8f0fe; color: #0a5b35; padding: 0.15rem 0.5rem; border-radius: 20px;
           font-size: 0.7rem; font-weight: 600; margin-left: 0.3rem;
+        }
+
+        /* Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) */
+        @media (max-width: 768px) {
+          .ap-side-panel { width: 100%; right: -100%; }
+          .ap-modal { width: 100%; max-width: 100%; max-height: calc(100dvh - 24px); }
+          .ap-modal-overlay { padding: 12px; box-sizing: border-box; }
+          .ap-tabs { overflow-x: auto; }
+          .ap-tab { flex: 1; justify-content: center; white-space: nowrap; }
+          .ap-toolbar { padding: 0.65rem 0.75rem; }
+          .ap-search-wrap { min-width: 0; flex: 1 1 100%; }
+          .ap-toolbar-select { flex: 1; min-width: 0; }
+          .ap-detail-grid { grid-template-columns: 1fr; }
+        }
+        @media (pointer: coarse) {
+          .ap-tab, .ap-toolbar-btn { min-height: 44px; }
+          .ap-search-wrap input, .ap-toolbar-select { height: 44px; font-size: 16px; }
+          .ap-form-input, .ap-form-select, .ap-form-textarea { min-height: 44px; font-size: 16px; }
+          .ap-table tbody td { padding-top: 0.7rem; padding-bottom: 0.7rem; }
         }
       `}</style>
 
@@ -348,7 +367,7 @@ export default function Approvals() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
         <div>
           <h1 style={{ fontSize: '1.35rem', fontWeight: 700, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <FileCheck size={24} style={{ color: '#00468C' }} />
+            <FileCheck size={24} style={{ color: '#0a5b35' }} />
             Phê duyệt
           </h1>
           <p style={{ fontSize: '0.82rem', color: '#94a3b8', margin: '0.15rem 0 0' }}>Quy trình phê duyệt đa cấp — phiếu yêu cầu và luồng duyệt</p>
@@ -391,7 +410,7 @@ export default function Approvals() {
         <div style={{
           background: '#eff6ff', border: '1px solid #b3d0f0', borderRadius: 10,
           padding: '0.55rem 0.85rem', marginBottom: '0.75rem',
-          fontSize: '0.82rem', color: '#00468C', fontWeight: 500,
+          fontSize: '0.82rem', color: '#0a5b35', fontWeight: 500,
           display: 'flex', alignItems: 'center', gap: '0.4rem',
         }}>
           <AlertTriangle size={16} />
@@ -443,7 +462,7 @@ export default function Approvals() {
                 const StIcon = st.icon
                 return (
                   <tr key={req.id} className={sel ? 'ap-row-selected' : ''} onClick={() => selectRequest(req)}>
-                    <td style={{ fontWeight: 600, color: '#00468C', fontSize: '0.78rem' }}>#{req.id}</td>
+                    <td style={{ fontWeight: 600, color: '#0a5b35', fontSize: '0.78rem' }}>#{req.id}</td>
                     <td style={{ fontWeight: 500 }}>{req.title}</td>
                     <td>
                       <div style={{ fontSize: '0.82rem' }}>{req.requester_name || req.requester_code}</div>
@@ -501,7 +520,7 @@ export default function Approvals() {
           padding: '1rem 1.25rem', borderBottom: '1px solid #e2e8f0', flexShrink: 0,
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
-            <FileCheck size={20} style={{ color: '#00468C', flexShrink: 0 }} />
+            <FileCheck size={20} style={{ color: '#0a5b35', flexShrink: 0 }} />
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>#{selectedReq?.id} — {selectedReq?.title}</div>
               {reqDetail?.template?.name && (

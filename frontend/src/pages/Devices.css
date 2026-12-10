@@ -42,7 +42,7 @@
 .dev-row:last-child { border-bottom: none; }
 .dev-icon {
   width: 42px; height: 42px; border-radius: 10px; flex-shrink: 0;
-  background: #ecfdf5; color: #007A61;
+  background: #ecfdf5; color: #0a5b35;
   display: flex; align-items: center; justify-content: center;
 }
 .dev-main { flex: 1; min-width: 0; }
@@ -63,7 +63,7 @@
   flex-shrink: 0;
 }
 .dev-badge {
-  background: #007A61; color: #fff; font-size: 0.72rem; font-weight: 600;
+  background: #0a5b35; color: #fff; font-size: 0.72rem; font-weight: 600;
   padding: 0.15rem 0.5rem; border-radius: 999px;
 }
 .dev-seen { color: #94a3b8; font-size: 0.74rem; }
@@ -71,4 +71,23 @@
 @media (max-width: 600px) {
   .dev-wrap { padding: 0.75rem; }
   .dev-meta { white-space: normal; }
+}
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .dev-wrap { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); }
+  .dev-header { flex-wrap: wrap; }
+  .dev-toolbar { gap: 8px; }
+  .dev-search { min-width: 0; min-height: 44px; box-sizing: border-box; }
+  .dev-search input { min-width: 0; height: 44px; font-size: 16px; }
+  .dev-refresh { width: 44px; min-width: 44px; min-height: 44px; }
+  .dev-row { padding: 12px; gap: 10px; }
+  .dev-name { min-width: 0; overflow-wrap: anywhere; }
+  .dev-side { gap: 4px; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  /* Long device list: keep search/refresh reachable under the shell topbar */
+  .dev-toolbar { position: sticky; top: calc(52px + max(env(safe-area-inset-top, 0px), 30px)); z-index: 50; background: var(--bg, #f8fafc); padding: 8px 0; }
 }

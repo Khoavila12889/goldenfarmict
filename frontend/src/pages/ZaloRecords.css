@@ -59,3 +59,35 @@
 .zl-raw-title { font-size: 12px; font-weight: 600; color: #64748b; margin-bottom: 6px; text-transform: uppercase; }
 .zl-raw pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 13px; font-family: inherit; }
 .zl-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .zl-page { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); }
+  .zl-header { flex-direction: column; align-items: stretch; gap: 10px; }
+  .zl-header h1 { font-size: 20px; }
+  .zl-header .zl-btn { width: 100%; }
+  .zl-btn { min-height: 44px; justify-content: center; }
+  /* Filters: 2-col grid (selects/dates side by side, search full row) */
+  .zl-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: stretch; }
+  .zl-filters select, .zl-filters input[type="date"] { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; box-sizing: border-box; }
+  .zl-filters > select { grid-column: 1 / -1; }
+  .zl-date { flex-direction: column; align-items: stretch; gap: 4px; }
+  .zl-search { grid-column: 1 / -1; min-width: 0; min-height: 44px; box-sizing: border-box; }
+  .zl-search input { min-width: 0; font-size: 16px; }
+  .zl-card { padding: 12px; }
+  .zl-card-top { flex-wrap: wrap; }
+  .zl-map-link { min-height: 40px; }
+  .zl-pagination { flex-wrap: wrap; gap: 8px; text-align: center; }
+  .zl-modal-backdrop { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px); }
+  .zl-modal { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); padding: 16px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); box-sizing: border-box; }
+  .zl-modal-close { top: 8px; right: 8px; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  .zl-detail-grid { grid-template-columns: 96px minmax(0, 1fr); }
+  .zl-detail-grid dd { min-width: 0; overflow-wrap: anywhere; }
+  .zl-actions { gap: 8px; }
+  .zl-actions .zl-btn { flex: 1; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .zl-modal-backdrop { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 12px); }
+}

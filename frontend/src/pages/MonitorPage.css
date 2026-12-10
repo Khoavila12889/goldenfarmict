@@ -445,3 +445,27 @@
   .monitor-grid { grid-template-columns: 1fr 1fr; }
   .monitor-term-body { font-size: 12px; }
 }
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .monitor-page { gap: 12px; padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
+  .monitor-title-section { min-width: 0; }
+  .monitor-subtitle { overflow-wrap: anywhere; }
+  .monitor-header-actions { gap: 8px; }
+  .monitor-refresh { min-height: 44px; padding: 10px 14px; }
+  .monitor-pill { min-height: 32px; box-sizing: border-box; }
+  .monitor-grid { gap: 8px; }
+  .monitor-card { padding: 10px; gap: 8px; min-width: 0; }
+  .monitor-card-icon { width: 32px; height: 32px; }
+  .monitor-card-val, .monitor-card-lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .monitor-term-body { padding: 12px; }
+  .monitor-line { overflow-wrap: anywhere; }
+  .monitor-log-body, .monitor-online-body { -webkit-overflow-scrolling: touch; }
+  .monitor-online-item { min-height: 44px; box-sizing: border-box; }
+  .monitor-online-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .monitor-log-header { flex-wrap: wrap; padding: 10px 12px; }
+  /* Fixed CLI status bar: clear the gesture bar */
+  .monitor-cli-footer .cli-status-bar { padding: 10px 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 10px); }
+}

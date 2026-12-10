@@ -384,3 +384,40 @@
   border-top: 1px solid #e2e8f0;
   margin: 1rem 0;
 }
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  /* Parent page already pads 1rem; stack sidebar/main full-width */
+  .pq-wrap { flex-direction: column; flex-wrap: nowrap; gap: 12px; padding: 0; }
+  .pq-sidebar, .pq-main { flex: none; width: 100%; min-width: 0; max-width: none; box-sizing: border-box; }
+  .pq-card { padding: 12px; }
+  .pq-storage-item { min-height: 48px; padding: 10px 12px; box-sizing: border-box; }
+  .pq-storage-item .pq-sub { flex-shrink: 0; }
+  .pq-row-header { min-height: 56px; padding: 10px 12px; gap: 8px; box-sizing: border-box; }
+  .pq-row-icon { width: 36px; height: 36px; }
+  .pq-row-title { flex-wrap: wrap; }
+  .pq-row-actions { gap: 8px; flex-shrink: 0; }
+  .pq-icon-btn { width: 40px; height: 40px; align-items: center; justify-content: center; }
+  .pq-row-body { padding: 12px; }
+  .pq-perm-grid { gap: 8px; }
+  .pq-perm-item { min-height: 44px; padding: 8px 12px; box-sizing: border-box; }
+  .pq-perm-item input { width: 20px; height: 20px; flex-shrink: 0; }
+  .pq-add-box { padding: 12px; gap: 8px; }
+  .pq-add-box .pq-add-input { flex: 1 1 100%; min-width: 0; }
+  .pq-add-btn-row { gap: 8px; }
+  .pq-add-btn-row .pq-btn { flex: 1; justify-content: center; }
+  .pq-btn { min-height: 44px; padding: 10px 16px; }
+  .pq-toolbar { flex-wrap: wrap; gap: 8px; }
+  .pq-form-row { gap: 8px; }
+  .pq-input-wrap { flex: 1 1 100%; min-width: 0; }
+  .pq-input, .pq-select { min-height: 48px; font-size: 16px; box-sizing: border-box; }
+  .pq-select { flex: 1 1 140px; min-width: 0; }
+  /* Module tab cards carry inline minWidth 260/340px (JSX) -> overflow at 360px */
+  .booking-module .bk-card { min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; }
+  /* sa-tabs has no styles in this page's imports (defined in SalarySlip.css) */
+  .sa-tabs { display: flex; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .sa-tabs::-webkit-scrollbar { display: none; }
+  .sa-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 10px 14px; white-space: nowrap; flex-shrink: 0; font-family: inherit; cursor: pointer; }
+}

@@ -718,3 +718,35 @@
   .ab-reply-input { flex-direction: column; }
   .ab-reply-input button { justify-content: center; }
 }
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .ab-box { padding: 12px; }
+  .ab-new-btn { min-height: 44px; padding: 10px 14px; }
+  .ab-post { padding: 12px; }
+  .ab-post-head { gap: 8px; }
+  .ab-post-meta { gap: 8px; }
+  .ab-icon-btn { width: 40px; height: 40px; }
+  .ab-attach-link { min-height: 44px; box-sizing: border-box; }
+  .ab-reply-input input { min-height: 48px; font-size: 16px; box-sizing: border-box; }
+  .ab-reply-input button { min-height: 48px; }
+  .ab-modal { width: calc(100vw - 24px); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); padding: 16px; box-sizing: border-box; }
+  .ab-close { width: 40px; height: 40px; flex-shrink: 0; }
+  .ab-field input[type="text"], .ab-field select, .ab-field textarea { min-height: 48px; font-size: 16px; }
+  .ab-file-btn { min-height: 44px; }
+  .ab-url-input { flex: 1 1 100%; min-width: 0; min-height: 48px; font-size: 16px; }
+  .ab-attach-remove { width: 40px; height: 40px; }
+  .ab-opt { min-height: 44px; box-sizing: border-box; }
+  .ab-opt input, .ab-pin input, .ab-user-item input { width: 20px; height: 20px; flex-shrink: 0; }
+  .ab-user-item { min-height: 44px; box-sizing: border-box; }
+  .ab-pin { min-height: 44px; }
+  .ab-modal-actions { position: sticky; bottom: 0; background: #fff; gap: 8px; padding: 8px 0 max(env(safe-area-inset-bottom, 0px), 8px); }
+  .ab-cancel, .ab-save { flex: 1; min-height: 48px; justify-content: center; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .ab-modal { max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 30px) - env(safe-area-inset-bottom, 0px) - 24px); }
+  /* Hover-only affordances must be visible on touch */
+  .ab-eye-hint, .ab-img-zoom-hint { opacity: 1; }
+}

@@ -30,7 +30,7 @@
 }
 
 .psp-brand span {
-  color: #00468C;
+  color: #0a5b35;
 }
 
 .psp-main {
@@ -106,7 +106,7 @@
   height: 52px;
   border-radius: 10px;
   background: #eef4fc;
-  color: #00468C;
+  color: #0a5b35;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -158,10 +158,10 @@
 }
 
 .psp-btn-primary {
-  background: #00468C;
+  background: #0a5b35;
   color: #fff;
 }
-.psp-btn-primary:hover { background: #003670; }
+.psp-btn-primary:hover { background: #084729; }
 
 .psp-btn-ghost {
   background: transparent;
@@ -278,4 +278,31 @@
   color: #94a3b8;
   font-size: 0.72rem;
   flex-shrink: 0;
+}
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .psp-wrap { height: 100vh; height: 100dvh; }
+  .psp-header { gap: 12px; padding: 12px; }
+  .psp-brand { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .psp-main:not(.psp-main-editor) { padding: 12px; gap: 12px; }
+  .psp-main-editor .psp-file-card { padding: 10px 12px; }
+  .psp-file-card { padding: 12px; gap: 12px; flex-wrap: wrap; }
+  .psp-file-icon { width: 44px; height: 44px; }
+  .psp-file-info { flex: 1 1 160px; }
+  .psp-btn { min-height: 44px; padding: 10px 14px; justify-content: center; }
+  .psp-download-btn { flex: 1 1 auto; }
+  .psp-file-bar { padding: 10px 12px; gap: 8px; }
+  .psp-state { padding: 24px 12px; }
+  .psp-file-body { min-height: 240px; }
+  .psp-image { max-height: 65vh; max-height: 65dvh; }
+  .psp-pdf { height: 70vh; height: 70dvh; }
+  .psp-footer { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px); }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  /* Standalone page (no shell topbar): header must clear the status bar */
+  .psp-header { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 12px); }
+  .psp-file-bar { padding-top: 10px; }
 }

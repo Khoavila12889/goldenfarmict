@@ -37,7 +37,7 @@
   display: flex;
   align-items: center;
   gap: 0.65rem;
-  color: #00468C;
+  color: #0a5b35;
   min-width: 0;
 }
 
@@ -113,9 +113,9 @@
 .shd-type-card:hover { border-color: #b9c7dc; background: #f8fafc; }
 
 .shd-type-card.active {
-  border-color: #00468C;
+  border-color: #0a5b35;
   background: #eef4fc;
-  box-shadow: 0 0 0 1px #00468C inset;
+  box-shadow: 0 0 0 1px #0a5b35 inset;
 }
 
 .shd-type-name {
@@ -146,7 +146,7 @@
   gap: 0.3rem;
   font-size: 0.72rem;
   font-weight: 600;
-  color: #00468C;
+  color: #0a5b35;
   background: #eef4fc;
   border: 1px solid #c7d9f0;
   border-radius: 999px;
@@ -181,7 +181,7 @@
   background: #fff;
 }
 
-.shd-emp-search:focus-within { border-color: #00468C; }
+.shd-emp-search:focus-within { border-color: #0a5b35; }
 
 .shd-emp-search input {
   flex: 1;
@@ -219,7 +219,7 @@
 
 .shd-emp-item:hover { background: #f1f5f9; }
 .shd-emp-item.active { background: #eef4fc; }
-.shd-emp-item input { accent-color: #00468C; }
+.shd-emp-item input { accent-color: #0a5b35; }
 
 .shd-emp-name { font-weight: 600; color: #0f172a; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shd-emp-code { font-size: 0.68rem; color: #64748b; }
@@ -234,7 +234,7 @@
 
 .shd-share-targets {
   font-size: 0.7rem;
-  color: #00468C;
+  color: #0a5b35;
   margin: 2px 0 3px;
 }
 
@@ -262,12 +262,12 @@
 .shd-perm-card:hover { border-color: #b9c7dc; background: #f8fafc; }
 
 .shd-perm-card.active {
-  border-color: #00468C;
+  border-color: #0a5b35;
   background: #eef4fc;
-  box-shadow: 0 0 0 1px #00468C inset;
+  box-shadow: 0 0 0 1px #0a5b35 inset;
 }
 
-.shd-perm-card input { accent-color: #00468C; }
+.shd-perm-card input { accent-color: #0a5b35; }
 
 .shd-perm-card input:disabled { cursor: default; }
 
@@ -309,7 +309,7 @@
 .shd-perm-chip {
   font-size: 0.62rem;
   font-weight: 600;
-  color: #00468C;
+  color: #0a5b35;
   background: #eef4fc;
   border: 1px solid #c7d9f0;
   border-radius: 999px;
@@ -427,7 +427,7 @@
   line-height: 1.5;
 }
 
-.shd-note a { color: #00468C; }
+.shd-note a { color: #0a5b35; }
 
 .shd-qr {
   display: flex;
@@ -448,4 +448,43 @@
 .shd-qr-label {
   font-size: 0.66rem;
   color: #64748b;
+}
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .shd-overlay { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px); box-sizing: border-box; }
+  .shd-modal { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+  .shd-header { position: sticky; top: 0; z-index: 2; background: #fff; padding: 12px 16px; }
+  .shd-file-name { max-width: none; }
+  .shd-close { width: 40px; height: 40px; align-items: center; justify-content: center; flex-shrink: 0; }
+  .shd-body { padding: 16px 12px; }
+  /* 4-across type cards are too narrow below 768px */
+  .shd-type-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .shd-type-card { min-height: 64px; min-width: 0; }
+  .shd-perm-grid { gap: 8px; }
+  .shd-perm-card { min-height: 56px; min-width: 0; }
+  .shd-emp-chips { gap: 8px; }
+  .shd-emp-chip { min-height: 40px; padding: 4px 6px 4px 12px; box-sizing: border-box; }
+  .shd-emp-chip button { width: 36px; height: 36px; align-items: center; justify-content: center; }
+  .shd-emp-search { min-height: 48px; box-sizing: border-box; }
+  .shd-emp-search input { min-width: 0; font-size: 16px; }
+  .shd-emp-item { min-height: 48px; box-sizing: border-box; }
+  .shd-emp-item input, .shd-perm-card input { width: 20px; height: 20px; flex-shrink: 0; }
+  .shd-share-row { gap: 8px; }
+  .shd-icon-btn { width: 40px; height: 40px; align-items: center; justify-content: center; flex-shrink: 0; }
+  .shd-footer { position: sticky; bottom: 0; background: #fff; gap: 8px; padding: 12px 16px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px); }
+  .shd-footer button { flex: 1; min-height: 44px; justify-content: center; }
+  .shd-result { flex-direction: column; align-items: stretch; gap: 12px; padding: 16px 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); }
+  .shd-link-row { gap: 8px; }
+  .shd-link-input { min-height: 48px; font-size: 16px; box-sizing: border-box; }
+  .shd-copy-btn { min-height: 48px; }
+  .shd-qr { align-self: center; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .shd-overlay { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 12px); }
+}
+@media (max-width: 480px) {
+  .shd-perm-grid { grid-template-columns: 1fr; }
 }

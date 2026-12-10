@@ -235,7 +235,7 @@
 .sw-stat-value {
   font-size: 1.5rem;
   font-weight: 800;
-  color: var(--bk-primary, #00468C);
+  color: var(--bk-primary, #0a5b35);
 }
 
 .sw-item-name {
@@ -493,4 +493,28 @@
   .sw-action-group {
     gap: 0.4rem;
   }
+}
+
+/* ── Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ──
+   Scope: max-width 768px / pointer coarse only; desktop unchanged. */
+
+@media (max-width: 768px) {
+  .sw-wrap { padding: 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); }
+  .sw-tabs { gap: 8px; }
+  .sw-tab { min-height: 44px; padding: 10px 14px; }
+  .sw-search { min-width: 0; }
+  .sw-search input { height: 44px; font-size: 16px; }
+  .bk-toolbar-left, .bk-toolbar-right { gap: 8px; }
+  .sw-action-group { gap: 8px; }
+  .tbl-wrap.sw-grid .sw-action-btn, .sw-action-btn { min-width: 40px; min-height: 40px; padding: 8px 10px; }
+  .tbl-wrap.sw-grid td { gap: 12px; }
+  .tbl-wrap.sw-grid td > * { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+  .sw-header-actions { gap: 8px; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .sw-tabs { position: sticky; top: calc(52px + max(env(safe-area-inset-top, 0px), 30px)); z-index: 50; }
+}
+@media (max-width: 480px) {
+  .sw-tab { min-height: 44px; padding: 10px 12px; font-size: 0.8rem; }
+  .sw-action-group { gap: 8px; }
 }

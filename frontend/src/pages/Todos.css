@@ -1691,3 +1691,24 @@ select.form-control:hover {
     border-style: solid;
   }
 }
+
+/* Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) */
+@media (pointer: coarse) {
+  .scope-btn { min-height: 40px; }
+  .todo-view-toggle .scope-btn { min-height: 40px; padding: 6px 12px; }
+  .todo-collapse-btn { width: 40px; height: 40px; }
+  .todo-table-group-head { min-height: 44px; }
+  .todo-table-toolbar select { min-height: 40px; font-size: 16px; }
+  .todos-search-input, .todos-controls-left select.form-control,
+  .todo-modal-body input, .todo-modal-body select, .todo-modal-body textarea,
+  .subtask-item-input, .todo-chat-input-area input, .todo-chat-input-area textarea {
+    font-size: 16px;
+  }
+  .todo-modal-footer { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 8px); }
+  .todo-modal-footer button { min-height: 44px; }
+  .todo-chat-input-area { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 8px); }
+}
+@media (max-width: 768px) {
+  .todo-detail-modal-content { width: 100%; max-width: 100%; height: calc(100dvh - max(env(safe-area-inset-top, 0px), 30px) - 12px); }
+  .todo-overview-grid { grid-template-columns: 1fr; }
+}

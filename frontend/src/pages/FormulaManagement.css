@@ -394,3 +394,79 @@
   .modal-header, .modal-body { padding: 1rem; }
   .form-actions { position: sticky; bottom: 0; background: white; padding-top: .75rem; }
 }
+
+/* ═══ Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) ═══
+   CSS-only, scoped ≤768px (+ coarse-pointer safe-area) — desktop unchanged.
+   (Existing ≤768px stacked filters / table overflow-x / ≤520px sheet kept.) */
+@media (max-width: 768px) {
+  .formula-management { padding: 12px 12px calc(16px + max(env(safe-area-inset-bottom, 0px), 8px)); }
+  .fm-header { padding: 14px; }
+  .fm-header h1, .fm-subtitle { overflow-wrap: anywhere; }
+  .fm-header-actions { gap: 8px; }
+  .formula-management .btn-stats, .formula-management .btn-primary,
+  .formula-management .btn-filter, .formula-management .btn-secondary,
+  .formula-management .btn-file-select {
+    height: auto; min-height: 44px; justify-content: center;
+  }
+  .fm-header-actions > button { flex: 1; }
+  .stats-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat-card { padding: 12px; min-width: 0; gap: 10px; }
+  .stat-content, .stat-label, .stat-value { min-width: 0; overflow-wrap: anywhere; }
+  /* Filters: full-width rows, 44px / ≥16px controls (was 36px / 14px) */
+  .fm-filters { padding: 12px; gap: 10px; }
+  .filter-group, .filter-group.filter-date { flex: none; width: 100%; min-width: 0; max-width: 100%; }
+  .filter-group input, .formula-management .filter-select {
+    height: auto; min-height: 44px; font-size: 16px; box-sizing: border-box;
+  }
+  .formula-management .filter-select { flex: none; width: 100%; }
+  .formula-management .btn-filter { width: 100%; }
+  .formula-management .alert { padding-right: 48px; overflow-wrap: anywhere; }
+  .formula-management .alert button {
+    width: 40px; height: 40px; right: 4px; top: 50%; transform: translateY(-50%);
+    display: grid; place-items: center;
+  }
+  /* Table keeps its 850px min-width inside the existing overflow-x wrapper */
+  .recipe-table { -webkit-overflow-scrolling: touch; }
+  .recipe-table th, .recipe-table td { padding: 10px 12px; }
+  .recipe-name-col { overflow-wrap: anywhere; }
+  .recipe-code-badge, .category-tag, .status-badge { white-space: nowrap; }
+  .action-buttons { gap: 8px; }
+  .formula-management .btn-icon { width: 40px; height: 40px; flex-shrink: 0; }
+  /* Modal sheet: status/gesture-bar clearance, 44px controls */
+  .formula-management .modal-overlay { padding: 12px; box-sizing: border-box; }
+  .formula-management .modal-content {
+    width: 100%; max-width: 100%;
+    max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 30px) - max(env(safe-area-inset-bottom, 0px), 12px) - 24px);
+  }
+  .modal-header { padding: 12px 14px; gap: 8px; }
+  .modal-header h2 { min-width: 0; overflow-wrap: anywhere; }
+  .formula-management .modal-close {
+    width: 40px; height: 40px; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .modal-body { padding: 14px 14px calc(14px + max(env(safe-area-inset-bottom, 0px), 8px)); }
+  .upload-form { gap: 12px; }
+  .form-group input {
+    height: auto; min-height: 44px; font-size: 16px; width: 100%; box-sizing: border-box;
+  }
+  .file-drop-zone { min-height: 120px; padding: 16px 12px; }
+  .form-actions {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    position: sticky; bottom: 0; background: #fff;
+    padding-top: 12px; padding-bottom: calc(4px + max(env(safe-area-inset-bottom, 0px), 8px));
+  }
+  .form-actions > button { flex: 1; }
+  /* Logs table scrolls horizontally instead of squeezing/overflowing */
+  .logs-table { display: block; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+  .logs-table th, .logs-table td { white-space: nowrap; }
+  .stats-grid { gap: 10px; }
+  .stat-item { min-width: 0; padding: 12px 8px; }
+  .top-item { gap: 10px; }
+  .top-name { min-width: 0; overflow-wrap: anywhere; }
+  .top-count { flex-shrink: 0; }
+}
+@media (pointer: coarse) and (max-width: 768px) {
+  .formula-management .modal-overlay {
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+  }
+}

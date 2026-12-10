@@ -177,7 +177,7 @@ export default function WorkflowTemplates() {
         .wt-table tbody td { padding: 0.5rem 0.75rem; border-bottom: 1px solid #f1f5f9; color: #334155; vertical-align: middle; font-size: 0.82rem; }
         .wt-table tbody tr { cursor: pointer; transition: background 0.1s; }
         .wt-table tbody tr:hover td { background: #f8fafc; }
-        .wt-table tbody tr.wt-row-selected td { background: #eff6ff; box-shadow: inset 3px 0 0 #00468C; }
+        .wt-table tbody tr.wt-row-selected td { background: #eff6ff; box-shadow: inset 3px 0 0 #0a5b35; }
         .wt-table tbody tr:last-child td { border-bottom: none; }
 
         .wt-badge {
@@ -201,7 +201,7 @@ export default function WorkflowTemplates() {
           display: flex; align-items: center; gap: 0.75rem;
         }
         .wt-step-num {
-          width: 28px; height: 28px; border-radius: 50%; background: #00468C; color: #fff;
+          width: 28px; height: 28px; border-radius: 50%; background: #0a5b35; color: #fff;
           display: flex; align-items: center; justify-content: center;
           font-size: 0.75rem; font-weight: 700; flex-shrink: 0;
         }
@@ -217,7 +217,7 @@ export default function WorkflowTemplates() {
           border: 1px solid #e2e8f0; background: #fff; color: #475569; transition: all 0.12s;
         }
         .wt-toolbar-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
-        .wt-toolbar-btn.primary { background: #00468C; color: #fff; border-color: #00468C; }
+        .wt-toolbar-btn.primary { background: #0a5b35; color: #fff; border-color: #0a5b35; }
         .wt-toolbar-btn.primary:hover { background: #003570; }
         .wt-toolbar-btn.danger { color: #dc2626; }
         .wt-toolbar-btn.danger:hover { background: #fef2f2; border-color: #fca5a5; }
@@ -238,9 +238,24 @@ export default function WorkflowTemplates() {
           width: 100%; padding: 0.45rem 0.65rem; background: #f8fafc; border: 1px solid #e2e8f0;
           border-radius: 8px; font-size: 0.82rem; outline: none; font-family: inherit; color: #0f172a;
         }
-        .wt-form-input:focus, .wt-form-select:focus { border-color: #00468C; background: #fff; box-shadow: 0 0 0 3px rgba(0,70,140,0.1); }
+        .wt-form-input:focus, .wt-form-select:focus { border-color: #0a5b35; background: #fff; box-shadow: 0 0 0 3px rgba(10,91,53,0.1); }
 
         .wt-empty { text-align: center; padding: 3rem 1rem; color: #94a3b8; }
+
+        /* Mobile UI/UX audit 2026-12-10 (ui-ux-pro-max) */
+        @media (max-width: 768px) {
+          .wt-side-panel { width: 100%; right: -100%; }
+          .wt-modal { width: 100%; max-width: 100%; max-height: calc(100dvh - 24px); }
+          .wt-modal-overlay { padding: 12px; box-sizing: border-box; }
+          .wt-step-card { flex-wrap: wrap; }
+          .wt-step-actions { gap: 8px; margin-left: auto; }
+        }
+        @media (pointer: coarse) {
+          .wt-toolbar-btn { min-height: 44px; }
+          .wt-form-input, .wt-form-select { min-height: 44px; font-size: 16px; }
+          .wt-step-actions button { min-width: 40px; min-height: 40px; }
+          .wt-table tbody td { padding-top: 0.7rem; padding-bottom: 0.7rem; }
+        }
       `}</style>
 
       {/* Toast */}
@@ -261,7 +276,7 @@ export default function WorkflowTemplates() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
         <div>
           <h1 style={{ fontSize: '1.35rem', fontWeight: 700, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Settings size={24} style={{ color: '#00468C' }} />
+            <Settings size={24} style={{ color: '#0a5b35' }} />
             Quy trình phê duyệt
           </h1>
           <p style={{ fontSize: '0.82rem', color: '#94a3b8', margin: '0.15rem 0 0' }}>
@@ -310,14 +325,14 @@ export default function WorkflowTemplates() {
                 const sel = selectedWf?.id === wf.id
                 return (
                   <tr key={wf.id} className={sel ? 'wt-row-selected' : ''} onClick={() => selectWf(wf)}>
-                    <td style={{ fontWeight: 600, color: '#00468C', fontSize: '0.78rem' }}>#{wf.id}</td>
+                    <td style={{ fontWeight: 600, color: '#0a5b35', fontSize: '0.78rem' }}>#{wf.id}</td>
                     <td style={{ fontWeight: 500 }}>{wf.name}</td>
                     <td style={{ fontSize: '0.78rem', color: '#64748b', maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {wf.description || <span style={{ color: '#cbd5e1' }}>—</span>}
                     </td>
                     <td>
                       <span style={{
-                        background: '#e8f0fe', color: '#00468C', padding: '0.08rem 0.4rem',
+                        background: '#e8f0fe', color: '#0a5b35', padding: '0.08rem 0.4rem',
                         borderRadius: 4, fontSize: '0.72rem', fontWeight: 600,
                       }}>{wf.steps?.length || 0} bước</span>
                     </td>
@@ -354,7 +369,7 @@ export default function WorkflowTemplates() {
           padding: '1rem 1.25rem', borderBottom: '1px solid #e2e8f0', flexShrink: 0,
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
-            <FileCheck size={20} style={{ color: '#00468C', flexShrink: 0 }} />
+            <FileCheck size={20} style={{ color: '#0a5b35', flexShrink: 0 }} />
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>{selectedWf?.name}</div>
               <div style={{ fontSize: '0.75rem', color: '#64748b' }}>#{selectedWf?.id}</div>
@@ -393,7 +408,7 @@ export default function WorkflowTemplates() {
 
               {/* Steps */}
               <div style={{ marginBottom: '0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ fontSize: '0.75rem', color: '#00468C', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <div style={{ fontSize: '0.75rem', color: '#0a5b35', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                   <UserCheck size={14} /> Các bước phê duyệt ({wfDetail.steps?.length || 0})
                 </div>
                 <button onClick={openAddStep} className="wt-toolbar-btn" style={{ height: 30, padding: '0 0.6rem', fontSize: '0.72rem' }}>
@@ -516,7 +531,7 @@ export default function WorkflowTemplates() {
                   <div className="wt-form-group" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <input type="checkbox" id="deptMatch" checked={!!stepForm.department_match}
                       onChange={e => setStepForm({ ...stepForm, department_match: e.target.checked ? 1 : 0 })}
-                      style={{ width: 16, height: 16, accentColor: '#00468C' }} />
+                      style={{ width: 16, height: 16, accentColor: '#0a5b35' }} />
                     <label htmlFor="deptMatch" style={{ fontSize: '0.82rem', color: '#334155', cursor: 'pointer' }}>
                       Cùng bộ phận với người gửi yêu cầu
                     </label>
