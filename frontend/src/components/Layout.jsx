@@ -631,7 +631,10 @@ export default function Layout() {
            dung chung Documents/Chat) */
         @media (pointer: coarse) {
           .bk-topbar-btn { width: 44px; height: 44px; }
-          .menu-item { min-height: 44px; padding-top: 0.65rem; padding-bottom: 0.65rem; }
+          .menu-item { min-height: 48px; padding-top: 0.7rem; padding-bottom: 0.7rem; font-size: 1rem; gap: 0.75rem; }
+          .menu-item svg { width: 21px; height: 21px; flex-shrink: 0; }
+          .user-profile-box { font-size: 1rem; }
+          .logout-btn { font-size: 0.95rem; }
           .user-profile-box { min-height: 44px; }
           .logout-btn { min-height: 44px; }
           .sidebar-footer { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 4px); }
