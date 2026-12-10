@@ -277,9 +277,10 @@ export default function Login() {
       </div>
 
       <div className="login-footer">
-        Cánh Đồng Vàng - Một ngôi nhà an toàn cho toàn bộ dữ liệu của bạn
+        <div className="login-footer-brand">Cánh Đồng Vàng</div>
+        <div className="login-footer-tag">Một ngôi nhà an toàn cho toàn bộ dữ liệu của bạn</div>
         <div style={{ marginTop: '.35rem', fontSize: '.78rem', opacity: .85 }}>
-          Phiên bản {APP_VERSION}
+          Version: {APP_VERSION}
         </div>
       </div>
     </div>

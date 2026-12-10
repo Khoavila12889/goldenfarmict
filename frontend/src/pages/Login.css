@@ -286,8 +286,22 @@ html, body {
   border-radius: 99px;
   font-size: 0.78rem;
   color: #1f2937;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: center;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.login-footer-brand {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: #0a5b35;
+  letter-spacing: 0.02em;
+}
+
+.login-footer-tag {
+  font-size: 0.76rem;
+  color: #374151;
+  margin-top: 0.1rem;
 }
 
 /* ─── Mobile ──────────────────────────────────────────────── */
@@ -333,10 +347,18 @@ html, body {
 
   .login-footer {
     font-size: 0.7rem;
-    padding: 0.35rem 1rem;
+    padding: 0.55rem 1rem;
     bottom: calc(env(safe-area-inset-bottom, 0px) + 0.6rem);
     white-space: normal;
     text-align: center;
-    max-width: calc(100% - 1.5rem);
+    /* Mobile: footer trải full chiều ngang, 2 dòng */
+    left: 0.75rem;
+    right: 0.75rem;
+    transform: none;
+    max-width: none;
+    border-radius: 16px;
   }
+
+  .login-footer-brand { font-size: 0.95rem; }
+  .login-footer-tag { font-size: 0.74rem; }
 }

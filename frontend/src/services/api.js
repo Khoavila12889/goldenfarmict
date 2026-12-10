@@ -96,6 +96,9 @@ export function eventStreamUrl() {
 const api = axios.create({
   baseURL: getApiBase(),
   headers: { 'Content-Type': 'application/json' },
+  // Trần 25 giây: mạng di động chập chờn thì request lỗi rõ ràng thay vì
+  // treo vô hạn (trang kẹt ở trạng thái đang tải mãi).
+  timeout: 25000,
 })
 
 // Luôn dùng URL server đang lưu (đổi được lúc login, không cần rebuild APK)

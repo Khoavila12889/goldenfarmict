@@ -317,11 +317,8 @@ export default function Dashboard() {
   const displayReqs = showHistoryReqs ? historyMyReqs : activeMyReqs
 
   if (loading) {
-    return (
-      <div className="loading-container">
-        🔄 Đang tải dữ liệu tổng quan...
-      </div>
-    )
+    // Tải ẩn: không hiện dòng "Đang tải..." — dữ liệu về đến đâu hiện đến đó.
+    return null
   }
 
   // ── 1. ADMIN DASHBOARD ──
