@@ -27,7 +27,6 @@ import FactoryPrinting from './pages/FactoryPrinting'
 import FormulaManagement from './pages/FormulaManagement'
 import Ncud from './pages/Ncud'
 import NcudShare from './pages/NcudShare'
-import AppLog from './pages/AppLog'
 import AdminBackups from './pages/AdminBackups'
 import Orders from './pages/Orders'
 import Reports from './pages/Reports'
@@ -79,7 +78,6 @@ export default function App() {
       <Route path="/login" element={<LoginGuard />} />
       <Route path="/s/:token" element={<PublicSharePage />} />
       <Route path="/share/ncud/:token" element={<NcudShare />} />
-      <Route path="/app-log" element={<AppLog />} />
       <Route
         path="/"
         element={

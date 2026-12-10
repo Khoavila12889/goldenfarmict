@@ -2,7 +2,6 @@ import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, ArrowRight, ArrowLeft, Check, Mail, Lock, KeyRound, Server } from 'lucide-react'
 import { login, forgotPassword, verifyReset, setServerUrl, getServerOrigin, apiErrorMessage, isNativeApp } from '../services/api'
-import { appLog } from '../services/appLog'
 import { APP_VERSION } from '../version'
 import logoSrc from '../assets/logo.png'
 import './Login.css'
@@ -50,7 +49,6 @@ export default function Login() {
         localStorage.setItem('server_url', saved)
       }
       const res = await login(code, password)
-      appLog(res.data.success ? 'info' : 'error', 'AUTH', res.data.success ? 'login ok' : `login fail: ${res.data.message || ''}`, { server: getServerOrigin() || '(mac dinh)' })
       if (res.data.success) {
         sessionStorage.setItem('token', res.data.token)
         sessionStorage.setItem('user_code', res.data.employee_code)
@@ -63,7 +61,6 @@ export default function Login() {
         setError(res.data.message)
       }
     } catch (err) {
-      appLog('error', 'AUTH', `login error: ${apiErrorMessage(err)}`, { server: getServerOrigin() || '(mac dinh)' })
       setError(apiErrorMessage(err))
     } finally {
       setLoading(false)
@@ -267,7 +264,7 @@ export default function Login() {
       <div className="login-footer">
         Cánh Đồng Vàng - Một ngôi nhà an toàn cho toàn bộ dữ liệu của bạn
         <div style={{ marginTop: '.35rem', fontSize: '.78rem', opacity: .85 }}>
-          Phiên bản {APP_VERSION} • <a href="/app-log" style={{ color: 'inherit', textDecoration: 'underline' }}>Nhật ký ứng dụng</a>
+          Phiên bản {APP_VERSION}
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.4 (versionCode 5)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.5 (versionCode 6)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -13,16 +13,16 @@
 - Version: `versionName`/`versionCode` trong `frontend/android/app/build.gradle`
   phải khớp `APP_VERSION` trong `frontend/src/version.js` (hiện ở cuối màn hình
   Đăng nhập và đầu trang Nhật ký).
-- Nhật ký chẩn đoán: `frontend/src/services/appLog.js` ghi sự kiện mở app (kèm số
-  đo safe-area của máy), đăng nhập, lỗi API, lỗi JS vào localStorage (300 dòng);
-  xem tại `/app-log` hoặc link "Nhật ký ứng dụng" ở màn hình Đăng nhập.
+- Nhật ký chẩn đoán trong app: đã GỠ ở bản 1.0.5 theo yêu cầu (không cần trên
+  APK). Số phiên bản vẫn hiện ở cuối màn hình Đăng nhập (`src/version.js`).
 - Thanh menu đã chừa vùng an toàn (safe-area) trong `Layout.jsx` — không bị
   thanh trạng thái điện thoại đè. Trên mobile (≤768px) topbar **luôn hiện**:
   chế độ tự ẩn topbar của desktop bị vô hiệu hóa để nút menu không đè lên
   tiêu đề trang.
-- Icon app: cối xay gió của logo Golden Farm (trắng trên nền xanh logo
-  `#007A61`), bản tròn + adaptive trong `android/app/src/main/res/mipmap-*`;
-  màu nền adaptive ở `values/ic_launcher_background.xml`.
+- Icon app: **nguyên logo Golden Farm đầy đủ** (cối xay gió + chữ) trên nền
+  trắng, bản tròn + adaptive trong `android/app/src/main/res/mipmap-*`;
+  màu nền adaptive `#FFFFFF` ở `values/ic_launcher_background.xml`.
+  (Bản 1.0.4 dùng riêng cối xay gió — đã thay theo yêu cầu.)
 - Chữ ký: hiện ký bằng **debug key** trên máy build. App nội bộ không lên store
   nên không bắt buộc release keystore — điều bắt buộc là **một key duy nhất, cố
   định và được sao lưu**: đổi/mất key là mọi máy phải gỡ app cài lại, mất khả

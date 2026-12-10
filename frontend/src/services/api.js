@@ -1,6 +1,5 @@
 import axios from 'axios'
 import { nativePlatform, buildChatWebSocketUrl, chatAttachmentUrl } from './chatConnection.js'
-import { appLog } from './appLog.js'
 
 // URL backend được cấu hình lúc build cho Web — đổi nhanh trong frontend/.env (VITE_API_URL).
 // - Khi deploy VPS/domain khác: chỉ cần sửa frontend/.env rồi npm run build.
@@ -92,17 +91,6 @@ api.interceptors.request.use(config => {
   return config
 })
 
-// Ghi log chẩn đoán cho mọi lỗi API (xem ở /app-log) — không ghi body/token.
-api.interceptors.response.use(
-  (res) => res,
-  (err) => {
-    try {
-      const c = err?.config || {}
-      appLog('error', 'API', `${(c.method || 'get').toUpperCase()} ${c.url || ''} -> ${err?.response?.status ?? 'NETWORK'}`, { msg: err?.message })
-    } catch { /* noop */ }
-    return Promise.reject(err)
-  }
-)
 
 export function apiErrorMessage(err) {
   if (err.response?.data?.message) return err.response.data.message
