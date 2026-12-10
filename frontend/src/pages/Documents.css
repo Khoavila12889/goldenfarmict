@@ -40,6 +40,26 @@
 
 /* ─── Header ─────────────────────────────────────────────────── */
 
+/* Header + toolbar dong bang duoi topbar xanh; chi luoi file/thu muc cuon */
+.doc-sticky-top {
+  position: sticky;
+  top: calc(52px + env(safe-area-inset-top, 0px));
+  z-index: 60;
+  background: #f8fafc;
+  margin: -1.5rem -2rem 0.5rem;
+  padding: 1.5rem 2rem 0.25rem;
+  border-bottom: 1px solid #e2e8f0;
+  box-shadow: 0 8px 14px -10px rgba(15, 23, 42, 0.22);
+}
+.doc-sticky-top .doc-header { margin-bottom: 0.75rem; }
+.doc-sticky-top .doc-toolbar { padding-bottom: 0.5rem; }
+@media (max-width: 768px) {
+  .doc-sticky-top { margin: -0.75rem -0.75rem 0.25rem; padding: 0.75rem 0.75rem 0.25rem; }
+}
+@media (max-width: 480px) {
+  .doc-sticky-top { margin: -0.5rem -0.5rem 0.25rem; padding: 0.5rem 0.5rem 0.25rem; }
+}
+
 .doc-header {
   display: flex;
   align-items: center;

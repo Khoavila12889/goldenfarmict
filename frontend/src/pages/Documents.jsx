@@ -899,6 +899,8 @@ export default function Documents() {
   // ── Render ───────────────────────────────────────────────────────
   return (
     <div className="doc-wrap">
+      {/* ─── Sticky top: tieu de + toolbar dung yen, chi luoi file cuon ─── */}
+      <div className="doc-sticky-top">
       {/* ─── Header ───────────────────────────────────────────── */}
       <div className="doc-header">
         <div className="doc-header-left">
@@ -999,6 +1001,8 @@ export default function Documents() {
           </button>
         </div>
       </div>
+
+      </div>{/* /doc-sticky-top */}
 
       {/* ─── ROOT VIEW: Xem danh sách Storage như thư mục gốc ───── */}
       {!activeConfig && (

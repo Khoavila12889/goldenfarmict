@@ -26,6 +26,8 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
   const [zoom, setZoom] = useState(1)
   const [loadedCount, setLoadedCount] = useState(0)
   const scrollRef = useRef(null)
+  const zoomRef = useRef(1)
+  useEffect(() => { zoomRef.current = zoom }, [zoom])
   const timerRef = useRef(null)
   const attemptRef = useRef(0)
 
@@ -85,9 +87,59 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
     }
   }, [isOpen, onClose])
 
+  // Pinch 2 ngon tay de zoom + cham 2 lan de phong/thu (WebView khong tu zoom)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !pages) return
+    let startDist = 0, startZoom = 1, lastTap = 0, tapX = 0, tapY = 0, moved = false
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+    const onStart = (e) => {
+      if (e.touches.length === 2) { startDist = dist(e.touches); startZoom = zoomRef.current }
+      else if (e.touches.length === 1) { tapX = e.touches[0].clientX; tapY = e.touches[0].clientY; moved = false }
+    }
+    const onMove = (e) => {
+      if (e.touches.length === 2 && startDist > 0) {
+        e.preventDefault()
+        const z = Math.min(3, Math.max(0.5, startZoom * dist(e.touches) / startDist))
+        setZoom(+z.toFixed(2))
+      } else if (e.touches.length === 1) {
+        if (Math.hypot(e.touches[0].clientX - tapX, e.touches[0].clientY - tapY) > 12) moved = true
+      }
+    }
+    const onEnd = (e) => {
+      if (e.touches.length === 0 && !moved && e.changedTouches.length === 1) {
+        const now = Date.now()
+        if (now - lastTap < 320) {
+          lastTap = 0
+          setZoom(z => (z > 1.05 ? 1 : 2))
+          requestAnimationFrame(() => {
+            el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2)
+          })
+        } else lastTap = now
+      }
+      if (e.touches.length < 2) startDist = 0
+    }
+    el.addEventListener('touchstart', onStart, { passive: true })
+    el.addEventListener('touchmove', onMove, { passive: false })
+    el.addEventListener('touchend', onEnd, { passive: true })
+    return () => {
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+    }
+  }, [pages])
+
   if (!isOpen || !file) return null
 
   const onImgLoad = () => setLoadedCount(c => c + 1)
+
+  const zoomBy = (delta) => {
+    setZoom(z => Math.min(3, Math.max(0.5, +(z + delta).toFixed(2))))
+    requestAnimationFrame(() => {
+      const el = scrollRef.current
+      if (el) el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2)
+    })
+  }
 
   const scrollByPage = (dir) => {
     const el = scrollRef.current
@@ -111,9 +163,9 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
           <div className="ppv-header-right">
             {pages && pages.length > 0 && (
               <>
-                <button className="ppv-icon-btn" title="Thu nhỏ" onClick={() => setZoom(z => Math.max(0.5, +(z - 0.25).toFixed(2)))}>−</button>
+                <button className="ppv-icon-btn" title="Thu nhỏ" onClick={() => zoomBy(-0.25)}>−</button>
                 <span className="ppv-zoom-label">{Math.round(zoom * 100)}%</span>
-                <button className="ppv-icon-btn" title="Phóng to" onClick={() => setZoom(z => Math.min(2.5, +(z + 0.25).toFixed(2)))}>+</button>
+                <button className="ppv-icon-btn" title="Phóng to" onClick={() => zoomBy(0.25)}>+</button>
                 <span className="ppv-sep" />
               </>
             )}
@@ -154,11 +206,10 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
           {pages && (
             <div className="ppv-pages">
               {pages.map((src, i) => (
-                <figure key={src} className="ppv-page">
+                <figure key={src} className="ppv-page" style={{ width: `calc(${zoom} * (100% - 2rem))` }}>
                   <img
                     src={src}
                     alt={`Trang ${i + 1}`}
-                    style={{ width: `${Math.round(zoom * 100)}%` }}
                     loading={i === 0 ? 'eager' : 'lazy'}
                     onLoad={onImgLoad}
                   />
