@@ -11,9 +11,9 @@
   --todo-text-primary: #0f172a;
   --todo-text-secondary: #64748b;
   --todo-text-muted: #94a3b8;
-  --todo-accent: #2563eb;
-  --todo-accent-secondary: #3b82f6;
-  --todo-accent-light: #eff6ff;
+  --todo-accent: #0a5b35;
+  --todo-accent-secondary: #084729;
+  --todo-accent-light: #e7f2ec;
 
   --select-bg: #f1f5f9;
   --select-border: #cbd5e1;
@@ -140,7 +140,7 @@
 .todos-stat-card.active {
   border-color: var(--todo-accent);
   background: var(--todo-bg);
-  box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.15);
+  box-shadow: inset 0 0 0 2px rgba(10, 91, 53, 0.18);
 }
 
 .todos-stat-icon {
@@ -440,7 +440,7 @@ select.form-control:disabled {
   font-weight: 500;
   background: var(--todo-accent-light);
   color: var(--todo-accent);
-  border: 1px solid rgba(37, 99, 235, 0.15);
+  border: 1px solid rgba(10, 91, 53, 0.18);
 }
 
 /* Tiêu đề công việc: nổi bật và dễ đọc hơn trên thẻ Kanban */
@@ -521,7 +521,7 @@ select.form-control:disabled {
 
 .todo-card select.form-control:focus {
   border-color: var(--todo-accent);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+  box-shadow: 0 0 0 2px rgba(10, 91, 53, 0.18);
 }
 
 /* ---- Card Footer ---- */
@@ -1711,4 +1711,26 @@ select.form-control:hover {
 @media (max-width: 768px) {
   .todo-detail-modal-content { width: 100%; max-width: 100%; height: calc(100dvh - max(env(safe-area-inset-top, 0px), 30px) - 12px); }
   .todo-overview-grid { grid-template-columns: 1fr; }
+}
+
+/* Flatten mobile 2026-12-10: mot cap the duy nhat, le hep 8px */
+@media (max-width: 768px) {
+  .todos-container { padding: 0.5rem 0.5rem 1rem; gap: 0.75rem; background: transparent; }
+  .todos-stats-grid { grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+  .todos-stat-card { padding: 8px 10px; gap: 8px; }
+  .todos-toolbar {
+    flex-direction: row; flex-wrap: wrap; align-items: center;
+    padding: 0; gap: 0.5rem; background: transparent; border: none; box-shadow: none;
+  }
+  .scope-tabs {
+    justify-content: flex-start; padding-left: 4px;
+    overflow-x: auto; max-width: 100%; scrollbar-width: none;
+  }
+  .scope-tabs::-webkit-scrollbar { display: none; }
+  .scope-btn { flex: none; white-space: nowrap; }
+  .todos-toolbar > .scope-btn {
+    flex: 1 1 auto; min-height: 40px;
+    background: #fff; border: 1px solid #e2e8f0; color: #1e293b;
+  }
+  .todos-header .btn-primary { background: #0a5b35; color: #fff; }
 }

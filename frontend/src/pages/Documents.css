@@ -1444,8 +1444,8 @@
 .doc-more-wrap { display: none; }
 
 @media (max-width: 768px) {
-  .doc-wrap { padding: 0.75rem 16px; }
-  .doc-sticky-top { margin: -0.75rem -16px 0.25rem; padding: 0.75rem 16px 0.5rem; }
+  .doc-wrap { padding: 0.625rem 8px; }
+  .doc-sticky-top { margin: -0.625rem -8px 0.25rem; padding: 0.625rem 8px 0.5rem; }
   .doc-breadcrumb-desktop { display: none; }
   .doc-hide-mobile { display: none !important; }
 

@@ -541,7 +541,7 @@ export default function Layout() {
           .main-content { padding: 1rem; }
         }
         @media (max-width: 768px) {
-          .main-content { padding: 0.75rem; }
+          .main-content { padding: 0.625rem 0.5rem; }
         }
         @media (max-width: 480px) {
           .main-content { padding: 0.5rem; }

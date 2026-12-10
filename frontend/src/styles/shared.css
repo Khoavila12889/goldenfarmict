@@ -500,3 +500,8 @@
   .salary-btn { min-height: 44px; }
   .ticket-card { min-height: 44px; }
 }
+
+/* Flatten mobile 2026-12-10: nen trang slate nhat, the nam truc tiep tren nen */
+@media (max-width: 768px) {
+  body { background: #f4f7f6; }
+}

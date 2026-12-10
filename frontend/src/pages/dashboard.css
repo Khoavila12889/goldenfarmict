@@ -692,3 +692,10 @@
   .approve-btn { padding: 0.5rem 0.9rem; }
   .modal-row { min-height: 44px; }
 }
+
+/* Flatten mobile 2026-12-10 */
+@media (max-width: 768px) {
+  .grid-4, .grid-2 { gap: 0.625rem; margin-bottom: 0.75rem; }
+  .stat-card { padding: 0.75rem; }
+  .kcard, .admin-card, .ticket-card { padding: 0.75rem; }
+}
