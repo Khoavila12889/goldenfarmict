@@ -1,0 +1,74 @@
+.dev-wrap { padding: 1rem; max-width: 900px; margin: 0 auto; }
+
+.dev-header {
+  display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem;
+}
+.dev-header h2 {
+  display: flex; align-items: center; gap: 0.5rem;
+  font-size: 1.3rem; margin: 0; color: #0f172a;
+}
+.dev-count { color: #64748b; font-size: 0.85rem; }
+
+.dev-toolbar { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.dev-search {
+  flex: 1; display: flex; align-items: center; gap: 0.5rem;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+  padding: 0 0.75rem; color: #64748b;
+}
+.dev-search input {
+  flex: 1; border: none; outline: none; height: 42px; font-size: 0.92rem;
+  background: transparent; color: #0f172a;
+}
+.dev-refresh {
+  width: 42px; border: 1px solid #e2e8f0; background: #fff; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  color: #334155;
+}
+
+.dev-error {
+  background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c;
+  padding: 0.75rem 1rem; border-radius: 10px; margin-bottom: 1rem; font-size: 0.9rem;
+}
+.dev-empty { color: #64748b; text-align: center; padding: 2.5rem 0; }
+
+.dev-list {
+  background: #fff; border: 1px solid #f1f5f9; border-radius: 16px;
+  box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;
+}
+.dev-row {
+  display: flex; align-items: center; gap: 0.85rem;
+  padding: 0.8rem 1rem; border-bottom: 1px solid #f1f5f9;
+}
+.dev-row:last-child { border-bottom: none; }
+.dev-icon {
+  width: 42px; height: 42px; border-radius: 10px; flex-shrink: 0;
+  background: #ecfdf5; color: #007A61;
+  display: flex; align-items: center; justify-content: center;
+}
+.dev-main { flex: 1; min-width: 0; }
+.dev-name {
+  font-weight: 600; color: #0f172a; font-size: 0.95rem;
+  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+}
+.dev-code {
+  font-weight: 500; color: #64748b; font-size: 0.78rem;
+  background: #f1f5f9; padding: 0.1rem 0.45rem; border-radius: 999px;
+}
+.dev-meta {
+  color: #64748b; font-size: 0.82rem; margin-top: 0.15rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dev-side {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem;
+  flex-shrink: 0;
+}
+.dev-badge {
+  background: #007A61; color: #fff; font-size: 0.72rem; font-weight: 600;
+  padding: 0.15rem 0.5rem; border-radius: 999px;
+}
+.dev-seen { color: #94a3b8; font-size: 0.74rem; }
+
+@media (max-width: 600px) {
+  .dev-wrap { padding: 0.75rem; }
+  .dev-meta { white-space: normal; }
+}

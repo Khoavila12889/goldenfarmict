@@ -1,6 +1,6 @@
 # GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
 
-> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.9 (versionCode 10)** · Package: `com.goldenfarm.ict`
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.10 (versionCode 11)** · Package: `com.goldenfarm.ict`
 
 ## 1. Hiện trạng
 
@@ -21,6 +21,29 @@
   **không phải đăng nhập lại**. Mã NV được nhớ sẵn (`gf_last_user`). Đăng
   xuất sẽ xóa `gf_session`. (Trước đó ô "Ghi nhớ" chỉ là hình thức, phiên
   nằm ở sessionStorage nên tắt app là mất.)
+- **Tự cập nhật từ xa (1.0.10)**: 2 lớp, đều self-hosted trên server công ty.
+  (1) **OTA bundle web** — plugin `@capgo/capacitor-updater`, `autoUpdate`,
+  `updateUrl = https://noibo.canhdongvang.vn/api/app/update`; backend
+  `app/routers/app_update.py` đọc thư mục phát hành `/app-releases/`
+  (bind-mount `./app-releases:/app-releases:ro`): nếu `version_name` của máy
+  khác `bundle_version` trong `latest.json` thì trả link bundle zip + sha256,
+  app tải ngầm và áp dụng ở lần mở sau (`notifyAppReady` gọi ở `main.jsx`).
+  (2) **APK native** — `GET /api/app/version` + `GET /api/app/apk`; app kiểm
+  tra 1 lần/6 giờ (`services/appUpdate.js`), có bản native mới thì Layout
+  hiện banner "Cập nhật" mở tải APK bằng trình duyệt máy.
+  **Quy trình phát hành từ nay**: sửa web → build → zip nội dung `dist`
+  thành `<version>.zip` để vào `app-releases/bundles/` + cập nhật
+  `latest.json` (bundle_version, bundle_file, bundle_sha256) → máy tự nhận,
+  KHÔNG cần build APK. Chỉ khi thêm/đổi plugin native mới build APK mới,
+  đồng thời chép APK vào `app-releases/latest.apk` và tăng
+  `apk_version_code` trong `latest.json`.
+- **Báo thiết bị (1.0.10)**: app tự gửi hãng/model/tên máy/bản OS/bản app về
+  server sau đăng nhập (tối đa 1 lần/12 giờ; `src/services/deviceReport.js`
+  dùng `@capacitor/device`). Backend `app/routers/devices.py`, bảng
+  `user_devices`; trang admin **Điện thoại nhân viên** (`/devices`, chỉ
+  admin) xem danh sách máy + nhân viên + lần cuối online để IT bảo trì.
+  Lưu ý: Android không cho app đọc "tên máy" do người dùng đặt — lấy
+  hãng + model + mã máy thay thế; iOS có tên máy thật.
 - **Thông báo đẩy (1.0.9)**: backend `app/core/push.py` + `app/routers/push.py`
   (bảng `push_subscriptions`, `push_meta`); Web Push tự cài bằng
   `cryptography` (RFC 8291/8292, khoá VAPID lưu DB) — PWA iOS/Android nhận

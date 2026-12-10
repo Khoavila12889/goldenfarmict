@@ -38,6 +38,7 @@ services:
     volumes:
       - ./backend/app:/app/app:rw
       - ./backend/main.py:/app/main.py:rw
+      - ./app-releases:/app-releases:ro
       - ./backend/logs:/app/logs:rw
       - ./backend/uploads:/app/uploads:rw
       - ./backend/storage:/app/storage:rw

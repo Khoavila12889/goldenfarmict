@@ -4,10 +4,12 @@ import {
   LayoutDashboard, Users, Monitor, Key, Ticket, CheckCircle, 
   Settings, Calendar, Receipt, Folder, Shield, Menu, X, User, 
   Lock, Eye, EyeOff, CheckSquare, HelpCircle, Activity, MessageSquare,
-  CalendarOff, PenTool, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical
+  CalendarOff, PenTool, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical, Smartphone
 } from 'lucide-react'
 import { changePassword, getProfile, apiUrl } from '../services/api'
 import { initPush } from '../services/push'
+import { reportDevice } from '../services/deviceReport'
+import { checkNativeUpdate } from '../services/appUpdate'
 import { driver } from 'driver.js'
 import 'driver.js/dist/driver.css'
 import logoSrc from '../assets/logo.png'
@@ -38,6 +40,7 @@ const iconMap = {
   formulaManage: FileSpreadsheet,
   backups: Archive,
   orders: ShoppingCart,
+  devices: Smartphone,
   reports: BarChart3,
   waRecords: BellRing,
   zaloRecords: BellRing,
@@ -69,6 +72,7 @@ const allNavItems = [
   { path: '/ncud', label: '🧪 Trợ lý NCUD', icon: 'ncud', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/salary-slip', label: 'Phiếu lương', icon: 'salary', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin', roles: ['head', 'deputy', 'admin'] },
+  { path: '/devices', label: 'Điện thoại nhân viên', icon: 'devices', roles: ['admin'] },
   { path: '/permissions', label: 'Phân quyền', icon: 'permissions', roles: ['admin'] },
   { path: '/monitor', label: 'Giám sát', icon: 'monitor', roles: ['admin'] },
   { path: '/admin/backups', label: 'Backup dữ liệu', icon: 'backups', roles: ['admin'] },
@@ -136,6 +140,15 @@ export default function Layout() {
 
   // Đăng ký nhận thông báo đẩy (FCM trên APK / Web Push trên web) — 1 lần
   useEffect(() => { initPush() }, [])
+
+  // Báo thông tin điện thoại về server (IT bảo trì) — tối đa 1 lần/12 giờ
+  useEffect(() => { reportDevice() }, [])
+
+  // Có bản APK mới (thay đổi native) thì hiện banner mời cập nhật
+  const [apkUpdate, setApkUpdate] = useState(null)
+  useEffect(() => {
+    checkNativeUpdate().then(info => { if (info) setApkUpdate(info) })
+  }, [])
 
   // ─── LOGIC AUTO HIDE TOPBAR BẰNG TỌA ĐỘ CHUỘT ─────────────────
   useEffect(() => {
@@ -770,6 +783,37 @@ export default function Layout() {
             </div>
           </div>
         </>
+      )}
+
+      {apkUpdate && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap',
+          background: '#007A61', color: '#fff', padding: '0.55rem 0.9rem',
+          fontSize: '0.88rem', position: 'relative', zIndex: 60,
+        }}>
+          <span style={{ flex: 1, minWidth: 180 }}>
+            Có bản app mới {apkUpdate.versionName} — bấm Cập nhật để tải và cài.
+          </span>
+          <button
+            onClick={() => window.open(apkUpdate.url, '_system')}
+            style={{
+              background: '#fff', color: '#007A61', border: 'none', fontWeight: 700,
+              padding: '0.35rem 0.8rem', borderRadius: 999, cursor: 'pointer',
+            }}
+          >
+            Cập nhật
+          </button>
+          <button
+            onClick={() => setApkUpdate(null)}
+            aria-label="Để sau"
+            style={{
+              background: 'transparent', color: '#fff', border: 'none',
+              fontSize: '1rem', cursor: 'pointer', padding: '0.2rem 0.4rem',
+            }}
+          >
+            ✕
+          </button>
+        </div>
       )}
 
       <main className="main-content">

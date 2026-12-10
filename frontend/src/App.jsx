@@ -18,6 +18,7 @@ import Permissions from './pages/Permissions'
 import Todos from './pages/Todos'
 import HelpPage from './pages/HelpPage'
 import MonitorPage from './pages/MonitorPage'
+import Devices from './pages/Devices'
 import Chat from './pages/Chat'
 import MailPage from './pages/Mail'
 import CraftDemo from './pages/CraftDemo'
@@ -101,6 +102,7 @@ export default function App() {
         <Route path="salary-slip-admin" element={<AdminRoute requiredModule="salary-admin"><SalarySlipAdmin /></AdminRoute>} />
         <Route path="documents" element={<Documents />} />
         <Route path="profile" element={<Profile />} />
+        <Route path="devices" element={<AdminRoute><Devices /></AdminRoute>} />
         <Route path="permissions" element={<AdminRoute><Permissions /></AdminRoute>} />
         <Route path="monitor" element={<AdminRoute><MonitorPage /></AdminRoute>} />
         <Route path="admin/backups" element={<StrictAdminRoute><AdminBackups /></StrictAdminRoute>} />
