@@ -480,13 +480,26 @@ export default function Layout() {
         }
         @media (max-width: 768px) {
           .menu-group {
-            background: rgba(255,255,255,0.05);
-            border: 1px solid rgba(255,255,255,0.08);
+            position: relative;
+            overflow: hidden;
+            background: rgba(255,255,255,0.045);
+            border: 1px solid rgba(255,255,255,0.14);
+            border-top: 1.5px solid rgba(167,243,208,0.45);
             border-radius: 12px;
-            margin: 0 12px 10px 12px;
-            padding: 6px 4px;
+            margin: 0 12px 6px 12px;
+            padding: 4px 2px;
+            box-shadow: inset 0 6px 12px -6px rgba(167,243,208,0.18);
           }
-          .menu-group .menu-item { margin: 2px 6px; }
+          .menu-group::before {
+            content: "";
+            position: absolute;
+            top: 0; left: 12%; right: 12%; height: 1.5px;
+            background: linear-gradient(90deg, transparent 0%, rgba(167,243,208,0.85) 50%, transparent 100%);
+            box-shadow: 0 0 8px rgba(167,243,208,0.6);
+            pointer-events: none;
+          }
+          .menu-group-icon { display: none !important; }
+          .menu-group .menu-item { margin: 1px 4px; }
         }
         .menu-item:hover { background: var(--bk-primary-light); color: #fff; }
         .menu-item.active { background: var(--bk-primary-dark); color: #fff; font-weight: 600; }
@@ -644,9 +657,9 @@ export default function Layout() {
           .bk-sidebar { width: 248px; max-width: 70vw; }
           .sidebar-menu { padding: 0.5rem 0; }
           .menu-item {
-            min-height: 40px; padding: 8px 12px; margin: 2px 10px;
+            min-height: 36px; padding: 6px 12px; margin: 1px 4px;
             font-size: 13.5px; font-weight: 500; letter-spacing: 0.01em; gap: 11px;
-            border-radius: 8px;
+            border-radius: 10px;
           }
           .menu-item svg { width: 17px; height: 17px; flex-shrink: 0; }
           .menu-item {
