@@ -1,0 +1,752 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Ncud.css v2 — Trợ lý công thức NCUD (phòng Nghiên cứu ứng dụng)
+   Bố cục: thanh đầu gọn + chip trạng thái, workspace 2 cột
+   (Tìm món | Order sticky), form phiếu lưới thẳng cột, thanh thao
+   tác dính đáy, Cài đặt trong modal. Màu xanh lá Golden Farm.
+   ═══════════════════════════════════════════════════════════════════ */
+
+:root {
+  --ncud-primary: #2e7d32;
+  --ncud-primary-hover: #256a29;
+  --ncud-dark: #1b5e20;
+  --ncud-dark-hover: #144a18;
+  --ncud-danger: #ef4444;
+  --ncud-gray: #64748b;
+  --ncud-bg: #f8fafc;
+  --ncud-border: #e2e8f0;
+  --ncud-text-dark: #0f172a;
+  --ncud-text-light: #475569;
+  --ncud-radius: 6px;
+}
+
+@keyframes ncudFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ncudSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.ncud-spin { animation: ncudSpin 0.9s linear infinite; }
+
+.ncud-page {
+  padding: 0.6rem 0 1rem;
+  background: var(--ncud-bg);
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--ncud-text-dark);
+  animation: ncudFadeIn 0.2s ease;
+}
+
+/* ─── Thanh đầu trang ─── */
+.ncud-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+  padding: 0 0.2rem;
+}
+
+.ncud-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ncud-topbar-left h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ncud-dark);
+  white-space: nowrap;
+}
+
+.ncud-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ncud-chip {
+  display: inline-flex;
+  align-items: center;
+  background: #e8f5e9;
+  border: 1px solid #c8e6c9;
+  color: var(--ncud-dark);
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ncud-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ncud-primary);
+  color: white;
+  border-radius: 999px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+/* ─── Thông báo ─── */
+.ncud-alert {
+  border-radius: var(--ncud-radius);
+  padding: 0.6rem 1rem;
+  font-size: 0.875rem;
+  margin-bottom: 0.9rem;
+}
+
+.ncud-alert-ok {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+}
+
+.ncud-alert-err {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+/* ─── Card ─── */
+.ncud-card {
+  background: white;
+  border: 1px solid var(--ncud-border);
+  border-radius: 8px;
+  padding: 0.9rem 0.6rem;
+  margin-bottom: 0.9rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.ncud-card-title {
+  margin: 0 0 0.7rem 0;
+  font-size: 1rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ncud-muted { color: var(--ncud-text-light); font-size: 0.85rem; }
+
+/* ─── Workspace 2 cột ─── */
+.ncud-workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.9rem;
+  align-items: start;
+  margin-bottom: 0.9rem;
+}
+
+.ncud-workspace .ncud-card { margin-bottom: 0; }
+
+@media (min-width: 1024px) {
+  .ncud-workspace { grid-template-columns: 7fr 5fr; }
+  .ncud-order-card {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+/* ─── Tìm món ─── */
+.ncud-search-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.ncud-search-row .ncud-input { flex: 1; min-width: 0; }
+
+.ncud-count { margin: 0.55rem 0 0 0; }
+
+.ncud-results {
+  margin-top: 0.5rem;
+  max-height: 430px;
+  overflow: auto;
+  border-top: 1px solid var(--ncud-border);
+}
+
+.ncud-result-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.1rem;
+  border-bottom: 1px solid var(--ncud-border);
+}
+
+.ncud-result-row:hover { background: #f8fafc; }
+
+.ncud-result-row.ncud-result-active { background: #e8f5e9; }
+
+.ncud-result-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+/* ─── Popup xem nhanh công thức (rê chuột / chạm vào tên món) ─── */
+.ncud-hoverpop {
+  position: fixed;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--ncud-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+}
+
+.ncud-hoverpop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.7rem;
+  background: #e8f5e9;
+  border-bottom: 1px solid var(--ncud-border);
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: #1b5e20;
+}
+
+.ncud-hoverpop-body {
+  margin: 0;
+  padding: 0.6rem 0.7rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.ncud-hoverpop-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem 0.7rem;
+  margin: 0;
+}
+
+.ncud-hoverpop-foot {
+  padding: 0.55rem 0.7rem;
+  border-top: 1px solid var(--ncud-border);
+  background: #f8fafc;
+}
+
+.ncud-hoverpop-add {
+  width: 100%;
+  justify-content: center;
+  min-height: 42px;
+  font-size: 0.95rem;
+}
+
+/* ─── Order ─── */
+.ncud-order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.7rem;
+}
+
+.ncud-order-head .ncud-card-title { margin: 0; }
+
+.ncud-order-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ncud-order-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.4rem 0.1rem;
+  border-bottom: 1px solid var(--ncud-border);
+}
+
+.ncud-order-row:last-child { border-bottom: none; }
+
+.ncud-order-idx {
+  color: var(--ncud-gray);
+  font-size: 0.82rem;
+  min-width: 1.3rem;
+  text-align: right;
+}
+
+.ncud-order-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+
+/* ─── Nút ─── */
+.ncud-btn {
+  height: 36px;
+  padding: 0 1rem;
+  border-radius: var(--ncud-radius);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  transition: all 0.2s ease;
+  background: white;
+  border: 1px solid var(--ncud-border);
+  color: var(--ncud-text-dark);
+  white-space: nowrap;
+}
+
+.ncud-btn:hover:not(:disabled) { background: #f1f5f9; }
+.ncud-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.ncud-btn-primary {
+  background: var(--ncud-primary);
+  border-color: var(--ncud-primary);
+  color: white;
+}
+
+.ncud-btn-primary:hover:not(:disabled) {
+  background: var(--ncud-primary-hover);
+  border-color: var(--ncud-primary-hover);
+}
+
+/* Nút chính của cả trang: Xuất file */
+.ncud-btn-export {
+  background: var(--ncud-dark);
+  border-color: var(--ncud-dark);
+  color: white;
+  font-weight: 600;
+  height: 40px;
+  padding: 0 1.4rem;
+  font-size: 0.95rem;
+}
+
+.ncud-btn-export:hover:not(:disabled) {
+  background: var(--ncud-dark-hover);
+  border-color: var(--ncud-dark-hover);
+}
+
+.ncud-btn-sm { height: 30px; padding: 0 0.7rem; font-size: 0.8rem; }
+
+.ncud-icon-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: var(--ncud-radius);
+  border: 1px solid var(--ncud-border);
+  background: white;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ncud-text-light);
+}
+
+.ncud-icon-btn:hover { background: #f1f5f9; }
+.ncud-icon-btn-danger:hover { background: #fef2f2; color: var(--ncud-danger); border-color: #fecaca; }
+
+.ncud-row-actions {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  flex: none;
+}
+
+/* ─── Form ─── */
+.ncud-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--ncud-border);
+  border-radius: var(--ncud-radius);
+  font-size: 0.875rem;
+  font-family: inherit;
+  color: var(--ncud-text-dark);
+  background: white;
+  box-sizing: border-box;
+}
+
+.ncud-input:focus {
+  outline: none;
+  border-color: var(--ncud-primary);
+  box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.14);
+}
+
+textarea.ncud-input { min-height: auto; resize: vertical; }
+
+.ncud-form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.7rem 1rem;
+}
+
+@media (min-width: 640px) {
+  .ncud-form-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (min-width: 1024px) {
+  .ncud-form-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+.ncud-field label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ncud-text-light);
+  margin-bottom: 0.3rem;
+}
+
+.ncud-readonly {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+/* ─── Thanh thao tác dính đáy ─── */
+.ncud-actionbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  flex-wrap: wrap;
+  background: white;
+  border: 1px solid var(--ncud-border);
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 0.9rem;
+  box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.08);
+}
+
+.ncud-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  font-size: 0.875rem;
+}
+
+.ncud-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ncud-actionbar-template {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ncud-template-select {
+  width: auto;
+  min-width: 170px;
+}
+
+.ncud-actionbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.ncud-suggest-note { margin: -0.3rem 0 0.9rem 0; }
+
+/* ─── KT/TM 2 cột ─── */
+.ncud-two-col {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .ncud-two-col { grid-template-columns: 1fr 1fr; }
+}
+
+.ncud-col-title {
+  font-weight: 600;
+  margin: 0 0 0.4rem 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ncud-col-title .ncud-badge { background: var(--ncud-dark); }
+
+.ncud-ing {
+  margin: 0;
+  padding-left: 1.4rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+/* ─── Tabs + xem trước ─── */
+.ncud-tabs {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+.ncud-tabs-spacer { flex: 1; }
+
+.ncud-preview {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  font-family: 'Consolas', 'Menlo', monospace;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 480px;
+  overflow: auto;
+  margin: 0;
+}
+
+/* ─── Xem trước dạng tờ giấy A4 (đúng mẫu phiếu) ─── */
+.ncud-paper-wrap {
+  background: #e8eaed;
+  border-radius: 8px;
+  padding: 18px 12px;
+  overflow-x: auto;
+}
+
+.ncud-paper-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ncud-paper {
+  background: #fff;
+  color: #000;
+  margin: 0 auto;
+  max-width: 100%;
+  box-sizing: border-box;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18), 0 1px 4px rgba(0, 0, 0, 0.12);
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 11pt;
+  line-height: 1.35;
+}
+
+/* Menu: lề xấp xỉ mẫu (trên 2cm, trái/phải 2.5cm); bề rộng theo template */
+.ncud-paper-menu { padding: 2cm 2.5cm 1.5cm; }
+
+/* Phiếu mua hàng BM01/QT01/TM: A4, lề trên 1.2cm, trái/phải 1.5cm */
+.ncud-paper-form { width: 21cm; padding: 1.2cm 1.5cm; }
+
+/* Phiếu xuất kho: A4, font Cambria, lề ~1.2cm */
+.ncud-paper-warehouse {
+  width: 21cm;
+  padding: 1.2cm;
+  font-family: Cambria, Georgia, serif;
+}
+
+.ncud-doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.ncud-doc-table th,
+.ncud-doc-table td {
+  border: 1px solid #333;
+  padding: 4px 6px;
+  vertical-align: middle;
+  word-break: break-word;
+}
+
+.ncud-doc-table th {
+  font-weight: 700;
+  text-align: center;
+}
+
+.ncud-doc-center { text-align: center; }
+
+.ncud-doc-logo-text {
+  font-family: 'Times New Roman', Times, serif;
+  font-weight: 700;
+  font-size: 14pt;
+  color: #1b5e20;
+}
+
+.ncud-doc-bold-line { font-weight: 700; margin: 8px 0 0; }
+
+/* Khối chữ ký: bảng không viền, dòng ngày + chức danh đậm ở giữa */
+.ncud-doc-sign {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 16px;
+}
+
+.ncud-doc-sign td {
+  text-align: center;
+  vertical-align: top;
+  padding: 0 4px;
+}
+
+.ncud-doc-sign-title { font-weight: 700; margin-top: 2px; }
+
+/* Menu */
+.ncud-menu-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.ncud-menu-company {
+  text-align: right;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 9pt;
+  color: #37474f;
+  line-height: 1.45;
+}
+
+.ncud-menu-dish { margin-bottom: 18px; }
+.ncud-menu-dish-title { font-weight: 700; margin-bottom: 4px; }
+.ncud-menu-line-strong { font-weight: 700; font-style: italic; }
+
+/* Phiếu mua hàng */
+.ncud-purchase-title { font-size: 15pt; font-weight: 700; }
+.ncud-purchase-so { font-size: 11pt; margin-top: 2px; }
+.ncud-purchase-maso { font-size: 10pt; line-height: 1.4; }
+.ncud-purchase-info { font-weight: 700; font-size: 11pt; margin: 10px 0 8px; }
+.ncud-purchase-items th { font-size: 10.5pt; }
+.ncud-purchase-items tbody td { height: 26px; }
+
+/* Phiếu xuất kho */
+.ncud-wh-title { font-weight: 700; text-align: center; line-height: 1.5; }
+.ncud-wh-info {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-weight: 700;
+  margin-top: 10px;
+}
+.ncud-wh-info-line { font-weight: 700; margin-top: 6px; }
+.ncud-wh-items { margin-top: 8px; }
+.ncud-wh-sign { font-family: 'Times New Roman', Times, serif; }
+
+/* Sheet AM */
+.ncud-am-title {
+  font-size: 12pt;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.45;
+}
+.ncud-am-items { margin-top: 10px; }
+.ncud-am-items tbody td { height: 36px; }
+.ncud-am-footer { text-align: right; margin-top: 16px; }
+.ncud-am-approve { font-size: 12pt; font-weight: 700; margin-top: 2px; }
+
+/* ─── Modal ─── */
+.ncud-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 1rem;
+}
+
+.ncud-modal-card {
+  background: white;
+  border-radius: 10px;
+  padding: 1.25rem 1.5rem;
+  width: 780px;
+  max-width: 96vw;
+  max-height: 88vh;
+  overflow: auto;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+  animation: ncudFadeIn 0.2s ease;
+}
+
+.ncud-modal-card h2 {
+  margin: 0 0 0.75rem 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ncud-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.ncud-dish-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.ncud-dish-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--ncud-border);
+  border-radius: var(--ncud-radius);
+}
+
+.ncud-dish-list label:hover { background: #f8fafc; }
+
+/* ─── Mobile ─── */
+@media (max-width: 640px) {
+  .ncud-page { padding: 0.8rem; }
+  .ncud-search-row { flex-direction: column; }
+  .ncud-search-row .ncud-btn { width: 100%; }
+  .ncud-results { max-height: 320px; }
+  .ncud-actionbar { padding: 0.55rem 0.7rem; gap: 0.5rem 0.7rem; }
+  .ncud-actionbar-template { flex: 1; }
+  .ncud-template-select { flex: 1; min-width: 0; }
+  .ncud-actionbar-actions { margin-left: 0; width: 100%; }
+  .ncud-actionbar-actions .ncud-btn { flex: 1; }
+  .ncud-btn-export { flex: 1.4 !important; }
+  .ncud-modal-card { padding: 1rem; }
+}
+
+/* ─── Tờ giấy xem trước trên màn hình hẹp ─── */
+@media (max-width: 900px) {
+  .ncud-paper-wrap { padding: 10px 6px; }
+  .ncud-paper { width: 100% !important; padding: 10mm 8mm; }
+  .ncud-doc-table th,
+  .ncud-doc-table td { padding: 3px 4px; }
+  .ncud-paper table { font-size: 11px; }
+  .ncud-menu-head { flex-direction: column; gap: 6px; }
+  .ncud-menu-company { text-align: left; }
+}

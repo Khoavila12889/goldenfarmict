@@ -104,3 +104,9 @@ backups/
 
 # Bot secret (server-only, khong commit)
 .env.wa
+
+# Ban sao luu & workspace build APK (khong commit)
+*.bak-*
+build-apk/
+NCUD.zip
+docs/kiem-tra-cuoi-ngay-*.md

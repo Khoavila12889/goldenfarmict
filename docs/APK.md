@@ -1,0 +1,72 @@
+# GoldenFarm ICT — App Android (APK) & hướng cập nhật từ xa
+
+> Cập nhật: 2026-12-10 · Bản hiện tại: **1.0.3 (versionCode 4)** · Package: `com.goldenfarm.ict`
+
+## 1. Hiện trạng
+
+- App là vỏ **Capacitor 8** bọc webapp (frontend React) — toàn bộ module nghiệp vụ
+  (Dashboard, Todo, NCUD, Booking, Documents…) chạy bằng code web bên trong.
+- Máy chủ: app native **luôn dùng `https://noibo.canhdongvang.vn`** (hằng số
+  `NATIVE_DEFAULT_ORIGIN` trong `frontend/src/services/api.js`). Không còn ô nhập
+  IP/domain và nút Đổi máy chủ — cài vào là đăng nhập bằng mã NV + mật khẩu.
+  (Quy định 2026-12-10 vì 500+ user.)
+- Version: `versionName`/`versionCode` trong `frontend/android/app/build.gradle`
+  phải khớp `APP_VERSION` trong `frontend/src/version.js` (hiện ở cuối màn hình
+  Đăng nhập và đầu trang Nhật ký).
+- Nhật ký chẩn đoán: `frontend/src/services/appLog.js` ghi sự kiện mở app (kèm số
+  đo safe-area của máy), đăng nhập, lỗi API, lỗi JS vào localStorage (300 dòng);
+  xem tại `/app-log` hoặc link "Nhật ký ứng dụng" ở màn hình Đăng nhập.
+- Thanh menu đã chừa vùng an toàn (safe-area) trong `Layout.jsx` — không bị
+  thanh trạng thái điện thoại đè.
+- Chữ ký: hiện ký bằng **debug key** trên máy build. App nội bộ không lên store
+  nên không bắt buộc release keystore — điều bắt buộc là **một key duy nhất, cố
+  định và được sao lưu**: đổi/mất key là mọi máy phải gỡ app cài lại, mất khả
+  năng cập nhật đè. Nếu đổi sang keystore chính thức thì đổi MỘT lần trước khi
+  phát hành diện rộng.
+
+## 2. Cách build APK (máy build = server nội bộ)
+
+1. Sửa code web trong `frontend/src` như bình thường.
+2. Tăng `versionCode` (+1) và `versionName` trong `app/build.gradle` + `APP_VERSION`.
+3. `cd frontend && npm run build && npx cap sync android`
+4. Trên server (đã cài sẵn JDK 21 tại `/usr/lib/jvm/java-21-openjdk`,
+   Android SDK tại `/opt/android-sdk`, project tại `/home/goldenfarmict/build-apk`):
+   `./gradlew assembleDebug` (sau này: `assembleRelease` khi có keystore).
+5. Kiểm tra `aapt2 dump badging` (đúng version) → tải lên Documents → GOOGLE DRIVE → SOFT
+   với tên `GoldenFarm-ICT-v<version>.apk`, xóa file bản cũ cùng dòng.
+
+## 3. Vấn đề: cập nhật cho 500+ máy
+
+Hiện tại mỗi lần sửa lỗi/ thêm module phải gửi lại file APK và từng người tự cài
+đè. Ba hướng, theo thứ tự nên làm:
+
+### Giai đoạn 1 — App tự báo có bản mới (làm ngay, ít công)
+- Server thêm endpoint `GET /api/app/version` trả về
+  `{ versionCode, versionName, apkUrl, notes, force }`.
+- App khi mở máy gọi endpoint này, so `versionCode` của mình: nếu thấp hơn thì
+  hiện banner "Có bản mới x.y — Cập nhật" (bắt buộc nếu `force: true`), bấm vào
+  tải APK từ SOFT/Drive và cài đè (Android luôn bắt người dùng chạm xác nhận cài,
+  không cài thầm lặng được với app ngoài Play Store).
+- Lợi: rẻ, dùng hạ tầng sẵn có. Hạn chế: vẫn phải chạm cài từng máy.
+
+### Giai đoạn 2 — OTA cho phần web (khuyên làm, hiệu quả nhất)
+- 99% thay đổi (module mới, sửa lỗi giao diện/logic) nằm ở **code web**, không
+  cần APK mới. Dùng **Capgo `@capgo/capacitor-updater`** (self-host trên server
+  của công ty hoặc Capgo cloud): app tự tải bundle web mới ở lần mở sau, có
+  kênh (stable/beta), rollback khi lỗi, và vẫn chạy bundle đóng gói sẵn khi mất mạng.
+- Sau giai đoạn này, APK chỉ phải build lại khi đổi native: thêm plugin,
+  quyền (permission), SDK, icon — rất hiếm.
+- Việc cần làm: cài plugin vào shell, dựng endpoint cập nhật self-host, quy
+  trình CI: mỗi lần deploy web xong thì publish bundle lên kênh stable.
+
+### Ngoài phạm vi (đã chốt 2026-12-10)
+App nội bộ, **không lên Play Store / Managed Play / MDM**. Tiêu chí duy nhất:
+nhanh, ổn định, tối ưu cho người dùng. Mọi cơ chế cập nhật đều self-host trên
+hạ tầng của công ty (server nội bộ / SOFT).
+
+## 4. Khuyến nghị
+
+Làm Giai đoạn 1 trong đợt tới (kèm bản 1.0.4), rồi Giai đoạn 2 để các lần cập
+nhật module sau đó về đích tự động, người dùng gần như không phải thao tác.
+Sao lưu key ký hiện tại (và mật khẩu của nó) ở nơi an toàn ngay từ bây giờ —
+đó là điều kiện để mọi bản cập nhật sau cài đè được.

@@ -837,3 +837,33 @@ Khi có thay đổi lớn (đổi group, đổi key, update Hermes, mở quyền
 cập nhật cả 3 bản sao của tài liệu này.*
 
 > Dashboard tổng hợp dạng chấm công (Zalo + WhatsApp) và xuất .xlsx: xem `docs/attendance.md`.
+
+---
+
+## Cập nhật 2026-11-21 — chuyển từ Hermes Agent sang Baileys capture (gf-wa-capture)
+
+Theo quyết định của Khoa (11:15, 21/11/2026): hướng Hermes Agent không khả thi cho
+bài toán ghi nhận (mỗi tin tốn 3–6 request model theo kiểu bắn liên tục; hai ngày
+có tin thật thì chết cả hai — 20/11 route cx/* từ chối Chat Completions, 21/11
+ag/gemini-3.8-flash cạn quota cửa sổ free-tier, làm mất tin đặt phòng của TPSG).
+
+Kiến trúc mới — giống hệt phía Zalo:
+- Service **gf-wa-capture** (/home/wa-capture, systemd, User=root): client Baileys
+  7.0.0-rc13 nghe thụ động 3 group, phân loại MỖI tin bằng ĐÚNG 1 lần gọi
+  ag/gemini-3-flash (bộ quy tắc của skill wa-room-recorder v1.3.0 được chưng cất
+  thành system prompt), ghi JSON vào ĐÚNG wa-outbox cũ → relay cũ → ingest cũ.
+  Web app/module không đổi; quy tắc thông báo (số của Nhung đăng thẳng) giữ nguyên.
+- TUYỆT ĐỐI IM LẶNG giữ nguyên: code không gọi một API gửi nào; bề mặt gửi của
+  socket bị vô hiệu hoá lúc khởi động (GF SENDBLOCK, log lại mọi lần chạm).
+- Phiên đăng nhập: CHÉP từ session của bridge Hermes (không quét QR lại; thiết bị
+  liên kết trên điện thoại giữ nguyên). Socket phải khai version WhatsApp mới nhất
+  (fetchLatestBaileysVersion) + browser identity cũ — thiếu version, server đóng
+  kết nối với mã 405.
+- Hermes gateway đã STOP + DISABLE (cả timer restart Chủ nhật) để tránh hai tiến
+  trình giành cùng một phiên. Muốn quay lui: stop gf-wa-capture, enable lại gateway
+  — lưu ý session gốc của Hermes đứng yên từ 21/11 nên quay lui muộn có thể phải
+  quét QR lại.
+- Bonus: ingest WhatsApp giờ LƯU msg_at (thời gian gửi tin gốc, bản ghi gửi kèm)
+  như phía Zalo — commit 709995a; trước đó cột này luôn trống với bản ghi WhatsApp.
+- Model phân loại: ag/gemini-3-flash (đổi 21/11 sau khi 3.8-flash cạn quota;
+  chi tiết sự cố xem bản ghi vận hành).

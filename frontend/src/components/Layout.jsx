@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, Monitor, Key, Ticket, CheckCircle, 
   Settings, Calendar, Receipt, Folder, Shield, Menu, X, User, 
   Lock, Eye, EyeOff, CheckSquare, HelpCircle, Activity, MessageSquare,
-  CalendarOff, PenTool, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck
+  CalendarOff, PenTool, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical
 } from 'lucide-react'
 import { changePassword, getProfile, apiUrl } from '../services/api'
 import { driver } from 'driver.js'
@@ -13,6 +13,7 @@ import logoSrc from '../assets/logo.png'
 
 const iconMap = {
   dashboard: LayoutDashboard,
+  ncud: FlaskConical,
   todos: CheckSquare,
   chat: MessageSquare,
   mail: Mail,
@@ -64,6 +65,7 @@ const allNavItems = [
   { path: '/tools/drawio', label: 'Vẽ sơ đồ (Draw.io)', icon: 'drawioTools', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/formulas/print', label: '🏭 In công thức', icon: 'formulaPrint', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/formulas/manage', label: '📋 Quản lý công thức', icon: 'formulaManage', roles: ['user', 'head', 'deputy', 'admin'] },
+  { path: '/ncud', label: '🧪 Trợ lý NCUD', icon: 'ncud', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/salary-slip', label: 'Phiếu lương', icon: 'salary', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin', roles: ['head', 'deputy', 'admin'] },
   { path: '/permissions', label: 'Phân quyền', icon: 'permissions', roles: ['admin'] },
@@ -284,6 +286,7 @@ export default function Layout() {
   function hasModuleAccess(path) {
     if (path === '/' || path === '/help' || path === '/chat') return true
     if (userRole === 'admin') return true
+    if (path === '/ncud') return (userDepartment || '') === 'Nghiên cứu ứng dụng'
     if (path === '/permissions') return false
 
     const moduleKey = MODULE_MAP[path]
@@ -379,7 +382,8 @@ export default function Layout() {
           grid-template-columns: 1fr auto 1fr;
           align-items: center;
           position: fixed; top: 0; left: 0; width: 100%; z-index: 102;
-          height: 52px; padding: 0 0.75rem;
+          height: calc(52px + env(safe-area-inset-top, 0px));
+          padding: env(safe-area-inset-top, 0px) 0.75rem 0;
           background: var(--bk-primary); color: var(--bk-on-primary);
           box-shadow: 0 2px 8px rgba(0,0,0,0.15);
           transition: background-color 0.35s ease, box-shadow 0.35s ease;
@@ -439,7 +443,8 @@ export default function Layout() {
         .bk-sidebar {
           position: fixed; left: 0; right: auto; z-index: 100;
           width: auto; min-width: 0; max-width: 320px; 
-          top: 52px; height: calc(100vh - 52px);
+          top: calc(52px + env(safe-area-inset-top, 0px));
+          height: calc(100vh - 52px - env(safe-area-inset-top, 0px));
           background: var(--bk-primary);
           display: flex; flex-direction: column;
           transform: translateX(-100%);
@@ -482,13 +487,13 @@ export default function Layout() {
           flex: 1; 
           padding: 1.5rem; 
           width: 100%; 
-          margin-top: 52px; 
-          min-height: calc(100vh - 52px);
+          margin-top: calc(52px + env(safe-area-inset-top, 0px));
+          min-height: calc(100vh - 52px - env(safe-area-inset-top, 0px));
           transition: margin-top 0.35s cubic-bezier(0.4, 0, 0.2, 1), min-height 0.35s ease;
         }
         .layout.topbar-hidden .main-content {
-          margin-top: 0;
-          min-height: 100vh;
+          margin-top: env(safe-area-inset-top, 0px);
+          min-height: calc(100vh - env(safe-area-inset-top, 0px));
         }
 
         @media (max-width: 1024px) {

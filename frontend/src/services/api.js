@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { nativePlatform, buildChatWebSocketUrl, chatAttachmentUrl } from './chatConnection.js'
+import { appLog } from './appLog.js'
 
 // URL backend được cấu hình lúc build cho Web — đổi nhanh trong frontend/.env (VITE_API_URL).
 // - Khi deploy VPS/domain khác: chỉ cần sửa frontend/.env rồi npm run build.
@@ -7,6 +8,10 @@ import { nativePlatform, buildChatWebSocketUrl, chatAttachmentUrl } from './chat
 //   tiện khi proxy API cùng domain với frontend (VD: https://app.domain.com/api).
 // - Trên App Native (APK): người dùng tự nhập server khi login, không phụ thuộc file này.
 const BUILTIN_API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')
+
+// Domain chính thức cho bản APK (quy định 2026-12-10): 500+ user cài vào
+// dùng ngay, app native LUÔN dùng domain này, không hỏi nhập IP/domain.
+const NATIVE_DEFAULT_ORIGIN = 'https://noibo.canhdongvang.vn'
 
 // ─── Cấu hình server động cho APK ─────────────────────────────────
 // User nhập IP/tên miền ngay trên màn hình đăng nhập (lưu vào localStorage),
@@ -28,12 +33,11 @@ export function isNativeApp() {
 }
 
 export function getServerOrigin() {
-  // App native (APK): dùng server do người dùng nhập lúc login (localStorage).
-  // Web: luôn dùng URL build sẵn (VITE_API_URL hoặc '/api' tương đối) — tránh
-  // localStorage cũ (server_url cũ) làm mất kết nối mà web không đổi được.
+  // App native (APK): LUÔN dùng domain chính thức ở trên — bỏ qua mọi
+  // server_url cũ đã lưu, nhân viên không phải nhập IP/domain khi cài.
+  // Web: dùng URL build sẵn (VITE_API_URL hoặc '/api' tương đối).
   if (isNativeApp()) {
-    const saved = localStorage.getItem('server_url')
-    return normalizeOrigin(saved || BUILTIN_API_URL)
+    return normalizeOrigin(NATIVE_DEFAULT_ORIGIN)
   }
   return normalizeOrigin(BUILTIN_API_URL)
 }
@@ -87,6 +91,18 @@ api.interceptors.request.use(config => {
   config.baseURL = getApiBase()
   return config
 })
+
+// Ghi log chẩn đoán cho mọi lỗi API (xem ở /app-log) — không ghi body/token.
+api.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    try {
+      const c = err?.config || {}
+      appLog('error', 'API', `${(c.method || 'get').toUpperCase()} ${c.url || ''} -> ${err?.response?.status ?? 'NETWORK'}`, { msg: err?.message })
+    } catch { /* noop */ }
+    return Promise.reject(err)
+  }
+)
 
 export function apiErrorMessage(err) {
   if (err.response?.data?.message) return err.response.data.message
@@ -194,6 +210,37 @@ export function updateAttendanceIdentity(body) {
 
 export function updateAttendanceVisitPlace(body) {
   return api.put('/attendance/visit-place', body, { headers: orderAuthHeaders() })
+}
+
+export function getAttendanceLocations() {
+  return api.get('/attendance/locations', { headers: orderAuthHeaders() })
+}
+
+export function createAttendanceLocation(body) {
+  return api.post('/attendance/locations', body, { headers: orderAuthHeaders() })
+}
+
+export function updateAttendanceLocation(id, body) {
+  return api.put(`/attendance/locations/${id}`, body, { headers: orderAuthHeaders() })
+}
+
+export function deleteAttendanceLocation(id) {
+  return api.delete(`/attendance/locations/${id}`, { headers: orderAuthHeaders() })
+}
+
+export function importAttendanceLocationsXLSX(file) {
+  const form = new FormData()
+  form.append('file', file)
+  return api.post('/attendance/locations/import', form, {
+    headers: { ...orderAuthHeaders(), 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+export function downloadAttendanceLocationsTemplate() {
+  return api.get('/attendance/locations/template.xlsx', {
+    headers: orderAuthHeaders(),
+    responseType: 'blob',
+  })
 }
 
 export function getMonitorStats(config = {}) {

@@ -25,6 +25,9 @@ import PublicSharePage from './pages/PublicSharePage'
 import ToolsDrawio from './pages/ToolsDrawio'
 import FactoryPrinting from './pages/FactoryPrinting'
 import FormulaManagement from './pages/FormulaManagement'
+import Ncud from './pages/Ncud'
+import NcudShare from './pages/NcudShare'
+import AppLog from './pages/AppLog'
 import AdminBackups from './pages/AdminBackups'
 import Orders from './pages/Orders'
 import Reports from './pages/Reports'
@@ -58,6 +61,13 @@ function StrictAdminRoute({ children }) {
   return sessionStorage.getItem('user_role') === 'admin' ? children : <Navigate to="/" replace />
 }
 
+function NcudRoute({ children }) {
+  const role = sessionStorage.getItem('user_role')
+  const dept = sessionStorage.getItem('user_department')
+  if (role === 'admin' || dept === 'Nghiên cứu ứng dụng') return children
+  return <Navigate to="/" replace />
+}
+
 function LoginGuard() {
   const token = sessionStorage.getItem('token')
   return token ? <Navigate to="/" replace /> : <Login />
@@ -68,6 +78,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginGuard />} />
       <Route path="/s/:token" element={<PublicSharePage />} />
+      <Route path="/share/ncud/:token" element={<NcudShare />} />
+      <Route path="/app-log" element={<AppLog />} />
       <Route
         path="/"
         element={
@@ -101,6 +113,7 @@ export default function App() {
         <Route path="tools/drawio" element={<AdminRoute requiredModule="drawio"><ToolsDrawio /></AdminRoute>} />
         <Route path="formulas/print" element={<AdminRoute requiredModule="factory-printing"><FactoryPrinting /></AdminRoute>} />
         <Route path="formulas/manage" element={<AdminRoute requiredModule="formula-management"><FormulaManagement /></AdminRoute>} />
+        <Route path="ncud" element={<NcudRoute><Ncud /></NcudRoute>} />
         <Route path="reports" element={<AdminRoute requiredModule="reports"><Reports /></AdminRoute>} />
         <Route path="wa-records" element={<AdminRoute requiredModule="wa-records"><WaRecords /></AdminRoute>} />
         <Route path="zalo-records" element={<AdminRoute requiredModule="zalo-records"><ZaloRecords /></AdminRoute>} />

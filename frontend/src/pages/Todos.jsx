@@ -619,7 +619,7 @@ export default function Todos() {
     return entry ? entry[1] : false
   }
   const formRequiresApproval = formScope === 'department' && approvalRequiredFor(formDept)
-  const showReviewColumn = scopeFilter !== 'personal' && !!todoCapabilities.requires_department_approval
+  const showReviewColumn = false // An cot Cho duyet theo yeu cau 2026-12-10
   const columns = useMemo(() => {
     const baseCols = [
       { id: 'todo', label: 'Cần làm', icon: Clock, color: '#64748b' },

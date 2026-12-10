@@ -1,6 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Search, RefreshCw, Download, MapPin, UserRound, Users, Speaker, LogIn, LogOut, CalendarDays, ClipboardList, Clock3, Link2, Unlink, Pencil } from 'lucide-react'
-import { apiErrorMessage, getAttendanceGroups, getAttendanceEvents, getAttendanceSummary, exportAttendanceXLSX, getAttendanceIdentities, updateAttendanceIdentity, updateAttendanceVisitPlace } from '../services/api'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Search, RefreshCw, Download, Upload, MapPin, UserRound, Users, Speaker, LogIn, LogOut, CalendarDays, ClipboardList, Clock3, Link2, Unlink, Pencil, Trash2, Plus } from 'lucide-react'
+import {
+  apiErrorMessage, getAttendanceGroups, getAttendanceEvents, getAttendanceSummary, exportAttendanceXLSX,
+  getAttendanceIdentities, updateAttendanceIdentity, updateAttendanceVisitPlace,
+  getAttendanceLocations, createAttendanceLocation, updateAttendanceLocation, deleteAttendanceLocation,
+  importAttendanceLocationsXLSX, downloadAttendanceLocationsTemplate,
+} from '../services/api'
 import './Attendance.css'
 
 const TYPE_META = {
@@ -56,6 +61,12 @@ const fmtDuration = mins => {
   const m = parseInt(mins, 10)
   return `${Math.floor(m / 60)}g${pad(m % 60)}`
 }
+const fmtVisitTime = r => {
+  if (!r.first_at) return '—'
+  const a = fmtTime(r.first_at)
+  const b = fmtTime(r.last_at)
+  return a === b ? a : `${a} – ${b}`
+}
 const eventBreakdown = r => {
   const parts = []
   if (r.checkins > 0) parts.push(`${r.checkins} check-in`)
@@ -68,6 +79,13 @@ const codeLine = r => r.employee_code
   ? `Mã ${r.employee_code}${r.employee_department ? ' · ' + r.employee_department : ''}`
   : 'Tên Zalo · chưa gán mã NV'
 const empLabel = e => `${e.employee_code} — ${e.full_name}${e.department ? ' — ' + e.department : ''}`
+const parseCoords = raw => {
+  const parts = String(raw || '').split(',').map(s => Number(s.trim()))
+  if (parts.length !== 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null
+  if (parts[0] < -90 || parts[0] > 90 || parts[1] < -180 || parts[1] > 180) return null
+  return { lat: parts[0], lng: parts[1] }
+}
+const EMPTY_LOC_FORM = { id: null, name: '', address: '', coords: '', radius_m: 200, aliases: '' }
 
 export default function Attendance() {
   const [view, setView] = useState('events')
@@ -99,6 +117,18 @@ export default function Attendance() {
   const [placeDraft, setPlaceDraft] = useState('')
   const [savingPlace, setSavingPlace] = useState(false)
 
+  // Danh muc dia diem chuan + cum toa do
+  const [locations, setLocations] = useState([])
+  const [clusters, setClusters] = useState([])
+  const [locLoading, setLocLoading] = useState(false)
+  const [locMsg, setLocMsg] = useState('')
+  const [locForm, setLocForm] = useState(EMPTY_LOC_FORM)
+  const [locSaving, setLocSaving] = useState(false)
+  const [clusterDrafts, setClusterDrafts] = useState({})
+  const [savingClusterIdx, setSavingClusterIdx] = useState(-1)
+  const [importingLoc, setImportingLoc] = useState(false)
+  const fileInputRef = useRef(null)
+
   useEffect(() => {
     getAttendanceGroups()
       .then(res => setGroups(res.data.data || []))
@@ -113,7 +143,7 @@ export default function Attendance() {
   }), [groupName, serverQuery, dateFrom, dateTo])
 
   const load = useCallback(async () => {
-    if (view === 'mapping') return
+    if (view === 'mapping' || view === 'locations') return
     setLoading(true)
     try {
       const res = view === 'summary'
@@ -153,6 +183,143 @@ export default function Attendance() {
   useEffect(() => {
     if (view === 'mapping') loadIdentities()
   }, [view, loadIdentities])
+
+  const loadLocations = useCallback(async () => {
+    setLocLoading(true)
+    try {
+      const res = await getAttendanceLocations()
+      setLocations(res.data.locations || [])
+      setClusters(res.data.clusters || [])
+      setError('')
+    } catch (err) {
+      setError(apiErrorMessage(err))
+    } finally {
+      setLocLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (view === 'locations') loadLocations()
+  }, [view, loadLocations])
+
+  const saveLocationForm = async e => {
+    e.preventDefault()
+    const name = locForm.name.trim()
+    const pt = parseCoords(locForm.coords)
+    if (!name) { setLocMsg('Vui lòng nhập tên địa điểm chuẩn.'); return }
+    if (!pt) { setLocMsg('Toạ độ không hợp lệ — nhập dạng "10.808000, 106.753050".'); return }
+    const radius = Math.max(20, Math.min(5000, Number(locForm.radius_m) || 200))
+    const payload = {
+      name,
+      address: locForm.address.trim(),
+      lat: pt.lat,
+      lng: pt.lng,
+      radius_m: radius,
+      aliases: locForm.aliases.trim(),
+    }
+    setLocSaving(true)
+    setLocMsg('')
+    try {
+      if (locForm.id) {
+        await updateAttendanceLocation(locForm.id, payload)
+        setLocMsg(`Đã cập nhật địa điểm "${name}".`)
+      } else {
+        await createAttendanceLocation(payload)
+        setLocMsg(`Đã thêm địa điểm "${name}".`)
+      }
+      setLocForm(EMPTY_LOC_FORM)
+      await loadLocations()
+    } catch (err) {
+      setLocMsg(apiErrorMessage(err))
+    } finally {
+      setLocSaving(false)
+    }
+  }
+
+  const editLocation = loc => {
+    setLocForm({
+      id: loc.id,
+      name: loc.name || '',
+      address: loc.address || '',
+      coords: `${loc.lat}, ${loc.lng}`,
+      radius_m: loc.radius_m || 200,
+      aliases: loc.aliases || '',
+    })
+    setLocMsg('')
+  }
+
+  const removeLocation = async loc => {
+    if (!window.confirm(`Xoá địa điểm chuẩn "${loc.name}"?`)) return
+    setLocMsg('')
+    try {
+      await deleteAttendanceLocation(loc.id)
+      if (locForm.id === loc.id) setLocForm(EMPTY_LOC_FORM)
+      setLocMsg(`Đã xoá "${loc.name}".`)
+      await loadLocations()
+    } catch (err) {
+      setLocMsg(apiErrorMessage(err))
+    }
+  }
+
+  const saveClusterLocation = async (cluster, idx) => {
+    const draft = clusterDrafts[idx] || {}
+    const name = (draft.name || '').trim()
+    if (!name) { setLocMsg('Vui lòng nhập tên địa điểm thật trước khi lưu.'); return }
+    const radius = Math.max(20, Math.min(5000, Number(draft.radius_m) || 200))
+    setSavingClusterIdx(idx)
+    setLocMsg('')
+    try {
+      await createAttendanceLocation({
+        name,
+        address: (draft.address || '').trim(),
+        lat: cluster.lat,
+        lng: cluster.lng,
+        radius_m: radius,
+        aliases: (cluster.sample_texts || []).slice(0, 3).join(', '),
+      })
+      setLocMsg(`Đã lưu địa điểm "${name}" cho cụm toạ độ ${cluster.lat}, ${cluster.lng}.`)
+      setClusterDrafts(prev => { const next = { ...prev }; delete next[idx]; return next })
+      await loadLocations()
+    } catch (err) {
+      setLocMsg(apiErrorMessage(err))
+    } finally {
+      setSavingClusterIdx(-1)
+    }
+  }
+
+  const downloadTemplate = async () => {
+    try {
+      const res = await downloadAttendanceLocationsTemplate()
+      const url = URL.createObjectURL(new Blob([res.data]))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'mau-dia-diem-chuan.xlsx'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setLocMsg(apiErrorMessage(err))
+    }
+  }
+
+  const handleImportFile = async e => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setImportingLoc(true)
+    setLocMsg('')
+    try {
+      const res = await importAttendanceLocationsXLSX(file)
+      const d = res.data || {}
+      setLocMsg(`Import xong: thêm mới ${d.inserted || 0}, cập nhật ${d.updated || 0}, bỏ qua ${d.skipped || 0}.`)
+      await loadLocations()
+    } catch (err) {
+      setLocMsg(apiErrorMessage(err))
+    } finally {
+      setImportingLoc(false)
+    }
+  }
 
   const resetPage = fn => e => { fn(e.target.value); setPage(1) }
 
@@ -249,10 +416,14 @@ export default function Attendance() {
           <p>Tổng hợp check-in, check-out và vị trí nhân viên gửi trong các group — theo nhân viên × ngày.</p>
         </div>
         <div className="at-header-actions">
-          <button className="at-btn" onClick={view === 'mapping' ? loadIdentities : load} disabled={loading || mapLoading}>
-            <RefreshCw size={15} className={loading || mapLoading ? 'at-spin' : ''} /> Làm mới
+          <button
+            className="at-btn"
+            onClick={view === 'mapping' ? loadIdentities : view === 'locations' ? loadLocations : load}
+            disabled={loading || mapLoading || locLoading}
+          >
+            <RefreshCw size={15} className={loading || mapLoading || locLoading ? 'at-spin' : ''} /> Làm mới
           </button>
-          {view !== 'mapping' && (
+          {view !== 'mapping' && view !== 'locations' && (
             <button className="at-btn at-btn-primary" onClick={doExport} disabled={exporting}>
               <Download size={15} /> {exporting ? 'Đang xuất...' : 'Xuất .xlsx'}
             </button>
@@ -260,31 +431,31 @@ export default function Attendance() {
         </div>
       </div>
 
-      <div className="at-filters">
-        <div className="at-view-toggle">
-          <button className={view === 'summary' ? 'at-toggle-on' : ''} onClick={() => switchView('summary')}>Tổng hợp chấm công</button>
-          <button className={view === 'events' ? 'at-toggle-on' : ''} onClick={() => switchView('events')}>Chi tiết sự kiện</button>
-          <button className={view === 'mapping' ? 'at-toggle-on' : ''} onClick={() => switchView('mapping')}>Gán mã NV</button>
-        </div>
-        {view !== 'mapping' && (
-          <>
-            <select value={groupName} onChange={resetPage(setGroupName)}>
-              <option value="">Tất cả group</option>
-              {groups.map(g => (
-                <option key={`${g.src}-${g.group_name}`} value={g.group_name}>
-                  {g.group_name} ({g.records})
-                </option>
-              ))}
-            </select>
-            <label className="at-date">Từ <input type="date" lang="vi" value={dateFrom} onChange={resetPage(setDateFrom)} /></label>
-            <label className="at-date">Đến <input type="date" lang="vi" value={dateTo} onChange={resetPage(setDateTo)} /></label>
-            <div className="at-search">
-              <Search size={15} />
-              <input placeholder="Tìm nhân viên, mã NV, nội dung, địa điểm..." value={query} onChange={e => setQuery(e.target.value)} />
-            </div>
-          </>
-        )}
+      <div className="at-tabs">
+        <button className={view === 'events' ? 'at-tab-on' : ''} onClick={() => switchView('events')}>Chi tiết sự kiện</button>
+        <button className={view === 'summary' ? 'at-tab-on' : ''} onClick={() => switchView('summary')}>Tổng hợp chấm công</button>
+        <button className={view === 'mapping' ? 'at-tab-on' : ''} onClick={() => switchView('mapping')}>Gán mã NV</button>
+        <button className={view === 'locations' ? 'at-tab-on' : ''} onClick={() => switchView('locations')}>Địa điểm chuẩn</button>
       </div>
+
+      {view !== 'mapping' && view !== 'locations' && (
+        <div className="at-filters">
+          <select value={groupName} onChange={resetPage(setGroupName)}>
+            <option value="">Tất cả group</option>
+            {groups.map(g => (
+              <option key={`${g.src}-${g.group_name}`} value={g.group_name}>
+                {g.group_name} ({g.records})
+              </option>
+            ))}
+          </select>
+          <label className="at-date">Từ <input type="date" lang="vi" value={dateFrom} onChange={resetPage(setDateFrom)} /></label>
+          <label className="at-date">Đến <input type="date" lang="vi" value={dateTo} onChange={resetPage(setDateTo)} /></label>
+          <div className="at-search">
+            <Search size={15} />
+            <input placeholder="Tìm nhân viên, mã NV, nội dung, địa điểm..." value={query} onChange={e => setQuery(e.target.value)} />
+          </div>
+        </div>
+      )}
 
       {view === 'mapping' ? (
         <>
@@ -344,6 +515,205 @@ export default function Attendance() {
             </div>
           )}
         </>
+      ) : view === 'locations' ? (
+        <>
+          <div className="at-context at-loc-header">
+            <div>
+              <div className="at-context-group">Địa điểm chuẩn</div>
+              <div className="at-rule">Gán tên thật + toạ độ cho cửa hàng/văn phòng. Khi nhân viên gửi vị trí trong bán kính thiết lập, hệ thống tự đổi viết tắt thành tên địa điểm thật trên web và file Excel (giữ nguyên tin gốc ở cột Nội dung).</div>
+            </div>
+            <div className="at-loc-tools">
+              <button type="button" className="at-btn" onClick={downloadTemplate}>
+                <Download size={14} /> Tải mẫu Excel
+              </button>
+              <button type="button" className="at-btn" disabled={importingLoc} onClick={() => fileInputRef.current?.click()}>
+                <Upload size={14} /> {importingLoc ? 'Đang import...' : 'Import .xlsx'}
+              </button>
+              <input ref={fileInputRef} type="file" accept=".xlsx" hidden onChange={handleImportFile} />
+            </div>
+          </div>
+
+          {locMsg && <div className="at-map-msg">{locMsg}</div>}
+          {error && <div className="at-error">{error}</div>}
+
+          <form className="at-loc-form" onSubmit={saveLocationForm}>
+            <div className="at-loc-form-title">
+              {locForm.id ? 'Sửa địa điểm chuẩn' : 'Thêm địa điểm chuẩn'}
+            </div>
+            <div className="at-loc-grid">
+              <input
+                placeholder="Tên địa điểm thật * (vd: Văn phòng Golden Farm)"
+                value={locForm.name}
+                onChange={e => setLocForm(f => ({ ...f, name: e.target.value }))}
+              />
+              <input
+                placeholder="Địa chỉ chính (tuỳ chọn)"
+                value={locForm.address}
+                onChange={e => setLocForm(f => ({ ...f, address: e.target.value }))}
+              />
+              <input
+                placeholder="Toạ độ lat, lng * (vd: 10.808000, 106.753050)"
+                value={locForm.coords}
+                onChange={e => setLocForm(f => ({ ...f, coords: e.target.value }))}
+              />
+              <input
+                type="number"
+                min={20}
+                max={5000}
+                placeholder="Bán kính (m)"
+                value={locForm.radius_m}
+                onChange={e => setLocForm(f => ({ ...f, radius_m: e.target.value }))}
+              />
+              <input
+                placeholder="Viết tắt (vd: vp, văn phòng)"
+                value={locForm.aliases}
+                onChange={e => setLocForm(f => ({ ...f, aliases: e.target.value }))}
+              />
+            </div>
+            <div className="at-loc-form-actions">
+              <button type="submit" className="at-btn at-btn-primary" disabled={locSaving}>
+                <Plus size={14} /> {locSaving ? 'Đang lưu...' : (locForm.id ? 'Cập nhật địa điểm' : 'Lưu địa điểm')}
+              </button>
+              {locForm.id && (
+                <button type="button" className="at-btn" onClick={() => setLocForm(EMPTY_LOC_FORM)}>Huỷ sửa</button>
+              )}
+            </div>
+          </form>
+
+          {locLoading ? (
+            <div className="at-empty">Đang tải...</div>
+          ) : (
+            <>
+              <div className="at-loc-section-title">Danh mục đã lưu ({locations.length})</div>
+              {locations.length === 0 ? (
+                <div className="at-empty">Chưa có địa điểm chuẩn nào — hãy thêm ở trên hoặc chọn từ cụm toạ độ gợi ý bên dưới.</div>
+              ) : (
+                <div className="at-map-list">
+                  {locations.map(loc => (
+                    <article key={loc.id} className="at-map-row at-loc-row">
+                      <div className="at-loc-main">
+                        <div className="at-map-head">
+                          <span className="at-sum-name"><MapPin size={15} /> {loc.name}</span>
+                          <span className="at-chip at-badge-checkin">Bán kính {loc.radius_m}m</span>
+                          <span className="at-sub">{loc.matched_records || 0} lượt khớp</span>
+                        </div>
+                        <div className="at-loc-meta">
+                          {loc.address && <span>{loc.address}</span>}
+                          <a href={`https://www.google.com/maps?q=${loc.lat},${loc.lng}`} target="_blank" rel="noreferrer">
+                            {loc.lat}, {loc.lng}
+                          </a>
+                          {loc.aliases && <span className="at-sub">Viết tắt: {loc.aliases}</span>}
+                        </div>
+                      </div>
+                      <div className="at-loc-actions">
+                        <button type="button" className="at-btn" onClick={() => editLocation(loc)}>
+                          <Pencil size={13} /> Sửa
+                        </button>
+                        <button type="button" className="at-btn at-btn-danger" onClick={() => removeLocation(loc)}>
+                          <Trash2 size={13} /> Xoá
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              <div className="at-loc-section-title">Cụm toạ độ hay gặp chưa đặt tên ({clusters.length})</div>
+              {clusters.length === 0 ? (
+                <div className="at-empty">Không còn cụm toạ độ nào chưa đặt tên.</div>
+              ) : (
+                <div className="at-map-list">
+                  {clusters.map((c, idx) => {
+                    const draft = clusterDrafts[idx] || {}
+                    const busy = savingClusterIdx === idx
+                    return (
+                      <article key={`${c.lat}-${c.lng}-${idx}`} className="at-map-row">
+                        <div className="at-map-head">
+                          <a className="at-map-link" href={`https://www.google.com/maps?q=${c.lat},${c.lng}`} target="_blank" rel="noreferrer">
+                            <MapPin size={15} /> {c.lat}, {c.lng}
+                          </a>
+                          <span className="at-chip at-badge-vitri">{c.count} lượt</span>
+                          {c.province && <span className="at-chip at-badge-thongbao">{c.province}</span>}
+                          <span className="at-sub">{c.senders_count} nhân viên · {(c.groups || []).join(', ')}</span>
+                        </div>
+                        {(c.suggested_name || c.sample_texts?.length > 0) && (
+                          <div className="at-chips">
+                            <span className="at-sub">Gợi ý:</span>
+                            {c.suggested_name && (
+                              <button
+                                type="button"
+                                className="at-chip-btn"
+                                title="Bấm để điền tên đã mở rộng viết tắt"
+                                onClick={() => setClusterDrafts(prev => ({
+                                  ...prev,
+                                  [idx]: { ...(prev[idx] || {}), name: c.suggested_name },
+                                }))}
+                              >
+                                {c.suggested_name}
+                              </button>
+                            )}
+                            {(c.sample_texts || []).filter(txt => txt !== c.suggested_name).map(txt => (
+                              <button
+                                key={txt}
+                                type="button"
+                                className="at-chip-btn"
+                                title="Bấm để điền nhanh vào ô tên"
+                                onClick={() => setClusterDrafts(prev => ({
+                                  ...prev,
+                                  [idx]: { ...(prev[idx] || {}), name: txt },
+                                }))}
+                              >
+                                {txt}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div className="at-cluster-form">
+                          <input
+                            placeholder="Tên địa điểm thật..."
+                            value={draft.name || ''}
+                            onChange={e => setClusterDrafts(prev => ({
+                              ...prev,
+                              [idx]: { ...(prev[idx] || {}), name: e.target.value },
+                            }))}
+                          />
+                          <input
+                            placeholder="Địa chỉ (tuỳ chọn)"
+                            value={draft.address || ''}
+                            onChange={e => setClusterDrafts(prev => ({
+                              ...prev,
+                              [idx]: { ...(prev[idx] || {}), address: e.target.value },
+                            }))}
+                          />
+                          <input
+                            className="at-radius-input"
+                            type="number"
+                            min={20}
+                            max={5000}
+                            placeholder="200m"
+                            value={draft.radius_m ?? 200}
+                            onChange={e => setClusterDrafts(prev => ({
+                              ...prev,
+                              [idx]: { ...(prev[idx] || {}), radius_m: e.target.value },
+                            }))}
+                          />
+                          <button
+                            type="button"
+                            className="at-btn at-btn-primary"
+                            disabled={busy}
+                            onClick={() => saveClusterLocation(c, idx)}
+                          >
+                            {busy ? 'Đang lưu...' : 'Lưu điểm chuẩn'}
+                          </button>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </>
       ) : (
         <>
           <div className="at-context">
@@ -369,7 +739,7 @@ export default function Attendance() {
                   <thead>
                     <tr>
                       <th>Ngày</th><th>Nhân viên</th>
-                      <th>Thời gian</th>
+                      <th>Giờ</th>
                       <th>Số tin</th><th>Địa điểm</th>
                     </tr>
                   </thead>
@@ -381,9 +751,12 @@ export default function Attendance() {
                           <div><UserRound size={13} /> {displayName(r)}</div>
                           <div className="at-sub">{codeLine(r)}</div>
                         </td>
-                        <td className="at-nowrap">{fmtDuration(r.duration_minutes)}</td>
+                        <td className="at-nowrap">{fmtVisitTime(r)}</td>
                         <td className="at-nowrap">{r.events} tin <span className="at-sub">({eventBreakdown(r)})</span></td>
-                        <td>{renderPlace(r)}</td>
+                        <td>
+                          <div>{renderPlace(r)}</div>
+                          {r.province && <div className="at-sub">{r.province}</div>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -400,11 +773,14 @@ export default function Attendance() {
                       <span className="at-sum-date">{fmtDay(r.day)}{r.visit_total > 1 ? ` · Lượt ${r.visit_no}/${r.visit_total}` : ''}</span>
                     </div>
                     <div className="at-sum-times">
-                      <div><label>Thời gian</label><strong>{fmtDuration(r.duration_minutes)}</strong></div>
+                      <div><label>Giờ</label><strong>{fmtVisitTime(r)}</strong></div>
                     </div>
                     <div className="at-sum-foot">
                       <span>{r.events} tin ghi nhận: {eventBreakdown(r)}</span>
-                      <span><MapPin size={13} /> {renderPlace(r)}</span>
+                      <span>
+                        <MapPin size={13} /> {renderPlace(r)}
+                        {r.province ? ` · ${r.province}` : ''}
+                      </span>
                     </div>
                   </article>
                 ))}
@@ -422,12 +798,23 @@ export default function Attendance() {
                   <h3>{ev.record_type === 'vitri'
                     ? (ev.place || 'Chia sẻ vị trí')
                     : (ev.title || ev.content?.slice(0, 90) || '(Không có tiêu đề)')}</h3>
+                  {ev.record_type === 'vitri' && ev.matched_location_address && (
+                    <p className="at-card-content">{ev.matched_location_address}</p>
+                  )}
                   {ev.record_type !== 'vitri' && ev.title && ev.content && ev.content !== ev.title && (
                     <p className="at-card-content">{ev.content}</p>
                   )}
                   <div className="at-card-meta">
                     <span><UserRound size={13} /> {displayName(ev)}{ev.employee_code ? ` · Mã ${ev.employee_code}` : ''}</span>
-                    {ev.place && ev.record_type !== 'vitri' && <span><MapPin size={13} /> {ev.place}</span>}
+                    {(ev.place && ev.record_type !== 'vitri') ? (
+                      <span>
+                        <MapPin size={13} /> {ev.place}
+                        {ev.province ? ` · ${ev.province}` : ''}
+                        {ev.matched_distance_m != null ? ` (${ev.matched_distance_m}m)` : ''}
+                      </span>
+                    ) : (
+                      ev.province && <span><MapPin size={13} /> {ev.province}</span>
+                    )}
                     {(ev.lat != null && ev.lng != null) && (
                       <span><MapPin size={13} /> <a href={`https://www.google.com/maps?q=${ev.lat},${ev.lng}`} target="_blank" rel="noreferrer">{ev.lat}, {ev.lng}</a></span>
                     )}

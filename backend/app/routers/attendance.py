@@ -34,12 +34,13 @@ from datetime import datetime
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 from fastapi.responses import StreamingResponse
 
+from ..core.attendance_geo import detect_province, expand_place_abbreviations
 from ..core.auth import verify_session
-from ..core.db import execute, fetchall, fetchone
+from ..core.db import execute, fetchall, fetchone, insert
 from .auth import _get_effective_permissions
 
 router = APIRouter(prefix="/api/attendance", tags=["attendance"])
@@ -108,6 +109,17 @@ def _auth(
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ) -> dict:
     return _require_attendance_user(x_user_code, x_user_role, x_user_dept, x_user_token)
+
+
+def _require_attendance_edit(
+    user: dict,
+    msg: str = "Bạn không có quyền sửa dữ liệu Chấm công",
+) -> None:
+    if user["user_role"] == "admin":
+        return
+    perms = _get_effective_permissions(user["user_code"])
+    if not (perms.get("attendance") or {}).get("can_edit"):
+        raise HTTPException(403, msg)
 
 
 # ---------------------------------------------------------------------------
@@ -179,7 +191,7 @@ def _pair_vitri_places(events):
     cùng nguồn/group/người/ngày) làm tên (place) cho sự kiện vị trí."""
     names = {}
     for e in events:
-        if e["record_type"] == "thongbao" and (e.get("content") or "").strip():
+        if e["record_type"] == "thongbao" and e.get("status") != "huy" and (e.get("content") or "").strip():
             key = (str(_vn_day_of(e["created_at"])), e["src"],
                    e["group_name"], e["sender_key"])
             names.setdefault(key, []).append(e)
@@ -226,11 +238,13 @@ def _fetch_events(where: str, params: dict, limit: int, offset: int):
         "ORDER BY u.created_at DESC LIMIT :limit OFFSET :offset",
         {**params, "limit": limit, "offset": offset},
     )
-    return _pair_vitri_places(rows)
+    _pair_vitri_places(rows)
+    return _apply_locations_to_events(rows, _load_locations())
 
 
 VISIT_GAP_MINUTES = 45
 VISIT_SPLIT_METERS = 200
+EXPORT_MERGE_MINUTES = 5
 
 
 def _dist_m(lat1, lng1, lat2, lng2):
@@ -241,6 +255,103 @@ def _dist_m(lat1, lng1, lat2, lng2):
     dl = math.radians(lng2 - lng1)
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * r * math.asin(math.sqrt(a))
+
+
+def _load_locations() -> list:
+    """Tải toàn bộ danh mục địa điểm chuẩn từ DB."""
+    return fetchall(
+        "SELECT id, name, address, lat, lng, radius_m, aliases, updated_by, updated_at "
+        "FROM attendance_locations ORDER BY name ASC",
+        {},
+    )
+
+
+def _match_location(lat, lng, locations: list):
+    """Tìm địa điểm chuẩn gần nhất chứa toạ độ (lat, lng) trong bán kính radius_m."""
+    if lat is None or lng is None or not locations:
+        return None
+    best_loc = None
+    best_dist = None
+    for loc in locations:
+        if abs(lat - loc["lat"]) > 0.05 or abs(lng - loc["lng"]) > 0.05:
+            continue
+        d = _dist_m(lat, lng, loc["lat"], loc["lng"])
+        if d <= loc["radius_m"] and (best_dist is None or d < best_dist):
+            best_loc, best_dist = loc, d
+    if best_loc is None:
+        return None
+    return best_loc, round(best_dist)
+
+
+def _apply_locations_to_events(events: list, locations: list) -> list:
+    """So khớp toạ độ với danh mục địa điểm chuẩn, xác định Tỉnh/Thành phố
+    và chuẩn hoá viết tắt địa điểm (giữ nguyên content gốc của nhân viên)."""
+    if not events:
+        return events
+
+    vitris_by_key = {}
+    for e in events:
+        raw_place = (e.get("place") or "").strip()
+        e["raw_place"] = raw_place
+        lat, lng = e.get("lat"), e.get("lng")
+        if lat is not None and lng is not None:
+            e["province"] = detect_province(lat, lng)
+            matched = _match_location(lat, lng, locations) if locations else None
+            if matched:
+                loc, dist_m = matched
+                e["matched_location_id"] = loc["id"]
+                e["matched_location_name"] = loc["name"]
+                e["matched_location_address"] = loc["address"]
+                e["matched_distance_m"] = dist_m
+                e["place"] = loc["name"]
+            elif raw_place:
+                e["place"] = expand_place_abbreviations(raw_place, lat, lng)
+            if e.get("record_type") == "vitri":
+                key = (
+                    str(_vn_day_of(e["created_at"])),
+                    e["src"],
+                    e["group_name"],
+                    e["sender_key"],
+                )
+                vitris_by_key.setdefault(key, []).append(e)
+        elif raw_place:
+            e["place"] = expand_place_abbreviations(raw_place)
+
+    # Lan truyền tỉnh/thành & tên địa điểm (hoặc toạ độ vitri để giải nghĩa viết tắt)
+    # sang tin checkin/checkout đi kèm (<= 5 phút).
+    if vitris_by_key:
+        max_sec = EXPORT_MERGE_MINUTES * 60
+        for e in events:
+            if e.get("record_type") not in ("checkin", "checkout"):
+                continue
+            if e.get("lat") is not None and e.get("lng") is not None:
+                continue
+            key = (
+                str(_vn_day_of(e["created_at"])),
+                e["src"],
+                e["group_name"],
+                e["sender_key"],
+            )
+            best_v = None
+            best_gap = None
+            for v in vitris_by_key.get(key, []):
+                gap = abs((e["created_at"] - v["created_at"]).total_seconds())
+                if gap <= max_sec and (best_gap is None or gap < best_gap):
+                    best_v, best_gap = v, gap
+            if best_v is not None:
+                if best_v.get("province") and not e.get("province"):
+                    e["province"] = best_v["province"]
+                if best_v.get("matched_location_name"):
+                    e["matched_location_id"] = best_v["matched_location_id"]
+                    e["matched_location_name"] = best_v["matched_location_name"]
+                    e["matched_location_address"] = best_v["matched_location_address"]
+                    e["matched_distance_m"] = best_v["matched_distance_m"]
+                    e["place"] = best_v["matched_location_name"]
+                elif e.get("raw_place"):
+                    e["place"] = expand_place_abbreviations(
+                        e["raw_place"], best_v.get("lat"), best_v.get("lng")
+                    )
+    return events
 
 
 def _moved_too_far(current, sig):
@@ -345,6 +456,7 @@ def _fetch_visits(where: str, params: dict):
         place = (sig["place"] or "").strip()
         if place and place not in current["_places"]:
             current["_places"].append(place)
+    locations = _load_locations()
     totals = {}
     for v in visits:
         totals[v["_key"]] = totals.get(v["_key"], 0) + 1
@@ -355,9 +467,27 @@ def _fetch_visits(where: str, params: dict):
         )
         override = overrides.get((v["src"], v["first_record_id"]))
         v["place_edited"] = override is not None
-        v["places"] = override if override is not None else ("; ".join(v["_places"]) or None)
-        if not v["places"] and name_index:
-            v["places"] = _paired_name_for_window(name_index, v, NAME_PAIR_MINUTES)
+        v["province"] = detect_province(v.get("lat"), v.get("lng"))
+        matched = (
+            _match_location(v["lat"], v["lng"], locations)
+            if override is None and v.get("lat") is not None and v.get("lng") is not None
+            else None
+        )
+        if override is not None:
+            v["places"] = override
+        elif matched is not None:
+            loc, dist_m = matched
+            v["places"] = loc["name"]
+            v["matched_location_name"] = loc["name"]
+            v["matched_distance_m"] = dist_m
+        else:
+            raw_places = "; ".join(v["_places"]) or None
+            if not raw_places and name_index:
+                raw_places = _paired_name_for_window(name_index, v, NAME_PAIR_MINUTES)
+            v["places"] = (
+                expand_place_abbreviations(raw_places, v.get("lat"), v.get("lng"))
+                if raw_places else None
+            )
         del v["_key"], v["_last_signal"], v["_places"], v["_last_lat"], v["_last_lng"]
     visits.sort(key=lambda v: (str(v["day"]), v["group_name"], v["sender_name"], v["first_at"]))
     visits.sort(key=lambda v: str(v["day"]), reverse=True)
@@ -698,7 +828,6 @@ def update_identity(
         )
     return {"success": True}
 
-
 # ---------------------------------------------------------------------------
 # Tên cửa hàng của lượt ghé: bổ sung / sửa tay (attendance_visit_notes)
 # ---------------------------------------------------------------------------
@@ -746,6 +875,412 @@ def update_visit_place(
 
 
 # ---------------------------------------------------------------------------
+# Danh mục địa điểm chuẩn & gom cụm toạ độ hay gặp (attendance_locations)
+# ---------------------------------------------------------------------------
+
+CLUSTER_RADIUS_M = 150
+
+
+class LocationPayload(BaseModel):
+    name: str
+    address: str = ""
+    lat: float
+    lng: float
+    radius_m: int = 200
+    aliases: str = ""
+
+
+def _validate_location_payload(body: LocationPayload) -> dict:
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(400, "Tên địa điểm không được trống")
+    if not (-90 <= body.lat <= 90) or not (-180 <= body.lng <= 180):
+        raise HTTPException(400, "Toạ độ lat/lng không hợp lệ")
+    if not (20 <= int(body.radius_m) <= 5000):
+        raise HTTPException(400, "Bán kính phải từ 20 đến 5000 mét")
+    return {
+        "name": name,
+        "address": (body.address or "").strip(),
+        "lat": float(body.lat),
+        "lng": float(body.lng),
+        "radius_m": int(body.radius_m),
+        "aliases": (body.aliases or "").strip(),
+    }
+
+
+def _find_nearby_sample_text(vitri_row: dict, text_index: dict) -> str:
+    key = (
+        str(_vn_day_of(vitri_row["created_at"])),
+        vitri_row["src"],
+        vitri_row["group_name"],
+        vitri_row["sender_key"],
+    )
+    best = None
+    best_gap = None
+    for t in text_index.get(key, []):
+        gap = abs((t["created_at"] - vitri_row["created_at"]).total_seconds())
+        if gap <= 300 and (best_gap is None or gap < best_gap):
+            best, best_gap = t, gap
+    if best is not None:
+        return (best.get("content") or best.get("place") or "").strip()
+    return (vitri_row.get("place") or "").strip()
+
+
+@router.get("/locations")
+def list_locations(
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    locations = _load_locations()
+    vitri_rows = fetchall(
+        f"""
+        SELECT u.src, u.group_name, u.sender_key, u.place,
+               u.lat, u.lng, u.created_at
+        FROM ({_UNION}) u
+        WHERE u.record_type = 'vitri'
+          AND u.lat IS NOT NULL AND u.lng IS NOT NULL
+          AND u.status <> 'huy'
+        ORDER BY u.created_at DESC
+        """,
+        {},
+    )
+    text_rows = fetchall(
+        f"""
+        SELECT u.src, u.group_name, u.sender_key, u.place, u.content, u.created_at
+        FROM ({_UNION}) u
+        WHERE u.record_type IN ('checkin', 'checkout', 'thongbao')
+          AND u.status <> 'huy'
+        """,
+        {},
+    )
+    text_index = {}
+    for t in text_rows:
+        if (t.get("content") or t.get("place") or "").strip():
+            key = (str(_vn_day_of(t["created_at"])), t["src"], t["group_name"], t["sender_key"])
+            text_index.setdefault(key, []).append(t)
+
+    matched_counts = {loc["id"]: 0 for loc in locations}
+    clusters = []
+    for row in vitri_rows:
+        matched = _match_location(row["lat"], row["lng"], locations)
+        if matched is not None:
+            matched_counts[matched[0]["id"]] += 1
+            continue
+
+        sample = _find_nearby_sample_text(row, text_index)
+        target = None
+        for c in clusters:
+            c_lat = c["lat_sum"] / c["count"]
+            c_lng = c["lng_sum"] / c["count"]
+            if abs(row["lat"] - c_lat) > 0.02 or abs(row["lng"] - c_lng) > 0.02:
+                continue
+            if _dist_m(c_lat, c_lng, row["lat"], row["lng"]) <= CLUSTER_RADIUS_M:
+                target = c
+                break
+        if target is None:
+            target = {
+                "lat_sum": 0.0, "lng_sum": 0.0, "count": 0,
+                "senders": set(), "groups": set(),
+                "last_seen": row["created_at"], "text_counts": {},
+            }
+            clusters.append(target)
+        target["lat_sum"] += row["lat"]
+        target["lng_sum"] += row["lng"]
+        target["count"] += 1
+        target["senders"].add((row["src"], row["sender_key"]))
+        if row["group_name"]:
+            target["groups"].add(row["group_name"])
+        if row["created_at"] > target["last_seen"]:
+            target["last_seen"] = row["created_at"]
+        if sample:
+            target["text_counts"][sample] = target["text_counts"].get(sample, 0) + 1
+
+    locations_out = [
+        {**loc, "matched_records": matched_counts.get(loc["id"], 0)}
+        for loc in locations
+    ]
+    clusters.sort(key=lambda c: (c["count"], c["last_seen"]), reverse=True)
+    clusters_out = []
+    for c in clusters[:50]:
+        c_lat = round(c["lat_sum"] / c["count"], 6)
+        c_lng = round(c["lng_sum"] / c["count"], 6)
+        top_texts = [
+            t for t, _ in sorted(c["text_counts"].items(), key=lambda x: (-x[1], x[0]))[:5]
+        ]
+        clusters_out.append({
+            "lat": c_lat,
+            "lng": c_lng,
+            "province": detect_province(c_lat, c_lng),
+            "suggested_name": expand_place_abbreviations(top_texts[0], c_lat, c_lng) if top_texts else "",
+            "count": c["count"],
+            "senders_count": len(c["senders"]),
+            "sample_texts": top_texts,
+            "groups": sorted(c["groups"])[:3],
+            "last_seen": c["last_seen"],
+        })
+    return {"locations": locations_out, "clusters": clusters_out}
+
+
+@router.post("/locations")
+def create_location(
+    body: LocationPayload,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    user = _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    _require_attendance_edit(user, "Bạn không có quyền thêm địa điểm chuẩn")
+    data = _validate_location_payload(body)
+    new_id = insert(
+        """
+        INSERT INTO attendance_locations
+            (name, address, lat, lng, radius_m, aliases, updated_by, updated_at)
+        VALUES (:name, :address, :lat, :lng, :radius_m, :aliases, :by, now())
+        RETURNING id
+        """,
+        {**data, "by": user["user_code"]},
+    )
+    row = fetchone(
+        "SELECT id, name, address, lat, lng, radius_m, aliases, updated_by, updated_at "
+        "FROM attendance_locations WHERE id = :id",
+        {"id": new_id},
+    )
+    return {"success": True, "data": row}
+
+
+@router.get("/locations/template.xlsx")
+def download_locations_template(
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "DiaDiemChuan"
+    headers = ["Tên địa điểm", "Địa chỉ", "Vĩ độ (lat)", "Kinh độ (lng)", "Bán kính (m)", "Viết tắt"]
+    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    for idx, h in enumerate(headers, start=1):
+        cell = ws.cell(row=1, column=idx, value=h)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    ws.append([
+        "Văn phòng Golden Farm",
+        "An Phú, TP. Thủ Đức, TP.HCM",
+        10.808,
+        106.75305,
+        200,
+        "vp, văn phòng",
+    ])
+    for col, w in zip("ABCDEF", [28, 38, 16, 16, 15, 24]):
+        ws.column_dimensions[col].width = w
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="mau-dia-diem-chuan.xlsx"',
+            "Content-Length": str(buf.getbuffer().nbytes),
+        },
+    )
+
+
+def _detect_location_columns(header_row) -> dict:
+    cols = {}
+    for idx, raw in enumerate(header_row):
+        norm = _unaccent(str(raw or ""))
+        if not norm:
+            continue
+        if "name" not in cols and any(k in norm for k in ("ten", "name", "dia diem", "cua hang", "sieu thi")):
+            cols["name"] = idx
+        elif "address" not in cols and any(k in norm for k in ("dia chi", "address")):
+            cols["address"] = idx
+        elif "lat" not in cols and ("lat" in norm or "vi do" in norm):
+            cols["lat"] = idx
+        elif "lng" not in cols and any(k in norm for k in ("lng", "lon", "kinh do")):
+            cols["lng"] = idx
+        elif "coords" not in cols and any(k in norm for k in ("toa do", "coord")):
+            cols["coords"] = idx
+        elif "radius" not in cols and any(k in norm for k in ("ban kinh", "radius")):
+            cols["radius"] = idx
+        elif "aliases" not in cols and any(k in norm for k in ("viet tat", "alias")):
+            cols["aliases"] = idx
+    return cols
+
+
+def _parse_float_pair(row_vals, cols: dict):
+    lat_val = row_vals[cols["lat"]] if "lat" in cols and cols["lat"] < len(row_vals) else None
+    lng_val = row_vals[cols["lng"]] if "lng" in cols and cols["lng"] < len(row_vals) else None
+    if lat_val is not None and lng_val is not None and str(lat_val).strip() and str(lng_val).strip():
+        return float(str(lat_val).strip().replace(",", ".")), float(str(lng_val).strip().replace(",", "."))
+    if "coords" in cols and cols["coords"] < len(row_vals):
+        raw = str(row_vals[cols["coords"]] or "").strip()
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if len(parts) == 2:
+            return float(parts[0]), float(parts[1])
+    raise ValueError("Thiếu hoặc sai toạ độ lat/lng")
+
+
+@router.post("/locations/import")
+async def import_locations(
+    file: UploadFile = File(...),
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    user = _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    _require_attendance_edit(user, "Bạn không có quyền import địa điểm chuẩn")
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(400, "File trống")
+    from openpyxl import load_workbook
+
+    try:
+        wb = load_workbook(io.BytesIO(raw_bytes), data_only=True)
+    except Exception:
+        raise HTTPException(400, "Không đọc được file Excel (.xlsx)")
+    ws = wb.active
+    rows_iter = ws.iter_rows(values_only=True)
+    header = next(rows_iter, None)
+    if not header:
+        raise HTTPException(400, "File Excel không có dòng tiêu đề")
+    cols = _detect_location_columns(header)
+    if "name" not in cols or (("lat" not in cols or "lng" not in cols) and "coords" not in cols):
+        raise HTTPException(400, "File phải có cột Tên địa điểm và Vĩ độ/Kinh độ (hoặc Toạ độ)")
+
+    existing = {
+        loc["name"].strip().lower(): loc["id"]
+        for loc in _load_locations()
+    }
+    inserted, updated, skipped = 0, 0, 0
+    errors = []
+    for row_idx, row_vals in enumerate(rows_iter, start=2):
+        if not row_vals or all(v is None or str(v).strip() == "" for v in row_vals):
+            continue
+        name = str(row_vals[cols["name"]] or "").strip() if cols["name"] < len(row_vals) else ""
+        if not name:
+            skipped += 1
+            errors.append(f"Dòng {row_idx}: thiếu tên địa điểm")
+            continue
+        try:
+            lat, lng = _parse_float_pair(row_vals, cols)
+            if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
+                raise ValueError("Toạ độ ngoài phạm vi")
+        except Exception as exc:
+            skipped += 1
+            errors.append(f"Dòng {row_idx} ({name}): {exc}")
+            continue
+
+        address = str(row_vals[cols["address"]] or "").strip() if "address" in cols and cols["address"] < len(row_vals) else ""
+        aliases = str(row_vals[cols["aliases"]] or "").strip() if "aliases" in cols and cols["aliases"] < len(row_vals) else ""
+        radius_m = 200
+        if "radius" in cols and cols["radius"] < len(row_vals) and row_vals[cols["radius"]] is not None:
+            try:
+                radius_m = max(20, min(5000, int(float(row_vals[cols["radius"]]))))
+            except (TypeError, ValueError):
+                radius_m = 200
+
+        norm_key = name.lower()
+        params = {
+            "name": name, "address": address, "lat": lat, "lng": lng,
+            "radius_m": radius_m, "aliases": aliases, "by": user["user_code"],
+        }
+        if norm_key in existing:
+            execute(
+                """
+                UPDATE attendance_locations
+                SET name = :name, address = :address, lat = :lat, lng = :lng,
+                    radius_m = :radius_m, aliases = :aliases, updated_by = :by, updated_at = now()
+                WHERE id = :id
+                """,
+                {**params, "id": existing[norm_key]},
+            )
+            updated += 1
+        else:
+            new_id = insert(
+                """
+                INSERT INTO attendance_locations
+                    (name, address, lat, lng, radius_m, aliases, updated_by, updated_at)
+                VALUES (:name, :address, :lat, :lng, :radius_m, :aliases, :by, now())
+                RETURNING id
+                """,
+                params,
+            )
+            existing[norm_key] = new_id
+            inserted += 1
+
+    return {
+        "success": True,
+        "inserted": inserted,
+        "updated": updated,
+        "skipped": skipped,
+        "errors": errors[:20],
+    }
+
+
+@router.put("/locations/{location_id}")
+def update_location(
+    location_id: int,
+    body: LocationPayload,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    user = _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    _require_attendance_edit(user, "Bạn không có quyền sửa địa điểm chuẩn")
+    row = fetchone("SELECT id FROM attendance_locations WHERE id = :id", {"id": location_id})
+    if not row:
+        raise HTTPException(404, "Không tìm thấy địa điểm chuẩn")
+    data = _validate_location_payload(body)
+    execute(
+        """
+        UPDATE attendance_locations
+        SET name = :name, address = :address, lat = :lat, lng = :lng,
+            radius_m = :radius_m, aliases = :aliases, updated_by = :by, updated_at = now()
+        WHERE id = :id
+        """,
+        {**data, "by": user["user_code"], "id": location_id},
+    )
+    updated = fetchone(
+        "SELECT id, name, address, lat, lng, radius_m, aliases, updated_by, updated_at "
+        "FROM attendance_locations WHERE id = :id",
+        {"id": location_id},
+    )
+    return {"success": True, "data": updated}
+
+
+@router.delete("/locations/{location_id}")
+def delete_location(
+    location_id: int,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    user = _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    _require_attendance_edit(user, "Bạn không có quyền xoá địa điểm chuẩn")
+    row = fetchone("SELECT id FROM attendance_locations WHERE id = :id", {"id": location_id})
+    if not row:
+        raise HTTPException(404, "Không tìm thấy địa điểm chuẩn")
+    execute("DELETE FROM attendance_locations WHERE id = :id", {"id": location_id})
+    return {"success": True}
+
+
+# ---------------------------------------------------------------------------
 # Xuất Excel — cùng bộ lọc, 2 sheet: tổng hợp chấm công + chi tiết sự kiện
 # ---------------------------------------------------------------------------
 
@@ -755,6 +1290,181 @@ def _vn(dt):
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=ZoneInfo("UTC"))
     return dt.astimezone(VN_TZ)
+
+
+EXPORT_DUP_VITRI_SECONDS = 60
+EXPORT_DUP_VITRI_METERS = 50
+EXPORT_FOLLOWUP_TEXT_SECONDS = 60
+
+
+def _merge_sender_export_events(items: list) -> list:
+    """Gộp các sự kiện của cùng một người trong cùng ngày/group khi xuất Excel."""
+    # Bước A: Khử trùng vitri gửi đúp tại cùng 1 vị trí trong <= 60s.
+    deduped = []
+    for item in items:
+        if (
+            deduped
+            and item["record_type"] == "vitri"
+            and deduped[-1]["record_type"] == "vitri"
+            and item.get("lat") is not None and item.get("lng") is not None
+            and deduped[-1].get("lat") is not None and deduped[-1].get("lng") is not None
+        ):
+            gap_s = (item["created_at"] - deduped[-1]["created_at"]).total_seconds()
+            if gap_s <= EXPORT_DUP_VITRI_SECONDS and _dist_m(
+                deduped[-1]["lat"], deduped[-1]["lng"], item["lat"], item["lng"]
+            ) <= EXPORT_DUP_VITRI_METERS:
+                if not (deduped[-1].get("place") or "").strip() and (item.get("place") or "").strip():
+                    deduped[-1]["place"] = item["place"]
+                continue
+        deduped.append(item)
+
+    # Bước B: Gộp 2 tin checkin (hoặc 2 tin checkout) liên tiếp trong <= 60s.
+    normalized = []
+    for item in deduped:
+        if (
+            normalized
+            and item["record_type"] in ("checkin", "checkout")
+            and normalized[-1]["record_type"] == item["record_type"]
+            and (item["created_at"] - normalized[-1]["created_at"]).total_seconds() <= EXPORT_FOLLOWUP_TEXT_SECONDS
+        ):
+            prev = normalized[-1]
+            c_prev = (prev.get("content") or "").strip()
+            c_curr = (item.get("content") or "").strip()
+            if c_curr and c_curr != c_prev:
+                prev["content"] = f"{c_prev} | {c_curr}" if c_prev else c_curr
+            p_curr = (item.get("place") or "").strip()
+            if p_curr:
+                prev["place"] = p_curr
+            continue
+        normalized.append(item)
+
+    # Bước C: Ghép 1-1 gần nhất.
+    vitris = [(idx, it) for idx, it in enumerate(normalized) if it["record_type"] == "vitri"]
+    att_texts = [(idx, it) for idx, it in enumerate(normalized) if it["record_type"] in ("checkin", "checkout")]
+    note_texts = [
+        (idx, it) for idx, it in enumerate(normalized)
+        if it["record_type"] == "thongbao" and (it.get("content") or "").strip()
+    ]
+
+    used_vitri = set()
+    used_text = set()
+    merged_rows = []
+
+    def _pair_candidates(v_list, t_list, max_seconds):
+        cands = []
+        for v_idx, v in v_list:
+            for t_idx, t in t_list:
+                diff = (t["created_at"] - v["created_at"]).total_seconds()
+                gap_s = abs(diff)
+                if gap_s <= max_seconds:
+                    order_pref = 0 if diff >= 0 else 1
+                    cands.append((gap_s, order_pref, v_idx, t_idx, v, t))
+        cands.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+        return cands
+
+    # Ưu tiên 1: vitri <-> checkin/checkout trong <= 5 phút.
+    for _, _, v_idx, t_idx, v, t in _pair_candidates(vitris, att_texts, EXPORT_MERGE_MINUTES * 60):
+        if v_idx in used_vitri or t_idx in used_text:
+            continue
+        used_vitri.add(v_idx)
+        used_text.add(t_idx)
+        text_content = (t.get("content") or "").strip()
+        canonical = (v.get("matched_location_name") or "").strip()
+        t_raw = (t.get("raw_place") if "raw_place" in t else t.get("place") or "").strip()
+        v_raw = (v.get("raw_place") if "raw_place" in v else v.get("place") or "").strip()
+        raw_or_text = t_raw or v_raw
+        place = canonical or (expand_place_abbreviations(raw_or_text, v.get("lat"), v.get("lng")) if raw_or_text else "")
+        province = v.get("province") or t.get("province") or detect_province(v.get("lat"), v.get("lng"))
+        merged_rows.append({
+            **v,
+            "created_at": min(v["created_at"], t["created_at"]),
+            "record_type": t["record_type"],
+            "export_content": text_content,
+            "place": place,
+            "province": province,
+        })
+
+    # Ưu tiên 2: vitri chưa ghép <-> thongbao trong <= NAME_PAIR_MINUTES (15 phút).
+    rem_vitris = [(idx, it) for idx, it in vitris if idx not in used_vitri]
+    for _, _, v_idx, t_idx, v, t in _pair_candidates(rem_vitris, note_texts, NAME_PAIR_MINUTES * 60):
+        if v_idx in used_vitri or t_idx in used_text:
+            continue
+        used_vitri.add(v_idx)
+        used_text.add(t_idx)
+        text_content = (t.get("content") or "").strip()
+        canonical = (v.get("matched_location_name") or "").strip()
+        v_raw = (v.get("raw_place") if "raw_place" in v else v.get("place") or "").strip()
+        raw_or_text = v_raw or text_content
+        place = canonical or expand_place_abbreviations(raw_or_text, v.get("lat"), v.get("lng"))
+        province = v.get("province") or detect_province(v.get("lat"), v.get("lng"))
+        merged_rows.append({
+            **v,
+            "created_at": min(v["created_at"], t["created_at"]),
+            "record_type": "vitri",
+            "export_content": text_content,
+            "place": place,
+            "province": province,
+        })
+
+    # Bước D: Các sự kiện đứng một mình còn lại.
+    for idx, it in enumerate(normalized):
+        if idx in used_vitri or idx in used_text:
+            continue
+        rtype = it["record_type"]
+        if rtype == "vitri":
+            canonical = (it.get("matched_location_name") or "").strip()
+            raw_place = (it.get("raw_place") if "raw_place" in it else it.get("place") or "").strip()
+            place = canonical or expand_place_abbreviations(raw_place, it.get("lat"), it.get("lng"))
+            province = it.get("province") or detect_province(it.get("lat"), it.get("lng"))
+            merged_rows.append({
+                **it,
+                "export_content": raw_place,
+                "place": place,
+                "province": province,
+            })
+        elif rtype in ("checkin", "checkout"):
+            canonical = (it.get("matched_location_name") or "").strip()
+            raw_place = (it.get("raw_place") if "raw_place" in it else it.get("place") or "").strip()
+            place = canonical or expand_place_abbreviations(raw_place, it.get("lat"), it.get("lng"))
+            merged_rows.append({
+                **it,
+                "export_content": (it.get("content") or "").strip(),
+                "place": place,
+                "province": it.get("province") or "",
+            })
+
+    return merged_rows
+
+
+def _merge_export_events(event_rows: list) -> list:
+    """Gộp tín hiệu chấm công (vị trí + nội dung check-in/out hoặc địa điểm)
+    thành 1 dòng sự kiện duy nhất cho sheet ChamCong khi xuất Excel."""
+    groups = {}
+    for row in event_rows:
+        if row.get("status") == "huy":
+            continue
+        if row.get("record_type") not in ("checkin", "checkout", "vitri", "thongbao"):
+            continue
+        copy_row = dict(row)
+        key = (
+            _vn_day_of(copy_row["created_at"]),
+            copy_row["src"],
+            copy_row["group_name"],
+            copy_row["sender_key"],
+        )
+        groups.setdefault(key, []).append(copy_row)
+
+    out = []
+    for items in groups.values():
+        items.sort(key=lambda r: (r["created_at"], r["id"]))
+        out.extend(_merge_sender_export_events(items))
+
+    out.sort(key=lambda row: (
+        _vn_day_of(row["created_at"]),
+        row.get("employee_name") or row["sender_name"],
+        row["created_at"],
+    ))
+    return out
 
 
 @router.get("/export.xlsx")
@@ -803,37 +1513,27 @@ def export_xlsx(
 
     wb = Workbook()
 
-    # ── Sheet 1: Danh sách sự kiện phẳng (một dòng = một sự kiện) ──
-    # Logic chủ hệ thống chốt 2026-11-30: chưa dùng IN/OUT — user gửi sự
-    # kiện gì ghi đúng sự kiện đó theo giờ; tên cửa hàng ghép từ tin chữ
-    # đi kèm (xem _pair_vitri_places).
+    # ── Sheet 1: Danh sách sự kiện phẳng (gộp vị trí + nội dung đi kèm) ──
+    # Người dùng gửi vị trí rồi ghi nội dung check-in/out hoặc địa điểm cùng
+    # giờ (hoặc ngược lại) được gộp thành 1 dòng duy nhất (xem _merge_export_events).
     ws = wb.active
     ws.title = "ChamCong"
     ws.sheet_properties.tabColor = "4472C4"
-    ws.merge_cells("A1:I1")
+    ws.merge_cells("A1:J1")
     ws["A1"] = "THỐNG KÊ CHẤM CÔNG — ZALO & WHATSAPP"
     ws["A1"].font = title_font
-    ws.merge_cells("A2:I2")
+    ws.merge_cells("A2:J2")
     ws["A2"] = f"{scope} | Ngày xuất: {exported_at}"
     ws["A2"].font = sub_font
     headers = [
         "Ngày", "Giờ", "Nhân viên", "Mã NV", "Loại",
-        "Nội dung", "Địa điểm", "Toạ độ", "Link bản đồ",
+        "Nội dung", "Địa điểm", "Tỉnh / Thành phố", "Toạ độ", "Link bản đồ",
     ]
     for i, h in enumerate(headers, start=1):
         ws.cell(row=4, column=i, value=h)
     style_header(ws, 4, len(headers))
     type_label = {"checkin": "Check-in", "checkout": "Check-out", "vitri": "Vị trí"}
-    flat = [
-        row for row in event_rows
-        if row["record_type"] in ("checkin", "checkout", "vitri")
-        and row["status"] != "huy"
-    ]
-    flat.sort(key=lambda row: (
-        _vn_day_of(row["created_at"]),
-        row.get("employee_name") or row["sender_name"],
-        row["created_at"],
-    ))
+    flat = _merge_export_events(event_rows)
     r = 5
     for row in flat:
         at = _vn(row["created_at"])
@@ -848,8 +1548,9 @@ def export_xlsx(
             row.get("employee_name") or row["sender_name"],
             row.get("employee_code") or "",
             type_label.get(row["record_type"], row["record_type"]),
-            (row.get("content") or "") if row["record_type"] != "vitri" else "",
+            row.get("export_content") or "",
             row.get("place") or "",
+            row.get("province") or "",
             coords,
             link,
         ]
@@ -857,31 +1558,31 @@ def export_xlsx(
             cell = ws.cell(row=r, column=i, value=v)
             cell.border = thin_border
         if coords:
-            coord_cell = ws.cell(row=r, column=8)
+            coord_cell = ws.cell(row=r, column=9)
             coord_cell.hyperlink = link
             coord_cell.font = link_font
-            link_cell = ws.cell(row=r, column=9)
+            link_cell = ws.cell(row=r, column=10)
             link_cell.hyperlink = link
             link_cell.font = link_font
         r += 1
-    for col, w in zip("ABCDEFGHI", [12, 8, 24, 10, 11, 40, 30, 30, 44]):
+    for col, w in zip("ABCDEFGHIJ", [12, 8, 24, 10, 11, 40, 32, 20, 30, 44]):
         ws.column_dimensions[col].width = w
     if r > 5:
-        ws.auto_filter.ref = f"A4:I{r - 1}"
+        ws.auto_filter.ref = f"A4:J{r - 1}"
     ws.freeze_panes = "A5"
 
     # ── Sheet 2: Chi tiết sự kiện ──
     ws2 = wb.create_sheet("SuKien")
     ws2.sheet_properties.tabColor = "70AD47"
-    ws2.merge_cells("A1:H1")
+    ws2.merge_cells("A1:I1")
     ws2["A1"] = "CHI TIẾT SỰ KIỆN — ZALO & WHATSAPP"
     ws2["A1"].font = title_font
-    ws2.merge_cells("A2:H2")
+    ws2.merge_cells("A2:I2")
     ws2["A2"] = f"{scope} | Ngày xuất: {exported_at}"
     ws2["A2"].font = sub_font
     headers2 = [
         "Thời gian", "Nhân viên", "Mã NV", "Loại",
-        "Tiêu đề / Nội dung", "Địa điểm", "Toạ độ", "Trạng thái",
+        "Tiêu đề / Nội dung", "Địa điểm", "Tỉnh / Thành phố", "Toạ độ", "Trạng thái",
     ]
     for i, h in enumerate(headers2, start=1):
         ws2.cell(row=4, column=i, value=h)
@@ -905,6 +1606,7 @@ def export_xlsx(
             all_type_label.get(row["record_type"], row["record_type"]),
             content,
             row.get("place") or "",
+            row.get("province") or "",
             coords,
             status_label.get(row["status"], row["status"]),
         ]
@@ -912,11 +1614,11 @@ def export_xlsx(
             cell = ws2.cell(row=r, column=i, value=v)
             cell.border = thin_border
         if coords:
-            coord_cell = ws2.cell(row=r, column=7)
+            coord_cell = ws2.cell(row=r, column=8)
             coord_cell.hyperlink = f"https://www.google.com/maps?q={row['lat']},{row['lng']}"
             coord_cell.font = link_font
         r += 1
-    for col, w in zip("ABCDEFGH", [17, 24, 10, 12, 52, 30, 24, 11]):
+    for col, w in zip("ABCDEFGHI", [17, 24, 10, 12, 52, 32, 20, 24, 11]):
         ws2.column_dimensions[col].width = w
 
     buf = io.BytesIO()
