@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, Monitor, Key, Ticket, CheckCircle, 
   Settings, Calendar, Receipt, Folder, Shield, Menu, X, User, 
   Lock, Eye, EyeOff, CheckSquare, HelpCircle, Activity, MessageSquare,
-  CalendarOff, PenTool, Briefcase, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical, Smartphone
+  CalendarOff, PenTool, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical, Smartphone
 } from 'lucide-react'
 import { changePassword, getProfile, apiUrl } from '../services/api'
 import { initPush } from '../services/push'
@@ -478,7 +478,6 @@ export default function Layout() {
           padding: 0.55rem 1.25rem; color: var(--bk-on-primary-muted); text-decoration: none;
           font-size: 0.85rem; font-weight: 500; white-space: nowrap; transition: all 0.15s ease;
         }
-        .menu-group-icon { display: none; }
         @media (max-width: 768px) {
           .menu-group {
             background: rgba(255,255,255,0.05);
@@ -486,10 +485,6 @@ export default function Layout() {
             border-radius: 12px;
             margin: 0 12px 10px 12px;
             padding: 6px 4px;
-          }
-          .menu-group-icon {
-            display: block; color: rgba(255,255,255,0.45);
-            padding: 2px 12px 4px 12px; line-height: 0;
           }
           .menu-group .menu-item { margin: 2px 6px; }
         }
@@ -732,14 +727,11 @@ export default function Layout() {
             const groupOf = (path) => (
               ['/', '/todos', '/orders', '/bookings', '/nghiphep', '/reports', '/approvals', '/workflows'].includes(path) ? 0
               : ['/chat', '/mail', '/tickets', '/wa-records', '/zalo-records', '/attendance'].includes(path) ? 1 : 2)
-            const groupIcons = [Briefcase, MessageSquare, Folder]
             return [0, 1, 2].map(g => {
               const items = navItems.filter(item => groupOf(item.path) === g)
               if (!items.length) return null
-              const GroupIcon = groupIcons[g]
               return (
                 <div key={g} className="menu-group">
-                  <div className="menu-group-icon"><GroupIcon size={13} strokeWidth={1.75} /></div>
                   {items.map(item => {
                     const IconComp = iconMap[item.icon]
                     return (
