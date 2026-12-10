@@ -518,3 +518,5 @@
   .sw-tab { min-height: 44px; padding: 10px 12px; font-size: 0.8rem; }
   .sw-action-group { gap: 8px; }
 }
+
+@media (max-width: 768px) { .sw-wrap { padding: 0.5rem; } }

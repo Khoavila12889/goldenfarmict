@@ -667,7 +667,7 @@ export default function Layout() {
         </div>
 
         <div className="bk-topbar-right">
-          <button className="bk-topbar-btn user-btn" onClick={toggleUserPopup}>
+          <button className="bk-topbar-btn user-btn" onClick={handleOpenProfile} title="Hồ sơ cá nhân">
             <User size={20} />
           </button>
         </div>

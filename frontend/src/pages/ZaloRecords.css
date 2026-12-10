@@ -91,3 +91,5 @@
 @media (max-width: 768px) and (pointer: coarse) {
   .zl-modal-backdrop { padding-top: calc(max(env(safe-area-inset-top, 0px), 30px) + 12px); }
 }
+
+@media (max-width: 768px) { .zl-page { padding: 0.5rem; } }

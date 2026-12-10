@@ -485,3 +485,5 @@
   /* Fixed toast was top:10px on mobile — under the status bar */
   .factory-print-container .toast { top: calc(max(env(safe-area-inset-top, 0px), 30px) + 8px); }
 }
+
+@media (max-width: 768px) { .factory-print-container { padding: 0.5rem; } }

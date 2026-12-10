@@ -91,3 +91,5 @@
   /* Long device list: keep search/refresh reachable under the shell topbar */
   .dev-toolbar { position: sticky; top: calc(52px + max(env(safe-area-inset-top, 0px), 30px)); z-index: 50; background: var(--bg, #f8fafc); padding: 8px 0; }
 }
+
+@media (max-width: 768px) { .dev-wrap { padding: 0.5rem; } }

@@ -273,3 +273,11 @@ form:last-child .pf-submit {
   .pf-pwd-toggle { right: 4px; width: 40px; height: 40px; }
   .pf-submit { min-height: 48px; }
 }
+
+/* Flatten mobile 2026-12-10 dung ti le: le trang 8px, the 16px */
+@media (max-width: 768px) {
+  .pf-wrap { padding: 0.5rem; }
+  .pf-layout { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+  .pf-card { padding: 1rem; }
+  .module-header { margin-bottom: 0.75rem; padding-bottom: 0.5rem; }
+}
