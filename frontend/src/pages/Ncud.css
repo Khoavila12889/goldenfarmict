@@ -743,10 +743,30 @@ textarea.ncud-input { min-height: auto; resize: vertical; }
 /* ─── Tờ giấy xem trước trên màn hình hẹp ─── */
 @media (max-width: 900px) {
   .ncud-paper-wrap { padding: 10px 6px; }
-  .ncud-paper { width: 100% !important; padding: 10mm 8mm; }
-  .ncud-doc-table th,
-  .ncud-doc-table td { padding: 3px 4px; }
-  .ncud-paper table { font-size: 11px; }
-  .ncud-menu-head { flex-direction: column; gap: 6px; }
-  .ncud-menu-company { text-align: left; }
+  /* Chỉ bóp giấy khi giấy là con trực tiếp của wrap (trang xem link chia sẻ).
+     Giấy trong PaperFit nằm sâu hơn (.ncud-paper-fit > .ncud-paper-scale)
+     nên giữ nguyên khổ A4 thật để PaperFit thu nhỏ bằng transform. */
+  .ncud-paper-wrap > .ncud-paper { width: 100% !important; padding: 10mm 8mm; }
+  .ncud-paper-wrap > .ncud-paper .ncud-doc-table th,
+  .ncud-paper-wrap > .ncud-paper .ncud-doc-table td { padding: 3px 4px; }
+  .ncud-paper-wrap > .ncud-paper table { font-size: 11px; }
+  .ncud-paper-wrap > .ncud-paper .ncud-menu-head { flex-direction: column; gap: 6px; }
+  .ncud-paper-wrap > .ncud-paper .ncud-menu-company { text-align: left; }
+}
+
+/* ─── Tờ giấy xem trước trên màn hình hẹp: giữ nguyên khổ A4 thật,
+   PaperFit thu nhỏ bằng transform scale (không ép width/font) ─── */
+@media (max-width: 900px) {
+  .ncud-paper-wrap { padding: 10px 6px; }
+}
+
+/* Khung scale của PaperFit: giấy giữ kích thước cm thật, thu/phóng bằng
+   transform; chiều cao khung được JS đặt = chiều cao thật × scale. */
+.ncud-paper-fit {
+  position: relative;
+}
+
+.ncud-paper-scale {
+  width: max-content;
+  max-width: none;
 }

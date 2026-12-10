@@ -97,6 +97,68 @@ function NcudMaSoLines({ lines, boldLabel }) {
   })
 }
 
+/* Khung hiển thị phiếu đúng khổ A4: tờ giấy giữ nguyên kích thước thật
+   (cm) rồi thu nhỏ vừa khung bằng transform scale — bố cục không bị bóp
+   méo như khi ép width 100%. Chạm vào phiếu để phóng to 100% / thu lại. */
+function PaperFit({ children }) {
+  const wrapRef = useRef(null)
+  const innerRef = useRef(null)
+  const [scale, setScale] = useState(1)
+  const [fitH, setFitH] = useState(null)
+  const [zoomed, setZoomed] = useState(false)
+
+  const measure = useCallback(() => {
+    const wrap = wrapRef.current
+    const inner = innerRef.current
+    if (!wrap || !inner) return
+    const avail = wrap.clientWidth - 24 /* padding 2 bên của wrap */
+    const natW = inner.offsetWidth
+    const natH = inner.offsetHeight
+    if (!natW || !natH) return
+    const s = zoomed ? 1 : Math.min(1, avail / natW)
+    setScale(s)
+    setFitH(Math.ceil(natH * s))
+  }, [zoomed])
+
+  useEffect(() => {
+    measure()
+    const t1 = setTimeout(measure, 250)
+    const t2 = setTimeout(measure, 900)
+    window.addEventListener('resize', measure)
+    window.addEventListener('load', measure)
+    return () => {
+      clearTimeout(t1); clearTimeout(t2)
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('load', measure)
+    }
+  }, [measure, children])
+
+  return (
+    <div
+      className="ncud-paper-wrap"
+      ref={wrapRef}
+      style={zoomed ? { overflowX: 'auto' } : undefined}
+    >
+      <div className="ncud-paper-fit" style={fitH ? { height: `${fitH}px` } : undefined}>
+        <div
+          className="ncud-paper-scale"
+          ref={innerRef}
+          style={{
+            transform: `scale(${scale})`,
+            transformOrigin: zoomed ? 'top left' : 'top center',
+            margin: zoomed ? '0' : '0 auto',
+            cursor: zoomed ? 'zoom-out' : 'zoom-in',
+          }}
+          onClick={() => setZoomed((z) => !z)}
+          title={zoomed ? 'Chạm để thu nhỏ vừa màn hình' : 'Chạm để phóng to 100%'}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function MenuPaper({ data, logoUrl }) {
   const tpl = data.template || {}
   const headColor = { color: `#${tpl.header_color || '000000'}` }
@@ -1092,19 +1154,26 @@ export default function Ncud() {
             </button>
           </div>
           {preview.structured ? (
-            previewTab === 'menu' ? (
-              <div className="ncud-paper-wrap">
-                <MenuPaper data={preview.structured.menu} logoUrl={logoUrl} />
-              </div>
-            ) : previewTab === 'thumua' ? (
-              <div className="ncud-paper-wrap">
-                <PurchasePaper data={preview.structured.thumua} logoUrl={logoUrl} />
-              </div>
-            ) : (
-              <div className="ncud-paper-wrap ncud-paper-stack">
-                <WarehousePaper data={preview.structured.xuatkho} logoUrl={logoUrl} />
-              </div>
-            )
+            <>
+              <p className="ncud-muted" style={{ marginTop: 0 }}>
+                Phiếu đúng khổ A4, thu nhỏ vừa màn hình — chạm vào phiếu để phóng to xem rõ.
+              </p>
+              {previewTab === 'menu' ? (
+                <PaperFit key="menu">
+                  <MenuPaper data={preview.structured.menu} logoUrl={logoUrl} />
+                </PaperFit>
+              ) : previewTab === 'thumua' ? (
+                <PaperFit key="thumua">
+                  <PurchasePaper data={preview.structured.thumua} logoUrl={logoUrl} />
+                </PaperFit>
+              ) : (
+                <PaperFit key="xuatkho">
+                  <div className="ncud-paper-stack">
+                    <WarehousePaper data={preview.structured.xuatkho} logoUrl={logoUrl} />
+                  </div>
+                </PaperFit>
+              )}
+            </>
           ) : (
             <pre className="ncud-preview">{previewText}</pre>
           )}
