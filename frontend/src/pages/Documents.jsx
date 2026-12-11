@@ -36,9 +36,10 @@ function buildThumbnailUrl(cfg, entry, currentPath, userCode, userRole) {
   
   let url = ''
   if (isGdrive) {
-    // Bỏ thumbnailLink — ép toàn bộ ảnh GDrive qua backend proxy
-    // Tránh lỗi CORS/Cookie trên Firefox
-    url = apiUrl(`/documents/thumbnail?config_id=${cfg.id}&file_path=${encodeURIComponent(normalizedPath)}&file_id=${encodeURIComponent(entry.id)}&user_code=${userCode}&user_role=${userRole}&size=800`)
+    // Qua backend proxy (tránh CORS/cookie Firefox) nhưng backend dùng
+    // thumbnailLink của Google + cache đĩa nên nhanh; card chỉ cần 400px.
+    url = apiUrl(`/documents/thumbnail?config_id=${cfg.id}&file_path=${encodeURIComponent(normalizedPath)}&file_id=${encodeURIComponent(entry.id)}&user_code=${userCode}&user_role=${userRole}&size=400`)
+    if (entry.thumbnail_link) url += `&thumb_link=${encodeURIComponent(entry.thumbnail_link)}`
   } else {
     url = apiUrl(`/documents/thumbnail?config_id=${cfg.id}&file_path=${encodeURIComponent(normalizedPath)}&user_code=${userCode}&user_role=${userRole}&size=400`)
   }
@@ -237,6 +238,15 @@ export default function Documents() {
     const q = searchQuery.toLowerCase()
     return entries.filter(e => e.name.toLowerCase().includes(q))
   }, [entries, searchQuery])
+
+  // Thư mục nhiều file: chỉ render 120 mục đầu, bấm "Hiện thêm" mới vẽ tiếp
+  // (tránh DOM/thumbnail hàng trăm ảnh làm lag điện thoại).
+  const [visibleCount, setVisibleCount] = useState(120)
+  useEffect(() => { setVisibleCount(120) }, [entries, searchQuery, viewMode])
+  const visibleEntries = useMemo(
+    () => filteredEntries.slice(0, visibleCount),
+    [filteredEntries, visibleCount]
+  )
 
   const imageEntries = useMemo(() => {
     return entries.filter(e => !e.is_dir && isImageFile(e.name))
@@ -1157,7 +1167,7 @@ export default function Documents() {
                   <div className="doc-card-name">.. / Quay lại</div>
                 </div>
               )}
-              {filteredEntries.map((e, i) => {
+              {visibleEntries.map((e, i) => {
                 const { icon: IconComp, color: iconColor } = getFileIcon(e.name, e.is_dir)
                 const currentPath = breadcrumbs.at(-1).id
                 const isImg = !e.is_dir && isImageFile(e.name)
@@ -1169,7 +1179,7 @@ export default function Documents() {
                     title={e.name}>
                     <div className="doc-card-icon">
                       {isImg && thumbUrl ? (
-                        <img src={thumbUrl} alt={e.name} loading="lazy" className="doc-card-thumb" referrerPolicy="no-referrer"
+                        <img src={thumbUrl} alt={e.name} loading="lazy" decoding="async" className="doc-card-thumb" referrerPolicy="no-referrer"
                           onError={(ev) => {
                             ev.currentTarget.style.display = 'none'
                             ev.currentTarget.nextSibling.style.display = 'flex'
@@ -1231,7 +1241,7 @@ export default function Documents() {
                     <div className="doc-col-actions" />
                   </div>
                 )}
-                {filteredEntries.map((e, i) => {
+                {visibleEntries.map((e, i) => {
                   const { icon: IconComp, color: iconColor } = getFileIcon(e.name, e.is_dir)
                   const currentPath = breadcrumbs.at(-1).id
                   const isImg = !e.is_dir && isImageFile(e.name)
@@ -1244,7 +1254,7 @@ export default function Documents() {
                       <div className="doc-col-name">
                         {isImg && thumbUrl ? (
                           <div className="doc-list-thumb-wrap">
-                            <img src={thumbUrl} alt={e.name} loading="lazy" className="doc-list-thumb" referrerPolicy="no-referrer"
+                            <img src={thumbUrl} alt={e.name} loading="lazy" decoding="async" className="doc-list-thumb" referrerPolicy="no-referrer"
                               onError={(ev) => {
                                 ev.currentTarget.style.display = 'none'
                                 ev.currentTarget.parentElement.nextSibling?.removeAttribute('style')
@@ -1295,6 +1305,14 @@ export default function Documents() {
             </div>
           )}
         </>
+      )}
+
+      {activeConfig && !loading && !browseError && filteredEntries.length > visibleEntries.length && (
+        <div style={{ textAlign: 'center', padding: '12px 0 20px' }}>
+          <button className="doc-btn doc-btn-secondary" onClick={() => setVisibleCount(c => c + 120)}>
+            Hiện thêm ({filteredEntries.length - visibleEntries.length} mục còn lại)
+          </button>
+        </div>
       )}
 
       {/* ─── Config Panel ────────────────────────────────────── */}

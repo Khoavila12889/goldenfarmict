@@ -48,6 +48,42 @@ def _build_gdrive_creds(cfg, scopes=None):
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
+# ─── Cache tăng tốc Tài liệu (2026-12-11) ───────────────────────
+# Đo thực tế: browse Drive 1.0-1.9s/lần, thumbnail Drive 2.1-3.1s/ảnh
+# (tải nguyên file gốc + resize, không cache). Các cache dưới đây:
+#  - browse raw entries 45s (lọc quyền vẫn chạy sau cache theo từng user)
+#  - thumbnail đã resize ghi đĩa /app/storage/thumb_cache, hit là trả ngay
+#  - kết quả _gdrive_is_drive_id (tránh 1 API call thừa mỗi browse)
+import time as _time
+import threading as _threading
+_BROWSE_CACHE = {}
+_BROWSE_CACHE_TTL = 45
+_DRIVE_ID_CACHE = {}
+_CACHE_LOCK = _threading.Lock()
+_THUMB_CACHE_DIR = os.environ.get('THUMB_CACHE_DIR', '/app/storage/thumb_cache')
+
+def _browse_cache_get(key):
+    with _CACHE_LOCK:
+        hit = _BROWSE_CACHE.get(key)
+        if hit and _time.time() - hit[0] < _BROWSE_CACHE_TTL:
+            return [dict(e) for e in hit[1]]
+    return None
+
+def _browse_cache_put(key, entries):
+    with _CACHE_LOCK:
+        if len(_BROWSE_CACHE) > 500:
+            _BROWSE_CACHE.clear()
+        _BROWSE_CACHE[key] = (_time.time(), [dict(e) for e in entries])
+
+def _browse_cache_clear(config_id=None):
+    with _CACHE_LOCK:
+        if config_id is None:
+            _BROWSE_CACHE.clear()
+        else:
+            for k in [k for k in _BROWSE_CACHE if k[0] == config_id]:
+                del _BROWSE_CACHE[k]
+
+
 # ─── Storage Config CRUD (admin) ────────────────────────────────
 
 @router.get("/config")
@@ -281,15 +317,17 @@ def browse(config_id: int, path: str = Query('/'), user_code: str = Query(''), u
             else:
                 raise HTTPException(403, "No permission to access this folder")
 
-        entries = []
-        if cfg['type'] == 'ftp':
-            entries = _browse_ftp(cfg, path)
-        elif cfg['type'] == 'smb':
-            entries = _browse_smb(cfg, path)
-        elif cfg['type'] == 'gdrive':
-            entries = _browse_gdrive(cfg, path)
-        else:
-            raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
+        entries = _browse_cache_get((config_id, path))
+        if entries is None:
+            if cfg['type'] == 'ftp':
+                entries = _browse_ftp(cfg, path)
+            elif cfg['type'] == 'smb':
+                entries = _browse_smb(cfg, path)
+            elif cfg['type'] == 'gdrive':
+                entries = _browse_gdrive(cfg, path)
+            else:
+                raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
+            _browse_cache_put((config_id, path), entries)
 
         filtered = []
         for e in entries:
@@ -1059,11 +1097,18 @@ def _gdrive_is_drive_id(service, node_id: str) -> bool:
     """
     if not node_id or node_id == 'root':
         return False
+    cached = _DRIVE_ID_CACHE.get(node_id)
+    if cached is not None:
+        return cached
     try:
         service.drives().get(driveId=node_id).execute()
-        return True
+        result = True
     except Exception:
-        return False
+        result = False
+    if len(_DRIVE_ID_CACHE) > 1000:
+        _DRIVE_ID_CACHE.clear()
+    _DRIVE_ID_CACHE[node_id] = result
+    return result
 
 
 def _gdrive_drive_root_folder_id(service, drive_id: str):
@@ -1214,7 +1259,7 @@ async def download_file(
 # ─── Thumbnail (on-the-fly resize cho card ảnh) ────────────────
 
 _IMAGE_EXTS = ('jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'ico', 'avif', 'tif', 'tiff')
-_THUMB_CACHE_MAX_AGE = 3600  # seconds
+_THUMB_CACHE_MAX_AGE = 604800  # 7 ngày — URL chứa file_id/size, nội dung ổn định
 
 
 def _guess_mime(filename: str) -> str:
@@ -1231,6 +1276,7 @@ def file_thumbnail(
     user_code: str = Query(''),
     user_role: str = Query('user'),
     size: int = Query(400),
+    thumb_link: str = Query(''),
 ):
     """Trả về ảnh thumbnail (đã resize) cho file ảnh từ SMB/FTP.
 
@@ -1251,6 +1297,59 @@ def file_thumbnail(
     if ext not in _IMAGE_EXTS:
         raise HTTPException(415, "Not an image file")
 
+    size = max(64, min(int(size or 400), 2048))
+    from fastapi.responses import Response as _Resp
+    cache_headers = {"Cache-Control": f"public, max-age={_THUMB_CACHE_MAX_AGE}"}
+    cache_key = hashlib.sha256(
+        f"{config_id}|{file_id or file_path}|{size}".encode()).hexdigest()
+    cache_file = os.path.join(_THUMB_CACHE_DIR, cache_key)
+    try:
+        if os.path.isfile(cache_file) and os.path.getsize(cache_file) > 0:
+            with open(cache_file, 'rb') as _f:
+                cached = _f.read()
+            mime_c = 'image/png' if cached[:8] == b'\x89PNG\r\n\x1a\n' else 'image/jpeg'
+            return _Resp(content=cached, media_type=mime_c, headers=cache_headers)
+    except Exception:
+        pass
+
+    def _store_cache(content: bytes):
+        try:
+            os.makedirs(_THUMB_CACHE_DIR, exist_ok=True)
+            tmp = cache_file + f".tmp{os.getpid()}"
+            with open(tmp, 'wb') as _f:
+                _f.write(content)
+            os.replace(tmp, cache_file)
+        except Exception:
+            pass
+
+    # Google Drive: dùng thumbnailLink có sẵn (Google đã resize) qua proxy
+    # thay vì tải nguyên file gốc vài MB rồi resize — nhanh hơn ~3 lần.
+    if cfg['type'] == 'gdrive' and ext not in ('svg',):
+        link = (thumb_link or '').strip()
+        if not link and file_id:
+            try:
+                svc = _gdrive_service(cfg)
+                meta = svc.files().get(fileId=file_id, fields="thumbnailLink",
+                                       supportsAllDrives=True).execute()
+                link = meta.get('thumbnailLink', '') or ''
+            except Exception:
+                link = ''
+        if link.startswith('https://') and 'googleusercontent.com' in link:
+            sized = re.sub(r'=s\d+', f'=s{size}', link)
+            if '=s' not in sized:
+                sized = sized + f'=s{size}'
+            try:
+                import urllib.request as _urlreq
+                req = _urlreq.Request(sized, headers={'User-Agent': 'Mozilla/5.0'})
+                with _urlreq.urlopen(req, timeout=20) as _r:
+                    content = _r.read()
+                if content:
+                    _store_cache(content)
+                    mime_g = 'image/png' if content[:8] == b'\x89PNG\r\n\x1a\n' else 'image/jpeg'
+                    return _Resp(content=content, media_type=mime_g, headers=cache_headers)
+            except Exception:
+                pass  # rơi xuống đường tải file gốc + resize như cũ
+
     try:
         data = _get_file_bytes(cfg, file_path, file_id)
     except HTTPException:
@@ -1259,7 +1358,6 @@ def file_thumbnail(
         raise HTTPException(502, f"Thumbnail read error: {str(e)}")
 
     mime = _guess_mime(file_path)
-    cache_headers = {"Cache-Control": f"public, max-age={_THUMB_CACHE_MAX_AGE}"}
 
     # SVG (vector) và GIF (animated): gửi nguyên file, không resize.
     if ext in ('svg', 'gif'):
@@ -1288,7 +1386,9 @@ def file_thumbnail(
             img.save(out, format='JPEG', quality=82, optimize=True, progressive=True)
         out.seek(0)
         from fastapi.responses import Response
-        return Response(content=out.getvalue(), media_type=out_mime, headers=cache_headers)
+        content = out.getvalue()
+        _store_cache(content)
+        return Response(content=content, media_type=out_mime, headers=cache_headers)
     except ImportError:
         from fastapi.responses import Response
         return Response(content=data, media_type=mime, headers=cache_headers)
@@ -2173,6 +2273,7 @@ async def upload_file(
     user_role: str = Query('user'),
     file: UploadFile = File(...)
 ):
+    _browse_cache_clear(config_id)
     """Upload a file to the specified folder in storage.
 
     Permission check: user must have can_upload=True on the target folder.
@@ -2395,6 +2496,7 @@ async def create_folder(
     user_role: str = Query('user'),
     body: CreateFolderRequest = Body(...)
 ):
+    _browse_cache_clear(config_id)
     """Create a new folder in storage.
 
     Permission check: user must have can_upload=True on the parent folder.
@@ -2553,6 +2655,7 @@ async def delete_item(
     user_code: str = Query(''),
     user_role: str = Query('user')
 ):
+    _browse_cache_clear(config_id)
     """Delete a file or folder from storage.
 
     Permission check: admin/head or user with can_delete/can_edit/can_write
@@ -2720,3 +2823,5 @@ def _delete_gdrive(cfg, file_id: str):
         if 'notFound' in str(e):
             raise HTTPException(404, "Item không tồn tại")
         raise HTTPException(502, f"Google Drive error: {str(e)}")
+
+
