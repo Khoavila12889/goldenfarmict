@@ -2,13 +2,14 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { useSearchParams } from 'react-router-dom'
 import {
   Activity, Archive, Bot, Download, Image as ImageIcon, KeyRound,
-  MapPin, Plus, RotateCcw, Save, Search, Settings, Shield, Trash2, Upload, Zap,
+  MapPin, Play, Plus, RotateCcw, Save, Search, Settings, Shield, Square, Trash2, Upload, Volume2, Zap,
 } from 'lucide-react'
 import {
-  apiUrl, exportGpsSummaryCsv, getAiLlmAnalytics, getAiLlmSettings, getGpsSummary,
-  getLoginBackground, resetLoginBackground, saveAiLlmSettings,
-  testAiLlmSettings, uploadLoginBackground,
+  apiUrl, exportGpsSummaryCsv, getAiLlmAnalytics, getAiLlmSettings, getAppChatSounds, getGpsSummary,
+  getLoginBackground, resetAppChatSound, resetLoginBackground, saveAiLlmSettings,
+  testAiLlmSettings, uploadAppChatSound, uploadLoginBackground,
 } from '../services/api'
+import { syncServerDefaultSounds } from '../services/chatSounds'
 import './AdminSettings.css'
 
 const PermissionsPage = lazy(() => import('./Permissions'))
@@ -20,6 +21,7 @@ const MonitorPage = lazy(() => import('./MonitorPage'))
 // Mỗi tab chỉ mount khi đang mở để tránh gọi API thừa và dừng polling Giám sát khi rời tab.
 const SETTINGS_TABS = [
   { key: 'login-bg', label: 'Nền đăng nhập', icon: ImageIcon, adminOnly: true },
+  { key: 'chat-sounds', label: 'Âm thanh & Nhạc chuông', icon: Volume2, adminOnly: true },
   { key: 'ai-llm', label: 'Trợ lý AI (LLM)', icon: Bot, adminOnly: true },
   { key: 'gps', label: 'Chấm công GPS', icon: MapPin, adminOnly: false },
   { key: 'permissions', label: 'Phân quyền', icon: Shield, adminOnly: true, embedded: true },
@@ -193,6 +195,189 @@ function LoginBackgroundPanel() {
                 {custom && (
                   <button type="button" onClick={() => reset(item.key)} disabled={!!busy}>
                     <RotateCcw size={16} /> Mặc định
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+// ─── Tab: Âm thanh thông báo & Nhạc chuông mặc định toàn hệ thống ──
+const SOUND_SLOTS = [
+  {
+    key: 'message',
+    label: 'Âm thông báo tin nhắn mới (Mặc định)',
+    hint: 'Phát khi nhân sự nhận tin nhắn Chat mới. Chấp nhận .mp3, .wav, .ogg, .m4a (tối đa 5 MB).',
+    defaultSrc: '/sounds/message-default.mp3',
+    defaultLabel: 'Mặc định: GoldenFarm Chime (.mp3)',
+  },
+  {
+    key: 'ringtone',
+    label: 'Nhạc chuông cuộc gọi đến (Mặc định)',
+    hint: 'Phát lặp lại khi có cuộc gọi thoại/video đến. Chấp nhận .mp3, .wav, .ogg, .m4a (tối đa 5 MB).',
+    defaultSrc: '/sounds/ringtone-default.mp3',
+    defaultLabel: 'Mặc định: GoldenFarm Ringtone (.mp3)',
+  },
+]
+
+function ChatSoundsPanel() {
+  const [meta, setMeta] = useState({})
+  const [busy, setBusy] = useState('')
+  const [notice, setNotice] = useState(null)
+  const [playing, setPlaying] = useState('')
+  const audioRef = useRef(null)
+  const fileRefs = useRef({})
+
+  const stopAudio = () => {
+    if (audioRef.current) {
+      try { audioRef.current.pause(); audioRef.current.currentTime = 0 } catch { /* noop */ }
+      audioRef.current = null
+    }
+    setPlaying('')
+  }
+
+  const refresh = () => {
+    getAppChatSounds()
+      .then(res => setMeta(res.data?.data || {}))
+      .catch(() => {})
+  }
+
+  useEffect(() => {
+    refresh()
+    return () => stopAudio()
+  }, [])
+
+  const onPlayToggle = (slot) => {
+    if (playing === slot.key) {
+      stopAudio()
+      return
+    }
+    stopAudio()
+    const info = meta[slot.key] || {}
+    const src = info.custom && info.url ? apiUrl(info.url) : slot.defaultSrc
+    try {
+      const a = new Audio(src)
+      a.loop = slot.key === 'ringtone'
+      a.volume = 0.85
+      a.onended = () => setPlaying(p => (p === slot.key ? '' : p))
+      audioRef.current = a
+      setPlaying(slot.key)
+      a.play().catch(() => {
+        setNotice({ type: 'error', text: 'Trình duyệt chặn tự phát âm thanh — hãy thử bấm lại.' })
+        setPlaying('')
+      })
+    } catch {
+      setNotice({ type: 'error', text: 'Không thể phát file âm thanh này.' })
+    }
+  }
+
+  const onPickFile = async (kind, e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    stopAudio()
+    setBusy(kind)
+    setNotice(null)
+    try {
+      const res = await uploadAppChatSound(kind, file)
+      setMeta(prev => ({ ...prev, [kind]: res.data?.data }))
+      await syncServerDefaultSounds()
+      setNotice({ type: 'ok', text: `Đã tải lên & thay thế ${kind === 'ringtone' ? 'nhạc chuông cuộc gọi' : 'âm thông báo tin nhắn'} mặc định cho toàn công ty.` })
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.detail || 'Tải lên file âm thanh thất bại.' })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const onReset = async (kind) => {
+    if (!window.confirm('Khôi phục về âm thanh mặc định của hệ thống?')) return
+    stopAudio()
+    setBusy(kind)
+    setNotice(null)
+    try {
+      const res = await resetAppChatSound(kind)
+      setMeta(prev => ({ ...prev, [kind]: res.data?.data }))
+      await syncServerDefaultSounds()
+      setNotice({ type: 'ok', text: 'Đã khôi phục về âm thanh mặc định.' })
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.detail || 'Khôi phục thất bại.' })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return (
+    <section className="settings-panel">
+      <div className="settings-panel-head">
+        <h2><Volume2 size={18} /> Âm thanh thông báo &amp; Nhạc chuông mặc định</h2>
+        <p>Tải file <code>.mp3 / .wav / .ogg / .m4a</code> lên để thay thế âm thanh mặc định cho toàn bộ nhân sự trên Web &amp; App (không cần build lại).</p>
+      </div>
+      {notice && (
+        <div className={`settings-notice ${notice.type}`} role="status">{notice.text}</div>
+      )}
+      <div className="login-bg-grid">
+        {SOUND_SLOTS.map(slot => {
+          const info = meta[slot.key] || {}
+          const custom = Boolean(info.custom && info.url)
+          const isPlaying = playing === slot.key
+          return (
+            <div className="login-bg-card" key={slot.key}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                <strong style={{ fontSize: 15, color: '#0f172a' }}>{slot.label}</strong>
+                <span className="login-bg-badge" style={{ position: 'static' }}>
+                  {custom ? 'File Admin tải lên' : slot.defaultLabel}
+                </span>
+              </div>
+              <p style={{ margin: '0 0 10px 0', fontSize: 13, color: '#64748b' }}>{slot.hint}</p>
+              <div style={{ fontSize: 12.5, color: '#334155', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 10px', marginBottom: 12 }}>
+                {custom ? (
+                  <>
+                    <div><strong>File hiện tại:</strong> {info.original_name || `${slot.key}${info.ext || '.mp3'}`}</div>
+                    <div style={{ color: '#64748b', marginTop: 2 }}>
+                      Dung lượng: {info.size ? `${Math.max(1, Math.round(info.size / 1024))} KB` : '--'}
+                      {info.updated_by ? ` · Cập nhật bởi ${info.updated_by}` : ''}
+                    </div>
+                  </>
+                ) : (
+                  <div>Đang sử dụng file mẫu tích hợp: <code>{slot.defaultSrc}</code></div>
+                )}
+              </div>
+              <input
+                ref={el => { fileRefs.current[slot.key] = el }}
+                type="file"
+                accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/mp4,audio/x-m4a,audio/*"
+                style={{ display: 'none' }}
+                onChange={e => onPickFile(slot.key, e)}
+              />
+              <div className="login-bg-actions">
+                <button
+                  type="button"
+                  className="settings-btn"
+                  onClick={() => onPlayToggle(slot)}
+                >
+                  {isPlaying ? <><Square size={14} /> Dừng nghe</> : <><Play size={14} /> Nghe thử</>}
+                </button>
+                <button
+                  type="button"
+                  className="settings-btn primary"
+                  disabled={busy === slot.key}
+                  onClick={() => fileRefs.current[slot.key]?.click()}
+                >
+                  <Upload size={14} /> {busy === slot.key ? 'Đang tải lên…' : (custom ? 'Thay file khác' : 'Tải file lên & thay thế')}
+                </button>
+                {custom && (
+                  <button
+                    type="button"
+                    className="settings-btn danger"
+                    disabled={busy === slot.key}
+                    onClick={() => onReset(slot.key)}
+                  >
+                    <RotateCcw size={14} /> Mặc định
                   </button>
                 )}
               </div>
@@ -1051,6 +1236,7 @@ export default function AdminSettings() {
 
       <div className={`settings-tab-body${activeMeta?.embedded ? ' embedded' : ''}`} role="tabpanel">
         {activeTab === 'login-bg' && isAdmin && <LoginBackgroundPanel />}
+        {activeTab === 'chat-sounds' && isAdmin && <ChatSoundsPanel />}
         {activeTab === 'ai-llm' && isAdmin && (
           <>
             <AiAnalyticsPanel />

@@ -1,12 +1,47 @@
 // Hệ thống âm thanh thông báo & nhạc chuông cuộc gọi tùy chỉnh cho Module Chat
 // Hỗ trợ bộ âm thanh chuẩn (Web Audio API, không phụ thuộc file ngoài) + tải lên file âm thanh riêng (.mp3/.wav/.ogg)
 
+import { apiUrl, getAppChatSounds } from './api'
+
 const SETTINGS_KEY = 'gf_chat_sound_settings'
 const CUSTOM_MSG_KEY = 'gf_chat_custom_msg_sound'
 const CUSTOM_RING_KEY = 'gf_chat_custom_ring_sound'
+const SERVER_SOUNDS_KEY = 'gf_chat_server_default_sounds'
 
 const DEFAULT_MSG_MP3_URL = '/sounds/message-default.mp3'
 const DEFAULT_RING_MP3_URL = '/sounds/ringtone-default.mp3'
+
+function loadServerSoundUrls() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SERVER_SOUNDS_KEY) || '{}')
+    return raw && typeof raw === 'object' ? raw : {}
+  } catch {
+    return {}
+  }
+}
+
+export async function syncServerDefaultSounds() {
+  try {
+    const res = await getAppChatSounds()
+    const data = res?.data?.data || {}
+    const next = {
+      message: data.message?.custom && data.message?.url ? apiUrl(data.message.url) : '',
+      ringtone: data.ringtone?.custom && data.ringtone?.url ? apiUrl(data.ringtone.url) : '',
+    }
+    try { localStorage.setItem(SERVER_SOUNDS_KEY, JSON.stringify(next)) } catch { /* noop */ }
+    return next
+  } catch {
+    return loadServerSoundUrls()
+  }
+}
+
+export function getEffectiveDefaultSoundUrl(kind) {
+  const srv = loadServerSoundUrls()
+  if (kind === 'ringtone' || kind === 'call') {
+    return srv.ringtone || DEFAULT_RING_MP3_URL
+  }
+  return srv.message || DEFAULT_MSG_MP3_URL
+}
 
 export const MESSAGE_SOUND_PRESETS = [
   { id: 'mp3_default', label: 'GoldenFarm mặc định (.mp3)' },
@@ -132,7 +167,7 @@ export function playMessageSound(overridePreset = null, overrideVolume = null, f
   const vol = overrideVolume != null ? overrideVolume : cfg.volume
   if (preset === 'mp3_default') {
     try {
-      const audio = new Audio(DEFAULT_MSG_MP3_URL)
+      const audio = new Audio(getEffectiveDefaultSoundUrl('message'))
       audio.volume = Math.max(0.05, Math.min(1, Number(vol || 0.75)))
       const p = audio.play()
       if (p && typeof p.catch === 'function') {
@@ -184,7 +219,7 @@ export function startCallRingtone(mode = 'incoming', overridePreset = null, over
 
   if (preset === 'mp3_default') {
     try {
-      const audio = new Audio(DEFAULT_RING_MP3_URL)
+      const audio = new Audio(getEffectiveDefaultSoundUrl('ringtone'))
       audio.loop = true
       audio.volume = Math.max(0.05, Math.min(1, Number(vol || 0.75)))
       audio.play().catch(() => {})

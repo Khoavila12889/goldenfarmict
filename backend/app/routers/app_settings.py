@@ -357,3 +357,160 @@ def get_ai_llm_analytics(
             ],
         },
     }
+
+
+
+# ---------------------------------------------------------- Âm thanh & Nhạc chuông mặc định (Chat)
+# Admin tải lên file .mp3/.wav/.ogg/.m4a trong Cài đặt hệ thống để thay thế
+# âm thông báo tin nhắn & nhạc chuông cuộc gọi mặc định cho toàn công ty.
+
+SOUND_BASE = Path(
+    os.getenv(
+        "CHAT_SOUND_STORAGE_DIR",
+        str(Path(__file__).resolve().parents[2] / "storage" / "chat-sounds"),
+    )
+)
+SOUND_META_FILE = SOUND_BASE / "meta.json"
+SOUND_KINDS = ("message", "ringtone")
+MAX_SOUND_UPLOAD_SIZE = 5 * 1024 * 1024  # 5 MB
+SOUND_MIME_BY_EXT = {
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".webm": "audio/webm",
+}
+
+
+def _sound_kind_or_404(kind: str):
+    if kind not in SOUND_KINDS:
+        raise HTTPException(404, "Loại âm thanh không hợp lệ (chỉ nhận message hoặc ringtone)")
+
+
+def _sound_meta() -> dict:
+    try:
+        if SOUND_META_FILE.is_file():
+            return json.loads(SOUND_META_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {}
+
+
+def _save_sound_meta(meta: dict):
+    SOUND_BASE.mkdir(parents=True, exist_ok=True)
+    tmp = SOUND_META_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(SOUND_META_FILE)
+
+
+def _sound_file_path(kind: str, info: dict) -> Path | None:
+    ext = (info or {}).get("ext") or ".mp3"
+    p = SOUND_BASE / f"{kind}{ext}"
+    if p.is_file():
+        return p
+    for cand_ext in SOUND_MIME_BY_EXT:
+        cp = SOUND_BASE / f"{kind}{cand_ext}"
+        if cp.is_file():
+            return cp
+    return None
+
+
+def _describe_sound(kind: str, meta: dict) -> dict:
+    info = meta.get(kind) or {}
+    path = _sound_file_path(kind, info)
+    custom = path is not None
+    return {
+        "kind": kind,
+        "custom": custom,
+        "url": f"/api/app/chat-sounds/{kind}?v={info.get('updated_at', '')}" if custom else None,
+        "updated_at": info.get("updated_at") if custom else None,
+        "updated_by": info.get("updated_by") if custom else None,
+        "original_name": info.get("original_name") if custom else None,
+        "size": path.stat().st_size if custom else None,
+        "ext": info.get("ext") if custom else None,
+    }
+
+
+@router.get("/app/chat-sounds")
+def chat_sounds_meta():
+    """Public: client đọc để lấy URL âm thanh thông báo & nhạc chuông mặc định của công ty."""
+    meta = _sound_meta()
+    return {"status": "success", "data": {k: _describe_sound(k, meta) for k in SOUND_KINDS}}
+
+
+@router.get("/app/chat-sounds/{kind}")
+def chat_sound_file(kind: str):
+    """Public: tải file âm thanh mặc định mà Admin đã tải lên."""
+    _sound_kind_or_404(kind)
+    meta = _sound_meta()
+    info = meta.get(kind) or {}
+    path = _sound_file_path(kind, info)
+    if not path:
+        raise HTTPException(404, "Chưa có âm thanh tùy chỉnh, dùng âm mặc định")
+    mime = SOUND_MIME_BY_EXT.get(path.suffix.lower(), "audio/mpeg")
+    return FileResponse(
+        path,
+        media_type=mime,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@router.post("/admin/chat-sounds/{kind}", status_code=201)
+async def upload_chat_sound(
+    kind: str,
+    file: UploadFile = File(...),
+    x_user_code=Header(None, alias="X-User-Code"),
+    x_user_role=Header(None, alias="X-User-Role"),
+    x_user_dept=Header(None, alias="X-User-Dept"),
+    x_user_token=Header(None, alias="X-User-Token"),
+):
+    user = _admin(x_user_code, x_user_role, x_user_dept, x_user_token)
+    _sound_kind_or_404(kind)
+    orig_name = (file.filename or "sound.mp3").strip()
+    ext = Path(orig_name).suffix.lower()
+    if ext not in SOUND_MIME_BY_EXT:
+        raise HTTPException(400, "Chỉ chấp nhận file âm thanh .mp3, .wav, .ogg, .m4a hoặc .webm")
+    raw = await file.read(MAX_SOUND_UPLOAD_SIZE + 1)
+    if not raw:
+        raise HTTPException(400, "File âm thanh trống")
+    if len(raw) > MAX_SOUND_UPLOAD_SIZE:
+        raise HTTPException(400, "File âm thanh tối đa 5 MB")
+
+    SOUND_BASE.mkdir(parents=True, exist_ok=True)
+    # Xoá các định dạng cũ của cùng kind trước khi ghi file mới
+    for old_ext in SOUND_MIME_BY_EXT:
+        (SOUND_BASE / f"{kind}{old_ext}").unlink(missing_ok=True)
+
+    target = SOUND_BASE / f"{kind}{ext}"
+    tmp = SOUND_BASE / f"{kind}{ext}.tmp"
+    tmp.write_bytes(raw)
+    tmp.replace(target)
+
+    meta = _sound_meta()
+    meta[kind] = {
+        "updated_at": datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S"),
+        "updated_by": user.get("user_code") or x_user_code,
+        "original_name": orig_name[:120],
+        "size": target.stat().st_size,
+        "ext": ext,
+    }
+    _save_sound_meta(meta)
+    return {"status": "success", "data": _describe_sound(kind, meta)}
+
+
+@router.delete("/admin/chat-sounds/{kind}")
+def reset_chat_sound(
+    kind: str,
+    x_user_code=Header(None, alias="X-User-Code"),
+    x_user_role=Header(None, alias="X-User-Role"),
+    x_user_dept=Header(None, alias="X-User-Dept"),
+    x_user_token=Header(None, alias="X-User-Token"),
+):
+    _admin(x_user_code, x_user_role, x_user_dept, x_user_token)
+    _sound_kind_or_404(kind)
+    for old_ext in SOUND_MIME_BY_EXT:
+        (SOUND_BASE / f"{kind}{old_ext}").unlink(missing_ok=True)
+    meta = _sound_meta()
+    meta.pop(kind, None)
+    _save_sound_meta(meta)
+    return {"status": "success", "data": _describe_sound(kind, meta)}

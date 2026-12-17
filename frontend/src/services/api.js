@@ -1480,6 +1480,17 @@ export function uploadLoginBackground(variant, file) {
 }
 export const resetLoginBackground = variant => api.delete(`/admin/login-background/${variant}`, { headers: chatAuthHeaders() })
 
+// ─── Cài đặt hệ thống (admin): âm thanh thông báo & nhạc chuông mặc định ──
+export const getAppChatSounds = () => api.get('/app/chat-sounds')
+export function uploadAppChatSound(kind, file) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return api.post(`/admin/chat-sounds/${kind}`, formData, {
+    headers: { ...chatAuthHeaders(), 'Content-Type': 'multipart/form-data' },
+  })
+}
+export const resetAppChatSound = kind => api.delete(`/admin/chat-sounds/${kind}`, { headers: chatAuthHeaders() })
+
 // ─── Cài đặt Trợ lý AI (LLM) — chỉ admin ───────────────────────
 // Gán API token/key Google Gemini / ChatGPT (OpenAI) + chọn model.
 // Key chỉ gửi lên server lưu, GET chỉ nhận dạng che ••••1234.

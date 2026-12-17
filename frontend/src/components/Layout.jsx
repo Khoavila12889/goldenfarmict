@@ -9,6 +9,7 @@ import {
 import PhosphorDuotoneIcon from './PhosphorDuotoneIcon'
 import { changePassword, getProfile, getChatRooms, getPendingIncomingCall, markChatPresenceOffline, apiUrl } from '../services/api'
 import { initPush } from '../services/push'
+import { syncServerDefaultSounds } from '../services/chatSounds'
 import { reportDevice } from '../services/deviceReport'
 import { checkNativeUpdate } from '../services/appUpdate'
 import { initGpsBackgroundServices, stopAllGpsBackgroundServices } from '../services/gpsTracking'
@@ -149,6 +150,7 @@ export default function Layout() {
   // Đăng ký nhận thông báo đẩy (FCM trên APK / Web Push trên web) — 1 lần
   useEffect(() => {
     try { initPush() } catch { /* push lỗi không chặn app */ }
+    try { void syncServerDefaultSounds() } catch { /* noop */ }
     try { initGpsBackgroundServices() } catch { /* GPS nền lỗi không chặn app */ }
     return () => { try { stopAllGpsBackgroundServices() } catch { /* noop */ } }
   }, [])
