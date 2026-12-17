@@ -2029,7 +2029,7 @@ từ chối tại **Cài đặt → Trợ lý AI (LLM)**.
 ## Bản cập nhật v1.0.175 (17/12/2026) — Chat Pro · Giám sát Pro · HRM Việt Nam
 - **Module Chat & Gọi thoại/Video WebRTC:**
   - Nâng cấp UI/UX theo tham khảo ZapFast, chuẩn hóa bộ icon Lucide SVG và font tiếng Việt.
-  - Gọi thoại/video 1-1 tối ưu `480p/24fps` + HD Voice Opus `48kHz` Mono + khử vọng AEC, tích hợp **Docker Coturn TURN/STUN** (mở firewall `3478/tcp,udp` & `49152-49252/udp`), đánh thức nhận cuộc gọi khi khóa màn hình qua Push.
+  - Gọi thoại/video 1-1 tối ưu `480p/24fps` + HD Voice Opus `48kHz` Mono + khử vọng AEC, tích hợp **Docker Coturn TURN/STUN** (mở firewall `3478/tcp,udp` & `49152-49252/udp`, NAT Router + `TURN_PUBLIC_HOST` qua IP WAN — đã kiểm thử hoạt động ổn định trên cả **Wi-Fi nội bộ và 4G/5G**), đánh thức nhận cuộc gọi khi khóa màn hình qua Push.
   - Bổ sung **Cài đặt âm thanh thông báo & nhạc chuông cuộc gọi tự custom** (chọn preset có sẵn hoặc tải file `.mp3/.wav/.ogg`, chỉnh âm lượng, nghe thử).
 - **Trung tâm Giám sát Hệ thống Pro (`/monitor`):**
   - Thiết kế theo chuẩn **Beszel / Uptime Kuma / Netdata**: Golden Signals (CPU/RAM/Disk/Online), Service Probes (API, PostgreSQL, TURN/STUN, Chat WS), Alert Engine tự động, điều khiển Pause/Resume & chu kỳ làm mới.
