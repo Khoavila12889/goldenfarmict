@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { nativePlatform, buildChatWebSocketUrl, chatAttachmentUrl } from './chatConnection.js'
+import { getGpsPlatform, GPS_PLATFORM_HEADER } from './platform.js'
 
 // Phiên đăng nhập bền: khi user tick "Ghi nhớ", Login lưu bản sao phiên vào
 // localStorage (gf_session). App mở lại thì sessionStorage trống (WebView
@@ -118,6 +119,11 @@ api.interceptors.request.use((config) => {
     fill('X-User-Role', sessionStorage.getItem('user_role'))
     fill('X-User-Dept', sessionStorage.getItem('user_department'))
     fill('X-User-Token', sessionStorage.getItem('token'))
+    // Chấm công GPS chỉ APK Android / PWA iOS: gửi tín hiệu nền tảng để
+    // backend từ chối web thường gọi API trực tiếp.
+    if (String(config.url || '').includes('/gps-attendance')) {
+      fill(GPS_PLATFORM_HEADER, getGpsPlatform().kind)
+    }
   } catch { /* noop */ }
   return config
 })
@@ -181,6 +187,104 @@ export function getOrderDetail(orderNumber) {
   return api.get(`/orders/${encodeURIComponent(orderNumber)}`, { headers: orderAuthHeaders() })
 }
 
+export function getOrdersMonthlyReport(params = {}) {
+  return api.get('/orders/analytics/monthly', { params, headers: orderAuthHeaders() })
+}
+
+export function getOrdersCustomers(params = {}) {
+  return api.get('/orders/analytics/customers', { params, headers: orderAuthHeaders() })
+}
+
+export function getOrdersCustomerProfile(maKh) {
+  return api.get(`/orders/analytics/customers/${encodeURIComponent(maKh)}`, { headers: orderAuthHeaders() })
+}
+
+export function syncOrdersAnalytics(pages = 80) {
+  return api.post('/orders/analytics/sync', null, { params: { pages }, headers: orderAuthHeaders() })
+}
+
+export function exportOrdersAnalyticsCsv(params = {}) {
+  return api.get('/orders/analytics/export.csv', { params, headers: orderAuthHeaders(), responseType: 'blob' })
+}
+
+export function updateCrmCustomerMeta(maKh, payload) {
+  return api.put(`/orders/crm/customers/${encodeURIComponent(maKh)}`, payload, { headers: orderAuthHeaders() })
+}
+
+export function addCrmCustomerActivity(maKh, payload) {
+  return api.post(`/orders/crm/customers/${encodeURIComponent(maKh)}/activities`, payload, { headers: orderAuthHeaders() })
+}
+
+export function toggleCrmActivity(activityId, isDone) {
+  return api.patch(`/orders/crm/activities/${activityId}`, { is_done: isDone }, { headers: orderAuthHeaders() })
+}
+
+export function deleteCrmActivity(activityId) {
+  return api.delete(`/orders/crm/activities/${activityId}`, { headers: orderAuthHeaders() })
+}
+
+export function getCrmTasks(status = 'open') {
+  return api.get('/orders/crm/tasks', { params: { status }, headers: orderAuthHeaders() })
+}
+
+export function getCrmDeals(params = {}) {
+  return api.get('/orders/crm/deals', { params, headers: orderAuthHeaders() })
+}
+
+export function createCrmDeal(payload) {
+  return api.post('/orders/crm/deals', payload, { headers: orderAuthHeaders() })
+}
+
+export function updateCrmDeal(dealId, payload) {
+  return api.patch(`/orders/crm/deals/${dealId}`, payload, { headers: orderAuthHeaders() })
+}
+
+export function deleteCrmDeal(dealId) {
+  return api.delete(`/orders/crm/deals/${dealId}`, { headers: orderAuthHeaders() })
+}
+
+export function getCrmLeaderboard(month = '') {
+  return api.get('/orders/crm/leaderboard', { params: { month }, headers: orderAuthHeaders() })
+}
+
+export function upsertCrmSalesTarget(payload) {
+  return api.put('/orders/crm/targets', payload, { headers: orderAuthHeaders() })
+}
+
+export function runCrmAutomations() {
+  return api.post('/orders/crm/automations/run', null, { headers: orderAuthHeaders() })
+}
+
+export function getCrmTemplates() {
+  return api.get('/orders/crm/templates', { headers: orderAuthHeaders() })
+}
+
+export function postCrmFieldCheckin(maKh, payload) {
+  return api.post(`/orders/crm/customers/${encodeURIComponent(maKh)}/checkin`, payload, { headers: orderAuthHeaders() })
+}
+
+export function getCrmAuditLogs(params = {}) {
+  return api.get('/orders/crm/audit', { params, headers: orderAuthHeaders() })
+}
+
+export function getAiCrmCustomerBrief(maKh) {
+  return api.post(`/orders/crm/customers/${encodeURIComponent(maKh)}/ai-brief`, null, { headers: orderAuthHeaders() })
+}
+
+// Góp ý cải thiện (bot nhỏ cạnh bong bóng chat)
+export function submitFeedback(payload) {
+  return api.post('/feedback', payload, { headers: orderAuthHeaders() })
+}
+export function getFeedback(scope = 'mine', status = '') {
+  return api.get('/feedback', { params: { scope, status }, headers: orderAuthHeaders() })
+}
+export function updateFeedback(id, payload) {
+  return api.patch(`/feedback/${id}`, payload, { headers: orderAuthHeaders() })
+}
+export function getFeedbackImage(id) {
+  return api.get(`/feedback/${id}/image`, { headers: orderAuthHeaders(), responseType: 'blob' })
+}
+
 export function getWaRecords(params = {}) {
   return api.get('/wa-records', { params, headers: orderAuthHeaders() })
 }
@@ -205,8 +309,11 @@ export function updateZaloRecordStatus(id, status) {
   return api.patch(`/zalo-records/${id}/status`, { status }, { headers: orderAuthHeaders() })
 }
 
-export function getAttendanceGroups() {
-  return api.get('/attendance/groups', { headers: orderAuthHeaders() })
+export function getAttendanceGroups(params = {}) {
+  return api.get('/attendance/groups', { params, headers: orderAuthHeaders() })
+}
+export function getAttendanceFilterOptions(params = {}) {
+  return api.get('/attendance/filter-options', { params, headers: orderAuthHeaders() })
 }
 
 export function getAttendanceEvents(params = {}) {
@@ -810,9 +917,9 @@ export function downloadTodoAttachment(attachmentId) {
 }
 
 // ─── Documents / Storage ──────────────────────────────────────
-export function getStorageConfigs(userCode = '', userRole = '') {
+export function getStorageConfigs(userCode = '', userRole = '', scope = '') {
   return api.get('/documents/config', {
-    params: { user_code: userCode, user_role: userRole }
+    params: { user_code: userCode, user_role: userRole, scope }
   })
 }
 function docAuthParams() {
@@ -843,9 +950,15 @@ export function testStorageConnection(id) {
 export function testStorageConnectionDirect(data) {
   return api.post('/documents/test-connection', data, { params: docAuthParams() })
 }
-export function browseStorage(id, path = '/', userCode = '', userRole = 'user') {
+export function scanStorageShares(data) {
+  return api.post('/documents/scan-shares', data, { params: docAuthParams() })
+}
+export function scanStorageFolders(data) {
+  return api.post('/documents/scan-folders', data, { params: docAuthParams() })
+}
+export function browseStorage(id, path = '/', userCode = '', userRole = 'user', scope = '') {
   return api.get(`/documents/browse/${id}`, {
-    params: { path, user_code: userCode, user_role: userRole }
+    params: { path, user_code: userCode, user_role: userRole, scope }
   })
 }
 export function getStoragePermissions(id) {
@@ -1167,12 +1280,41 @@ export function getChatOnline() {
   return api.get('/chat/online', { headers: chatAuthHeaders() })
 }
 
+export function getChatClientId() {
+  const key = 'gf_chat_client_id'
+  let clientId = sessionStorage.getItem(key)
+  if (!clientId) {
+    clientId = globalThis.crypto?.randomUUID?.()
+      || `client-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+    sessionStorage.setItem(key, clientId)
+  }
+  return clientId
+}
+
+export function markChatPresenceOffline() {
+  const clientId = sessionStorage.getItem('gf_chat_client_id')
+  if (!clientId) return Promise.resolve()
+  return api.post(
+    '/chat/presence/offline',
+    { client_id: clientId },
+    { headers: chatAuthHeaders(), timeout: 1500 },
+  )
+}
+
 export function getChatRoomMembers(roomId) {
   return api.get(`/chat/rooms/${roomId}/members`, { headers: chatAuthHeaders() })
 }
 
 export function renameChatRoom(roomId, name) {
   return api.put(`/chat/rooms/${roomId}`, { name }, { headers: chatAuthHeaders() })
+}
+
+export function hideChatRoom(roomId) {
+  return api.post(`/chat/rooms/${roomId}/hide`, {}, { headers: chatAuthHeaders() })
+}
+
+export function deleteChatConversation(roomId) {
+  return api.delete(`/chat/rooms/${roomId}/conversation`, { headers: chatAuthHeaders() })
 }
 
 export function deleteChatRoom(roomId) {
@@ -1199,6 +1341,21 @@ export function unpinChatMessage(messageId) {
   return api.delete(`/chat/messages/${messageId}/pin`, { headers: chatAuthHeaders() })
 }
 
+export function recallChatMessage(messageId) {
+  return api.post(`/chat/messages/${messageId}/recall`, {}, { headers: chatAuthHeaders() })
+}
+export function reactChatMessage(messageId, emoji) {
+  return api.put(`/chat/messages/${messageId}/reaction`, { emoji }, { headers: chatAuthHeaders() })
+}
+export function forwardChatMessages(messageIds, roomId) {
+  return api.post('/chat/messages/forward', { message_ids: messageIds, room_id: roomId }, { headers: chatAuthHeaders() })
+}
+export function searchChatMessages(roomId, q) {
+  return api.get(`/chat/rooms/${roomId}/search`, { params: { q }, headers: chatAuthHeaders() })
+}
+export function markChatRoomRead(roomId) {
+  return api.post(`/chat/rooms/${roomId}/read`, {}, { headers: chatAuthHeaders() })
+}
 export function previewChatArchive(startDate, endDate, roomTypes = ['department', 'group', 'direct'], roomIds = []) {
   return api.post('/chat/archives/preview', { start_date: startDate, end_date: endDate, room_types: roomTypes, room_ids: roomIds }, { headers: chatAuthHeaders() })
 }
@@ -1238,13 +1395,23 @@ export function chatWebSocketUrl() {
   const code = sessionStorage.getItem('user_code') || ''
   const token = sessionStorage.getItem('token') || ''
   const origin = getServerOrigin()
-  return buildChatWebSocketUrl(origin, window.location.origin, token, code)
+  return buildChatWebSocketUrl(origin, window.location.origin, token, code, getChatClientId())
 }
 
-// ─── Admin module backups ───────────────────────────────────────
-export const scanModuleBackup = (module, startDate, endDate) => api.post('/admin/module-backups/scan', { module, start_date: startDate, end_date: endDate }, { headers: chatAuthHeaders() })
-export const createModuleBackup = (module, startDate, endDate, recordIds, cleanup) => api.post('/admin/module-backups', { module, start_date: startDate, end_date: endDate, record_ids: recordIds, cleanup }, { headers: chatAuthHeaders() })
+// ─── Admin module backups (v2) ──────────────────────────────────
+export const getBackupOverview = () => api.get('/admin/module-backups/overview', { headers: chatAuthHeaders() })
+export const scanModuleBackup = (module, startDate, endDate) => api.post('/admin/module-backups/scan', { module, start_date: startDate || '', end_date: endDate || '' }, { headers: chatAuthHeaders() })
+export const createModuleBackup = (module, startDate, endDate, recordIds, cleanup, includeSensitive = false) =>
+  api.post('/admin/module-backups', {
+    module,
+    start_date: startDate || null,
+    end_date: endDate || null,
+    record_ids: recordIds || [],
+    cleanup: !!cleanup,
+    include_sensitive: !!includeSensitive,
+  }, { headers: chatAuthHeaders() })
 export const getModuleBackups = () => api.get('/admin/module-backups', { headers: chatAuthHeaders() })
+export const inspectModuleBackup = filename => api.get(`/admin/module-backups/${encodeURIComponent(filename)}/inspect`, { headers: chatAuthHeaders() })
 export const restoreModuleBackup = filename => api.post('/admin/module-backups/restore', { filename }, { headers: chatAuthHeaders() })
 export const deleteModuleBackup = filename => api.delete(`/admin/module-backups/${encodeURIComponent(filename)}`, { headers: chatAuthHeaders() })
 export const downloadModuleBackup = filename => api.get(`/admin/module-backups/${encodeURIComponent(filename)}/download`, { headers: chatAuthHeaders(), responseType: 'blob' })
@@ -1252,6 +1419,27 @@ export function uploadModuleBackup(file) {
   const formData = new FormData(); formData.append('file', file)
   return api.post('/admin/module-backups/upload', formData, { headers: { ...chatAuthHeaders(), 'Content-Type': 'multipart/form-data' } })
 }
+export const getBackupSchedule = () => api.get('/admin/module-backups/schedule', { headers: chatAuthHeaders() })
+export const saveBackupSchedule = data => api.put('/admin/module-backups/schedule', data, { headers: chatAuthHeaders() })
+export const runBackupScheduleNow = () => api.post('/admin/module-backups/schedule/run-now', {}, { headers: chatAuthHeaders() })
+
+// ─── Cài đặt hệ thống (admin): nền màn hình đăng nhập ──────────
+// GET metadata public (trang login chưa đăng nhập vẫn đọc được);
+// upload/reset cần phiên admin như module Backup dữ liệu.
+export const getLoginBackground = () => api.get('/app/login-background')
+export function uploadLoginBackground(variant, file) {
+  const formData = new FormData(); formData.append('file', file)
+  return api.post(`/admin/login-background/${variant}`, formData, { headers: { ...chatAuthHeaders(), 'Content-Type': 'multipart/form-data' } })
+}
+export const resetLoginBackground = variant => api.delete(`/admin/login-background/${variant}`, { headers: chatAuthHeaders() })
+
+// ─── Cài đặt Trợ lý AI (LLM) — chỉ admin ───────────────────────
+// Gán API token/key Google Gemini / ChatGPT (OpenAI) + chọn model.
+// Key chỉ gửi lên server lưu, GET chỉ nhận dạng che ••••1234.
+export const getAiLlmSettings = () => api.get('/admin/ai-llm', { headers: chatAuthHeaders() })
+export const saveAiLlmSettings = data => api.put('/admin/ai-llm', data, { headers: chatAuthHeaders() })
+export const testAiLlmSettings = data => api.post('/admin/ai-llm/test', data, { headers: chatAuthHeaders() })
+export const getAiLlmAnalytics = (days = 30) => api.get('/admin/ai-llm/analytics', { params: { days }, headers: chatAuthHeaders() })
 
 // ─── Forum — Thông báo nội bộ (forum-like) ──────────────────────────
 function forumAuthHeaders() {
@@ -1422,3 +1610,143 @@ export function mailAttachmentUrl(path) {
 }
 
 export default api
+
+export function getShareThumbnailUrl(token, filePath = '', fileId = '', size = 400, thumbLink = '', fileName = '') {
+  const userCode = sessionStorage.getItem('user_code') || ''
+  const userToken = sessionStorage.getItem('token') || ''
+  const role = sessionStorage.getItem('user_role') || 'user'
+  const params = new URLSearchParams({ user_code: userCode, user_role: role, token: userToken, size: String(size) })
+  if (filePath) params.set('file_path', filePath)
+  if (fileId) params.set('file_id', fileId)
+  if (fileName) params.set('file_name', fileName)
+  if (thumbLink) params.set('thumb_link', thumbLink)
+  return `${getApiBase()}/shares/${token}/thumbnail?${params.toString()}`
+}
+
+// ─── Chấm công GPS (tích hợp chamconggps + Firebase Firestore) ───────────
+export function getGpsAttendanceState() {
+  return api.get('/gps-attendance/state')
+}
+export function gpsCheckIn(payload) {
+  return api.post('/gps-attendance/check-in', payload)
+}
+export function gpsCheckOut(payload = {}) {
+  return api.post('/gps-attendance/check-out', payload)
+}
+export function gpsCloseActiveSessions() {
+  return api.post('/gps-attendance/close-active')
+}
+export function getGpsAttendanceHistory(params = {}) {
+  return api.get('/gps-attendance/history', { params })
+}
+export function sendGpsPing(payload) {
+  return api.post('/gps-attendance/ping', payload)
+}
+export function getGpsNotifications(params = {}) {
+  return api.get('/gps-attendance/notifications', { params })
+}
+export function markGpsNotificationRead(notifId, read = true) {
+  return api.post(`/gps-attendance/notifications/${notifId}/read`, null, { params: { read } })
+}
+export function markAllGpsNotificationsRead() {
+  return api.post('/gps-attendance/notifications/read-all')
+}
+export function adminGetGpsUserOffices(q = '') {
+  return api.get('/gps-attendance/admin/user-offices', { params: { q } })
+}
+export function adminSetGpsUserOffices(employeeCode, locationIds) {
+  return api.put(`/gps-attendance/admin/user-offices/${encodeURIComponent(employeeCode)}`, {
+    location_ids: locationIds,
+  })
+}
+export function adminGetGpsPings(params = {}) {
+  return api.get('/gps-attendance/admin/pings', { params })
+}
+export function adminCreateGpsNotification(payload) {
+  return api.post('/gps-attendance/admin/notifications', payload)
+}
+export function adminDeleteGpsNotification(notifId) {
+  return api.delete(`/gps-attendance/admin/notifications/${notifId}`)
+}
+export function getGpsFirebaseStatus() {
+  return api.get('/gps-attendance/firebase/status')
+}
+export function syncGpsFirebaseAll() {
+  return api.post('/gps-attendance/firebase/sync')
+}
+// Tổng hợp Chấm công GPS trong Cài đặt — chỉ nguồn GPS, không gồm Zalo/WhatsApp
+export function getGpsSummary(params = {}) {
+  return api.get('/gps-attendance/admin/summary', { params })
+}
+export function exportGpsSummaryCsv(params = {}) {
+  return api.get('/gps-attendance/admin/summary/export.csv', { params, responseType: 'blob' })
+}
+
+// ── Bảng công / Ca làm việc / Cài đặt chấm công ──
+export function getAttendanceWorkSettings() {
+  return api.get('/attendance/work/settings', { headers: orderAuthHeaders() })
+}
+export function updateAttendanceWorkSettings(settings) {
+  return api.put('/attendance/work/settings', { settings }, { headers: orderAuthHeaders() })
+}
+export function createAttendanceShift(body) {
+  return api.post('/attendance/work/shifts', body, { headers: orderAuthHeaders() })
+}
+export function updateAttendanceShift(id, body) {
+  return api.put(`/attendance/work/shifts/${id}`, body, { headers: orderAuthHeaders() })
+}
+export function deleteAttendanceShift(id) {
+  return api.delete(`/attendance/work/shifts/${id}`, { headers: orderAuthHeaders() })
+}
+export function createAttendanceHoliday(body) {
+  return api.post('/attendance/work/holidays', body, { headers: orderAuthHeaders() })
+}
+export function deleteAttendanceHoliday(id) {
+  return api.delete(`/attendance/work/holidays/${id}`, { headers: orderAuthHeaders() })
+}
+export function getAttendanceWorkEmployees() {
+  return api.get('/attendance/work/employees', { headers: orderAuthHeaders() })
+}
+export function getAttendanceAssignments() {
+  return api.get('/attendance/work/assignments', { headers: orderAuthHeaders() })
+}
+export function createAttendanceAssignment(body) {
+  return api.post('/attendance/work/assignments', body, { headers: orderAuthHeaders() })
+}
+export function deleteAttendanceAssignment(id) {
+  return api.delete(`/attendance/work/assignments/${id}`, { headers: orderAuthHeaders() })
+}
+export function assignAttendanceRoster(body) {
+  return api.post('/attendance/work/roster', body, { headers: orderAuthHeaders() })
+}
+export function getAttendanceRoster(params = {}) {
+  return api.get('/attendance/work/roster', { params, headers: orderAuthHeaders() })
+}
+export function deleteAttendanceRoster(body) {
+  return api.post('/attendance/work/roster/delete', body, { headers: orderAuthHeaders() })
+}
+export function getAttendanceDaily(params = {}) {
+  return api.get('/attendance/work/daily', { params, headers: orderAuthHeaders() })
+}
+export function recalcAttendanceDaily(body) {
+  return api.post('/attendance/work/recalc', body, { headers: orderAuthHeaders() })
+}
+export function overrideAttendanceDaily(body) {
+  return api.post('/attendance/work/daily/override', body, { headers: orderAuthHeaders() })
+}
+export function exportAttendanceWorkXLSX(params = {}) {
+  return api.get('/attendance/work/export.xlsx', { params, headers: orderAuthHeaders(), responseType: 'blob' })
+}
+
+// ─── Chỉ mục tài liệu cho Trợ lý AI (quản lý trong module Tài liệu) ───
+export function getDocAiIndexStatus() {
+  return api.get('/documents/ai-index/status', { params: docAuthParams() })
+}
+export function syncDocAiIndex(configId = null) {
+  return api.post('/documents/ai-index/sync',
+    configId ? { config_id: configId } : {}, { params: docAuthParams() })
+}
+export function setDocAiIndexEnabled(configId, enabled) {
+  return api.put(`/documents/ai-index/${configId}/enabled`,
+    { enabled }, { params: docAuthParams() })
+}
