@@ -1,6 +1,16 @@
-/* ─── Login Page — Nextcloud-style (Dark Green) ───────────── */
+/* ─── Login — GoldenFarm UI/UX đồng bộ (ui-ux-pro-max + GOLDENFARM-BRAND)
+   Token: primary #0a5b35, pressed #084729, accent #7ed957, chữ tối trên
+   style login WordPress v0.8.203, mobile redesign + nền 2027 Đinh Mùi 2026-12-15 tối (1.0.99, khối ≤767px cuối file); trước đó (1.0.96):
+   box NHỎ lại (max-width 400→340px, đệm/logo/control gọn hơn) và
+   TRONG thêm (0.40→0.26 alpha, blur 10px) để thấy ngọn núi xuyên qua box; mobile nền dịch qua trái
+   (background-position 88%) lấy đỉnh núi/cờ (~81% ngang ảnh) về gần
+   trung tâm thay vì bị cắt ở rìa phải. Logo TRONG box, chữ tối,
+   nút xanh brand. Rìa chừa 20px.
+   Logo WebP 640×346 tỉ lệ gốc 1,85 — width auto + aspect-ratio, không méo.
+   Rule login khóa trong .login-page; riêng reset html/body + box-sizing
+   giữ toàn cục như trước 1.0.91 — bỏ nó làm body margin 8px trở lại,
+   lộ rìa trắng hai bên full màn hình (lỗi 1.0.91–1.0.93). */
 
-/* Reset Margin / Padding mặc định của Trình duyệt */
 *, *::before, *::after {
   box-sizing: border-box;
 }
@@ -9,182 +19,266 @@ html, body {
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100%;
   overflow-x: hidden;
 }
 
+.login-page,
+.login-page *,
+.login-page *::before,
+.login-page *::after {
+  box-sizing: border-box;
+}
+
 .login-page {
+  --gf-primary: #0a5b35;
+  --gf-primary-pressed: #084729;
+  --gf-accent: #7ed957;
+  --gf-ink: #14201a;
+  --gf-ink-2: #33463a;
+  --gf-radius-card: 20px;
+  --gf-radius-control: 12px;
+  /* Kính trong nhẹ, bớt sáng: alpha thấp để ngọn núi hiện xuyên box */
+  --gf-glass: linear-gradient(160deg,
+      rgba(240, 249, 255, 0.40) 0%,
+      rgba(191, 219, 254, 0.26) 100%);
+  --gf-glass-border: rgba(255, 255, 255, 0.38);
+  --gf-glass-shadow:
+    0 18px 44px rgba(2, 44, 27, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+
   min-height: 100vh;
   min-height: 100dvh;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  padding-top: 6vh;
-  /* Fallback màu xanh khi ảnh nền chưa tải hoặc không khả dụng */
+  justify-content: center;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 2rem)
+    1rem
+    calc(env(safe-area-inset-bottom, 0px) + 7.5rem);
+  overflow-x: hidden;
+  overflow-y: auto;
   background-color: #064e3b;
+  /* Admin thay nền ở Cài đặt hệ thống: Login.jsx set biến này;
+     chưa tải thì fallback ảnh mặc định 2026 đóng gói sẵn. */
+  background-image: var(--gf-login-bg-desktop, url('/assets/backgroud.webp'));
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
   position: relative;
-  font-family: 'Inter', 'Segoe UI', sans-serif;
-  padding-left: 1rem;
-  padding-right: 1rem;
+  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  color: var(--gf-ink);
 }
 
 .login-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.08);
+  /* Bỏ vệt sáng trên cùng, phủ tối rất nhẹ cho núi sâu và box bớt chói */
+  background: rgba(3, 46, 28, 0.10);
+  pointer-events: none;
 }
 
-/* ─── Logo ────────────────────────────────────────────────── */
+/* ─── Logo: đúng tỉ lệ gốc 640×346 = 1,85 ─────────────────── */
 
 .login-logo {
   position: relative;
   z-index: 1;
-  margin-bottom: 1.5rem;
+  /* Không còn tiêu đề "Đăng nhập" dưới logo: logo cách ô nhập 0,9rem */
+  margin-bottom: 0.9rem;
   text-align: center;
+  line-height: 0;
 }
 
 .login-logo img {
-  height: 72px;
+  display: block;
+  width: auto;
+  height: 54px;
+  aspect-ratio: 640 / 346;
+  object-fit: contain;
+  margin: 0 auto;
+  filter: drop-shadow(0 6px 16px rgba(2, 44, 27, 0.35));
 }
 
-/* ─── Card ────────────────────────────────────────────────── */
+/* ─── Card gương blur ─────────────────────────────────────── */
 
 .login-card {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 300px;
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  border-radius: 12px;
-  padding: 2rem 1.75rem 1.5rem;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  max-width: 340px;
+  /* Lớp 1: vệt phản chiếu gương chéo từ góc trên-trái.
+     Lớp 2: kính trắng mờ chuyển sắc. */
+  background:
+    linear-gradient(115deg,
+      rgba(255, 255, 255, 0.10) 0%,
+      rgba(255, 255, 255, 0.03) 30%,
+      rgba(255, 255, 255, 0) 48%),
+    var(--gf-glass);
+  /* Blur nhẹ hơn để đường nét ngọn núi còn nhận ra qua kính */
+  backdrop-filter: blur(10px) saturate(1.15);
+  -webkit-backdrop-filter: blur(10px) saturate(1.15);
+  border: 1px solid var(--gf-glass-border);
+  border-radius: var(--gf-radius-card);
+  padding: 1.25rem 1.15rem 0.9rem;
+  box-shadow: var(--gf-glass-shadow);
 }
 
 .login-title {
-  margin: 0 0 1.25rem;
-  font-size: 1.05rem;
+  margin: 0 0 0.9rem;
+  font-size: 1.18rem;
+  line-height: 1.3;
   font-weight: 700;
-  color: #115e3b;
+  letter-spacing: -0.01em;
+  color: var(--gf-primary-pressed);
   text-align: center;
+  /* Quầng sáng rất nhẹ giữ chữ tối đọc rõ khi núi hiện qua kính */
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.55);
 }
 
-/* ─── Error ───────────────────────────────────────────────── */
+/* ─── Error / success ─────────────────────────────────────── */
 
 .login-error {
-  background: #fef2f2;
+  background: rgba(254, 242, 242, 0.92);
   border: 1px solid #fca5a5;
-  border-radius: 8px;
-  padding: 0.65rem 0.85rem;
+  border-radius: var(--gf-radius-control);
+  padding: 0.7rem 0.9rem;
   color: #991b1b;
-  font-size: 0.82rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
   margin-bottom: 1rem;
   text-align: center;
 }
 
-/* ─── Server (IP/Domain) ──────────────────────────────────── */
-
-.login-server-label {
-  display: block;
-  margin-bottom: 0.35rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #4b5563;
+.login-success {
+  background: rgba(240, 253, 244, 0.92);
+  border-color: #86efac;
+  color: #166534;
 }
 
-.login-server-label .login-server-icon {
-  vertical-align: -2px;
-  margin-right: 0.2rem;
-}
-
-/* ─── Form Fields ─────────────────────────────────────────── */
+/* ─── Form fields ─────────────────────────────────────────── */
 
 .login-field {
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.6rem;
 }
 
 .login-field input {
   width: 100%;
-  padding: 0.7rem 0.85rem;
-  background: #fff;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  font-size: 0.9rem;
+  min-height: 48px;
+  padding: 0.65rem 0.9rem;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1.5px solid rgba(10, 91, 53, 0.16);
+  border-radius: var(--gf-radius-control);
+  font-size: 1rem;
   font-family: inherit;
-  color: #1f2937;
+  color: var(--gf-ink);
+  -webkit-text-fill-color: var(--gf-ink);
   outline: none;
-  transition: border-color 0.2s, box-shadow 0.2s;
-  box-sizing: border-box;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
 .login-field input::placeholder {
-  color: #9ca3af;
+  color: #7d8b82;
+  -webkit-text-fill-color: #7d8b82;
 }
 
 .login-field input:focus {
-  border-color: #115e3b;
-  box-shadow: 0 0 0 3px rgba(17, 94, 59, 0.12);
+  background: #fff;
+  /* Viền focus trắng sáng (chốt 2026-12-15 tối), không viền xanh */
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 0 0 4px rgba(255, 255, 255, 0.45),
+    0 6px 18px rgba(255, 255, 255, 0.28);
 }
 
-/* ─── Password Toggle ─────────────────────────────────────── */
+.login-field input:-webkit-autofill {
+  -webkit-text-fill-color: var(--gf-ink);
+  -webkit-box-shadow: 0 0 0 60px #fff inset;
+  caret-color: var(--gf-ink);
+}
+
+/* ─── Password toggle: chạm 44×44 ─────────────────────────── */
 
 .login-password-field {
   position: relative;
 }
 
 .login-password-field input {
-  padding-right: 2.5rem;
+  padding-right: 3.25rem;
 }
 
 .login-password-toggle {
   position: absolute;
-  right: 6px;
+  right: 4px;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border: none;
   background: transparent;
-  color: #6b7280;
+  color: #5b6b61;
   cursor: pointer;
-  border-radius: 6px;
-  transition: color 0.15s, background 0.15s;
+  border-radius: 10px;
+  transition: color 0.15s ease, background 0.15s ease;
 }
 
 .login-password-toggle:hover {
-  color: #115e3b;
-  background: rgba(17, 94, 59, 0.06);
+  color: var(--gf-primary);
+  background: rgba(10, 91, 53, 0.07);
 }
 
-/* ─── Remember Checkbox ───────────────────────────────────── */
+.login-password-toggle:focus-visible {
+  outline: 2px solid var(--gf-primary);
+  outline-offset: 1px;
+}
+
+/* ─── Remember + quên mật khẩu: một hàng ──────────────────── */
+
+.login-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.55rem;
+}
+
+.login-row .login-remember {
+  margin-bottom: 0;
+}
+
+.login-row .login-link-btn {
+  padding-right: 0.15rem;
+  white-space: nowrap;
+}
 
 .login-remember {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  margin-bottom: 1rem;
+  gap: 0.55rem;
+  min-height: 40px;
+  margin-bottom: 0.35rem;
   cursor: pointer;
-  font-size: 0.85rem;
-  color: #374151;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--gf-ink-2);
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.50);
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .login-remember input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  accent-color: #115e3b;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--gf-primary);
   cursor: pointer;
+  flex: none;
 }
 
-/* ─── Submit Button ───────────────────────────────────────── */
+/* ─── Submit: 1 CTA chính duy nhất ────────────────────────── */
 
 .login-submit {
   width: 100%;
@@ -192,33 +286,41 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding: 0.75rem;
-  min-height: 46px;
-  background: #115e3b;
+  min-height: 48px;
+  padding: 0.65rem 1rem;
+  background: var(--gf-primary);
   color: #fff;
   border: none;
-  border-radius: 6px;
-  font-size: 0.95rem;
+  border-radius: var(--gf-radius-control);
+  box-shadow: 0 8px 18px rgba(10, 91, 53, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  font-size: 1rem;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
-  transition: background 0.2s, opacity 0.2s;
+  transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease, opacity 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .login-submit:hover:not(:disabled) {
-  background: #0d4a2f;
+  background: var(--gf-primary-pressed);
 }
 
 .login-submit:active:not(:disabled) {
-  background: #0a3d27;
+  background: var(--gf-primary-pressed);
+  transform: scale(0.99);
+}
+
+.login-submit:focus-visible {
+  outline: 3px solid rgba(126, 217, 87, 0.75);
+  outline-offset: 2px;
 }
 
 .login-submit:disabled {
-  opacity: 0.6;
+  opacity: 0.62;
   cursor: not-allowed;
 }
 
-/* ─── Forgot Password Steps ────────────────────────────────── */
+/* ─── Forgot password ─────────────────────────────────────── */
 
 .login-forgot-step {
   display: flex;
@@ -228,137 +330,338 @@ html, body {
 .login-email-hint {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  background: #eef2ff;
-  border: 1px solid #c7d2fe;
-  border-radius: 8px;
-  padding: 0.6rem 0.75rem;
-  font-size: 0.8rem;
-  color: #4338ca;
+  gap: 0.45rem;
+  background: rgba(240, 253, 244, 0.9);
+  border: 1px solid rgba(10, 91, 53, 0.22);
+  border-radius: var(--gf-radius-control);
+  padding: 0.65rem 0.8rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--gf-primary-pressed);
   margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
 }
-
-.login-success {
-  background: #f0fdf4;
-  border: 1px solid #86efac;
-  color: #166534;
-}
-
-/* ─── Links Below Button ──────────────────────────────────── */
 
 .login-links {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.4rem;
-  margin-top: 1.25rem;
+  margin-top: 0.35rem;
 }
 
 .login-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 40px;
+  padding: 0.4rem 0.9rem;
   background: none;
   border: none;
-  font-size: 0.8rem;
-  color: #115e3b;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--gf-primary-pressed);
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.50);
   cursor: pointer;
   font-family: inherit;
-  padding: 0.25rem 0.5rem;
-  border-radius: 4px;
-  transition: color 0.15s, background 0.15s;
+  transition: color 0.15s ease, background 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .login-link-btn:hover {
-  color: #0a3d27;
-  background: rgba(17, 94, 59, 0.06);
+  color: var(--gf-primary-pressed);
+  background: rgba(10, 91, 53, 0.07);
 }
 
-/* ─── Footer ──────────────────────────────────────────────── */
+.login-link-btn:focus-visible {
+  outline: 2px solid var(--gf-primary);
+  outline-offset: 1px;
+}
+
+/* ─── Footer: cùng kính gương với card ────────────────────── */
 
 .login-footer {
   position: fixed;
-  bottom: 1rem;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
   left: 50%;
   transform: translateX(-50%);
   z-index: 1;
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  padding: 0.45rem 1.25rem;
-  border-radius: 99px;
-  font-size: 0.78rem;
-  color: #1f2937;
-  white-space: normal;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  /* Chỉ chữ, không hộp (chốt 2026-12-15 tối) */
+  background: none;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0.6rem 1.4rem;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 8px rgba(0, 30, 18, 0.55);
   text-align: center;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 
 .login-footer-brand {
   font-weight: 700;
   font-size: 0.92rem;
-  color: #0a5b35;
+  color: #fff;
   letter-spacing: 0.02em;
 }
 
 .login-footer-tag {
-  font-size: 0.76rem;
-  color: #374151;
-  margin-top: 0.1rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.88);
 }
 
-/* ─── Mobile ──────────────────────────────────────────────── */
+.login-footer-version {
+  margin-left: 0.45rem;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
 
-@media (max-width: 480px) {
+/* ─── Fallback: máy không hỗ trợ backdrop / giảm trong suốt ── */
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .login-card {
+    background: rgba(255, 255, 255, 0.94);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .login-card {
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-page *,
+  .login-page *::before,
+  .login-page *::after {
+    transition: none !important;
+  }
+}
+
+/* ─── Mobile ≤767px: cân đối theo bản thiết kế 2027 (1.0.102)
+   Thiết kế gốc: card căn giữa rộng ~57% khung, top ~54%, nền 2027 +
+   slogan + dê/núi hiện trọn nửa trên, footer chữ 2 dòng ở đáy.
+   Trên điện thoại thật card 57% quá hẹp để gõ nên cân lại: card
+   min(78vw, 318px), top ~45dvh (nửa trên dành cho 2027/slogan/dê),
+   chiều cao gọn (logo 44px, control 50px) để đáy card ~85% màn,
+   footer 2 dòng như thiết kế. Kính trắng sáng alpha 0.34–0.52,
+   blur 16px; brand #0a5b35 thắng palette ui-ux-pro-max.
+   Nền mặc định: ảnh 2027 sạch (không chữ Đinh Mùi) 1080×1920,
+   position-x 40% giữ chữ 2027 + dê trong khung màn hẹp.
+   Chạm ≥44px, chữ nhập 16px chống zoom, focus viền trắng sáng. */
+
+@keyframes login-rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 767px) {
   .login-page {
-    padding: 1rem;
-    justify-content: center;
-    padding-top: calc(env(safe-area-inset-top, 0px) + 1rem);
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8.5rem);
-    overflow-y: auto;
+    /* Ảnh dọc 2027 sạch 1080×1920; position-x 40% giữ chữ 2027
+       (bắt đầu ~8% ngang ảnh) và dê/núi phía phải trong khung hẹp.
+       Card hạ xuống ~45dvh như thiết kế: nửa trên là 2027 + slogan
+       + dê, card nằm nửa dưới. Màn thấp co top ở khối max-height. */
+    background-image: var(--gf-login-bg-mobile, url('/assets/backgroud-2027.webp'));
+    /* 62%: dịch nền qua trái để dê trên đỉnh núi hiện trọn khung hẹp,
+       chữ 2027 vẫn không bị cắt (mô phỏng crop 390×844) */
+    background-position: var(--gf-login-bg-mobile-pos, 62% center);
+    justify-content: flex-start;
+    padding:
+      calc(env(safe-area-inset-top, 0px) + clamp(220px, min(45dvh, calc(100dvh - 410px)), 440px))
+      20px
+      calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
   }
 
-  .login-logo {
-    margin-bottom: 1rem;
-  }
-
-  .login-logo img {
-    height: 52px;
+  .login-overlay {
+    background:
+      linear-gradient(180deg,
+        rgba(2, 40, 24, 0.20) 0%,
+        rgba(2, 40, 24, 0.04) 30%,
+        rgba(2, 40, 24, 0) 58%,
+        rgba(2, 40, 24, 0.42) 100%);
   }
 
   .login-card {
-    width: 100%;
-    max-width: 340px;
-    padding: 1.4rem 1.1rem;
-    border-radius: 12px;
-    margin-bottom: 1rem;
+    width: min(78vw, 318px);
+    max-width: 318px;
+    padding: 1.1rem 1.05rem 0.95rem;
+    border-radius: 24px;
+    /* Trong thêm một mức: alpha 0,52/0,34 → 0,38/0,22, blur 16 → 12
+       để núi/dê hiện xuyên kính rõ hơn, ô nhập vẫn trắng rõ để gõ */
+    background:
+      linear-gradient(125deg,
+        rgba(255, 255, 255, 0.12) 0%,
+        rgba(255, 255, 255, 0.03) 34%,
+        rgba(255, 255, 255, 0) 55%),
+      linear-gradient(165deg,
+        rgba(255, 255, 255, 0.38) 0%,
+        rgba(255, 255, 255, 0.22) 100%);
+    backdrop-filter: blur(12px) saturate(1.2) brightness(1.02);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2) brightness(1.02);
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    box-shadow:
+      0 22px 52px rgba(1, 35, 20, 0.34),
+      0 4px 14px rgba(1, 35, 20, 0.15),
+      inset 0 1px 0 rgba(255, 255, 255, 0.50);
+    animation: login-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .login-logo {
+    /* Bỏ tiêu đề "Đăng nhập": logo cách ô nhập vừa mắt */
+    margin-bottom: 0.85rem;
+  }
+
+  .login-logo img {
+    height: 44px;
+    filter: drop-shadow(0 8px 18px rgba(2, 44, 27, 0.38));
   }
 
   .login-title {
-    font-size: 0.95rem;
-    margin-bottom: 1rem;
+    margin-bottom: 0.85rem;
+    font-size: 1.12rem;
+    font-weight: 750;
+    color: #0b3d27;
+    /* Kính trong hơn: quầng sáng giữ chữ tối đọc rõ trên nền núi */
+    text-shadow: 0 1px 10px rgba(255, 255, 255, 0.85);
+  }
+
+  /* Thiết kế không có vạch accent dưới tiêu đề */
+  .login-title::after {
+    display: none;
   }
 
   .login-field {
-    margin-bottom: 0.65rem;
+    margin-bottom: 0.6rem;
   }
 
   .login-field input {
-    padding: 0.78rem 0.8rem;
-    font-size: 1rem;
+    min-height: 50px;
+    padding: 0.7rem 0.9rem;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    border-radius: 13px;
+    box-shadow:
+      inset 0 1px 2px rgba(10, 91, 53, 0.06),
+      0 5px 16px rgba(2, 44, 27, 0.12);
+  }
+
+  .login-password-field input {
+    padding-right: 3.4rem;
+  }
+
+  .login-field input:focus {
+    border-color: rgba(255, 255, 255, 0.98);
+    box-shadow:
+      0 0 0 4px rgba(255, 255, 255, 0.5),
+      0 8px 22px rgba(255, 255, 255, 0.3);
+  }
+
+  .login-password-toggle {
+    right: 6px;
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+  }
+
+  .login-row {
+    min-height: 40px;
+    margin-bottom: 0.45rem;
+  }
+
+  .login-remember {
+    min-height: 44px;
+    font-weight: 600;
+    color: #1d3327;
+    text-shadow: 0 1px 10px rgba(255, 255, 255, 0.75);
+  }
+
+  .login-remember input[type="checkbox"] {
+    width: 21px;
+    height: 21px;
+    border-radius: 6px;
+  }
+
+  .login-link-btn {
+    min-height: 44px;
+    font-weight: 650;
+    color: #0b3d27;
+    text-shadow: 0 1px 10px rgba(255, 255, 255, 0.75);
+  }
+
+  .login-submit {
+    min-height: 50px;
+    border-radius: 13px;
+    background: linear-gradient(135deg, #12965a 0%, var(--gf-primary) 55%, var(--gf-primary-pressed) 100%);
+    font-size: 1.03rem;
+    font-weight: 750;
+    letter-spacing: 0.01em;
+    box-shadow:
+      0 14px 28px rgba(8, 71, 41, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+
+  .login-submit:active:not(:disabled) {
+    transform: scale(0.985);
   }
 
   .login-footer {
-    font-size: 0.7rem;
-    padding: 0.55rem 1rem;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 0.6rem);
-    white-space: normal;
-    text-align: center;
-    /* Mobile: footer trải full chiều ngang, 2 dòng */
-    left: 0.75rem;
-    right: 0.75rem;
-    transform: none;
+    left: 16px;
+    right: 16px;
+    width: auto;
     max-width: none;
-    border-radius: 16px;
+    transform: none;
+    padding: 0;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 0.9rem);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.94);
+    text-shadow: 0 1px 10px rgba(0, 30, 18, 0.7);
   }
 
-  .login-footer-brand { font-size: 0.95rem; }
-  .login-footer-tag { font-size: 0.74rem; }
+  /* Footer 2 dòng như thiết kế: tagline trên, Version dưới */
+  .login-footer-tag {
+    display: block;
+    font-size: 0.8rem;
+    color: rgba(255, 255, 255, 0.96);
+  }
+
+  .login-footer-version {
+    display: block;
+    margin-left: 0;
+    margin-top: 0.15rem;
+    font-size: 0.72rem;
+    color: rgba(255, 255, 255, 0.8);
+  }
+}
+
+/* Màn thấp / xoay ngang: co dọc, không tràn */
+@media (max-width: 767px) and (max-height: 540px) {
+  .login-page {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+  }
+
+  .login-logo img {
+    height: 40px;
+  }
+
+  .login-title {
+    margin-bottom: 0.7rem;
+  }
+
+  .login-footer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-card {
+    animation: none;
+  }
 }

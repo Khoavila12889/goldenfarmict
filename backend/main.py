@@ -23,7 +23,7 @@ from app.core.auth import hash_password, verify_session
 from app.core.db import fetchone
 from app.core.todo_permissions import can_view
 from app.core import events
-from app.routers import auth, employees, equipment, tickets, bookings, dashboard, licenses, software, approvals, business_trips, departments, salary_slips, salary_user, documents, todos, comments, attachments, monitor, shares, chat, forum, formulas, module_backups, craft, orders, mail, reports, wa_records, zalo_records, attendance, ncud, push, devices, app_update, diacraft
+from app.routers import auth, employees, equipment, tickets, bookings, dashboard, licenses, software, approvals, business_trips, departments, salary_slips, salary_user, documents, todos, comments, attachments, monitor, shares, chat, forum, formulas, module_backups, craft, orders, mail, reports, wa_records, zalo_records, attendance, gps_attendance, attendance_work, ncud, push, devices, app_update, diacraft, feedback, bot_demo, app_settings, public_best_sellers, document_index
 
 app = FastAPI(title="GOLDENFARM ICT API", version="1.0.0")
 
@@ -55,6 +55,7 @@ app.include_router(departments.router)
 app.include_router(salary_slips.router)
 app.include_router(salary_user.router)
 app.include_router(documents.router)
+app.include_router(document_index.router)
 app.include_router(craft.router)
 app.include_router(shares.router)
 app.include_router(todos.router)
@@ -71,10 +72,16 @@ app.include_router(reports.router)
 app.include_router(wa_records.router)
 app.include_router(zalo_records.router)
 app.include_router(attendance.router)
+app.include_router(gps_attendance.router)
+app.include_router(attendance_work.router)
 app.include_router(ncud.router)
 app.include_router(push.router)
 app.include_router(devices.router)
 app.include_router(app_update.router)
+app.include_router(feedback.router)
+app.include_router(bot_demo.router)
+app.include_router(app_settings.router)
+app.include_router(public_best_sellers.router)
 
 
 @app.on_event("startup")
@@ -90,11 +97,32 @@ async def on_startup():
     from app.routers.mail import start_mail_runtime
     await start_mail_runtime()
 
+    # Auto-backup scheduler runtime
+    from app.services.module_backup_service import start_backup_scheduler
+    await start_backup_scheduler()
+
     from app.models import Base
     from app.core.session import engine, SessionLocal
 
     # Create all tables via ORM (PostgreSQL)
     Base.metadata.create_all(bind=engine, checkfirst=True)
+
+    # Ensure GPS attendance tables exist (needed by attendance UNION query)
+    try:
+        gps_attendance.ensure_gps_tables()
+    except Exception as e:
+        print(f"  → ensure gps_attendance tables: {e}")
+
+    # Ensure bảng công/ca làm việc (att_*) + seed HC/CA1/CA2/CA3
+    try:
+        document_index.start_index_runtime()
+    except Exception as e:
+        print(f"  → document ai index runtime: {e}")
+
+    try:
+        attendance_work.ensure_work_tables()
+    except Exception as e:
+        print(f"  → ensure attendance_work tables: {e}")
 
     # Ensure unique constraints exist for permission tables (needed for ON CONFLICT upsert)
     _ensure_permission_constraints(engine)
@@ -475,6 +503,11 @@ def _ensure_permission_constraints(engine):
 
 @app.on_event("shutdown")
 async def on_shutdown():
+    from app.services.module_backup_service import stop_backup_scheduler
+    try:
+        await stop_backup_scheduler()
+    except Exception as e:
+        print(f"  → backup scheduler shutdown: {e}")
     from app.routers.mail import stop_mail_runtime
     try:
         await stop_mail_runtime()

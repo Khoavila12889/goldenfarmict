@@ -507,6 +507,18 @@ class ChatRoomMember(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class ChatRoomUserState(Base):
+    """Trạng thái riêng từng người với một phòng: ẩn / xóa lịch sử phía mình."""
+    __tablename__ = 'chat_room_user_states'
+    __table_args__ = (UniqueConstraint('room_id', 'employee_code', name='uq_chat_room_user_state'),)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    room_id = Column(String(36), ForeignKey('chat_rooms.id', ondelete='CASCADE'), nullable=False, index=True)
+    employee_code = Column(String, ForeignKey('users.employee_code', ondelete='CASCADE'), nullable=False, index=True)
+    hidden_at = Column(DateTime, nullable=True)
+    deleted_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class ForumPost(Base):
     """Thông báo nội bộ / forum post.
 
@@ -569,6 +581,12 @@ class ChatMessage(Base):
     is_pinned = Column(Integer, default=0, index=True)
     pinned_by = Column(String, nullable=True)
     pinned_at = Column(DateTime, nullable=True)
+    reply_to_id = Column(String(36), nullable=True, index=True)
+    reply_preview = Column(Text, nullable=True)
+    recalled_at = Column(DateTime, nullable=True)
+    forwarded_from = Column(String, nullable=True)
+    reactions = Column(Text, nullable=True)
+    read_by = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

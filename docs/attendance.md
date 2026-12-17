@@ -206,3 +206,52 @@ docker compose -f /home/goldenfarmict/docker-compose.yml up -d --build --no-deps
   1. Gắn ID/mã nhân viên chuẩn ngay từ khâu capture/ingest để `attendance_identities` chỉ còn là lớp dự phòng.
   2. Gắn cảnh báo ⚠ khi tên cửa hàng nhân viên khai báo lệch xa toạ độ điểm chuẩn tương ứng.
   3. Điền `WEBHOOK_URL` trong `/etc/gf-wa-relay-alert.conf` để nhận cảnh báo tức thì nếu có file kẹt trong `failed/`.
+
+## Logic lọc chuẩn — GPS | Zalo | WhatsApp tách riêng (OTA 1.0.140, 2026-12-16)
+
+- Ba nguồn tách riêng tuyệt đối, mỗi lần lọc chỉ một nguồn (API
+  source=gps|zalo|whatsapp; rỗng = zalo; nguồn gộp bị 400). GPS lấy từ
+  gps_attendance + gps_pings; Zalo từ zalo_records; WhatsApp từ wa_records.
+  Trước đây UNION gộp GPS (src "app") vào bảng Zalo/WhatsApp khi không gửi
+  source — đã chặn ở tầng API (_source_clause), không chỉ ẩn frontend.
+- Thứ tự lọc UI: Nguồn → Phòng ban → User → Group (chỉ Zalo/WhatsApp) →
+  Từ/Đến ngày → Loại (check-in/check-out/vị trí) → Địa điểm → Tìm nội
+  dung → Xoá lọc. Chọn phòng ban thì danh sách user chỉ còn người thuộc
+  phòng đó (GET /api/attendance/filter-options); đổi nguồn/phòng ban reset
+  user/group không còn hợp lệ. User chưa gán mã NV/phòng ban nằm ở nhóm
+  "Chưa gán phòng ban" để không mất dữ liệu.
+- Bảng, tổng lượt, KPI (nhân viên/check-in/check-out/vị trí hoặc ping GPS)
+  và Xuất .xlsx dùng chung một bộ lọc; file xuất có cột Nguồn và ghi rõ
+  phạm vi lọc. Ngày bắt đầu > ngày kết thúc bị chặn cả frontend lẫn API.
+- Đối chiếu 16/12/2026: Zalo 136 lượt (trước 138 gồm 2 GPS lẫn), WhatsApp
+  0 lượt, GPS riêng 2 phiên (admin 14:34, NV 10293 15:24).
+
+## Bảng công / Phân ca / Cài đặt chấm công (OTA 1.0.141, 2026-12-16)
+
+- Module backend `backend/app/routers/attendance_work.py` (prefix
+  `/api/attendance/work`), chỉ ĐỌC sự kiện thô từng nguồn; không sửa luồng
+  GPS check-in/out/ping, địa điểm chuẩn hay tách nguồn GPS/Zalo/WhatsApp.
+- Bảng `att_*`: att_shifts (ca), att_settings (OT/quy tắc/lịch, key main),
+  att_holidays, att_shift_assignments (phòng ban/khối/nhân viên),
+  att_shift_roster (xoay ca theo ngày), att_daily (snapshot + override),
+  att_daily_history (lịch sử sửa). Migration idempotent trong
+  ensure_work_tables(), chạy lúc backend startup.
+- Seed mặc định: HC 08:00–17:00 nghỉ trưa 12:00–13:00 (Văn phòng);
+  CA1 06:00–14:00, CA2 14:00–22:00, CA3 22:00–06:00 qua ngày (Xưởng),
+  nghỉ 30p trừ giờ làm; punch window check-in sớm 60p / check-out muộn
+  240p; OT auto, ngưỡng 30p, làm tròn xuống block 15p, hệ số
+  thường 1.5 / nghỉ tuần 2.0 / lễ 3.0 / phụ cấp đêm +0.3 (22:00–06:00);
+  lịch Văn phòng T2–T6 + sáng T7, Xưởng T2–T7. KHÔNG tự gán ca cho NV.
+- Phân ca ưu tiên: roster theo ngày > ca nhân viên (effective_from/to) >
+  ca phòng ban > ca khối (dept_blocks trong settings). Maintain tại
+  /attendance → tab Phân ca; ca/OT/lịch/lễ tại tab Cài đặt chấm công.
+- Engine build_daily(): 1 dòng/NV/ngày công, First-in/Last-out, ca đêm
+  ghép check-out rạng sáng về work_date hôm trước theo punch window;
+  tính trễ/sớm (sau dung sai), giờ làm trừ nghỉ, OT tách
+  thường/cuối tuần/lễ/đêm, số công 1.0/0.5/0 theo ngưỡng ca, trạng thái
+  Đủ công/Đi trễ/Về sớm/Thiếu Check-in/Thiếu Check-out/Vắng/Ngày nghỉ-Lễ/
+  Chưa gán ca. Nút Tính lại công lưu snapshot att_daily, giữ override.
+- Điều chỉnh thủ công (giờ vào/ra, đổi ca, duyệt OT) bắt buộc lý do, lưu
+  updated_by/at + att_daily_history. Quyền sửa: admin/attendance.can_edit.
+- Xuất .xlsx 2 mẫu tại tab Tổng hợp chấm công: bảng công chi tiết ngày +
+  tổng hợp tháng (cột 01→31, tổng công/OT theo hệ số/trễ/sớm).

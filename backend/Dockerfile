@@ -16,6 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     curl \
     libreoffice-writer \
+    tesseract-ocr \
+    tesseract-ocr-vie \
     && rm -rf /var/lib/apt/lists/*
 
 # ArtCraft converters (branch wordcraft-viewer): xem docx/xlsx không cần OnlyOffice.

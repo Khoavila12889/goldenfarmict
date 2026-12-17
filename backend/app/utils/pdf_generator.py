@@ -13,6 +13,7 @@ import shutil
 import logging
 import tempfile
 import subprocess
+import re
 
 from .ftp_utils import upload_file_to_ftp, upload_excel_to_ftp
 from config.config_manager import read_xml_info
@@ -62,8 +63,46 @@ def format_days_raw(value):
     return ""
 
 
+def _normalize_salary_row(row):
+    """Chuan hoa tieu de Excel: bo khoang trang thua, bo he so (1.5)/(2.0)...,
+    chap nhan ca ten cu/moi (Ngay/Gio cong ca dem, ngay nghi Le Tet)."""
+    aliases = {
+        'ngày công ca đêm': 'Ngày công ca đêm ',
+        'giờ công ca đêm': 'Ngày công ca đêm ',
+        'giờ chờ di chuyển': 'Giờ chờ Di chuyển',
+        'giờ tăng ca ngày thường': 'Giờ tăng ca ngày thường',
+        'giờ tăng ca ngày nghỉ': 'Giờ tăng ca ngày nghỉ ',
+        'giờ tăng ca ngày lễ, tết': 'Giờ tăng ca ngày Lễ, Tết',
+        'giờ tăng ca ngày nghỉ lễ, tết': 'Giờ tăng ca ngày Lễ, Tết',
+        'giờ tăng ca lễ, tết': 'Giờ tăng ca ngày Lễ, Tết',
+        'giờ tăng ca đêm ngày thường': 'Giờ tăng ca đêm ngày thường',
+        'giờ tăng ca đêm ngày nghỉ': 'Giờ tăng ca đêm ngày nghỉ',
+        'giờ tăng ca đêm ngày lễ, tết': 'Giờ tăng ca đêm ngày Lễ, Tết',
+        'giờ tăng ca đêm lễ, tết': 'Giờ tăng ca đêm ngày Lễ, Tết',
+        'phòng ban': 'Phòng Ban',
+    }
+    out = {}
+    for col in row.index:
+        name = str(col)
+        norm = re.sub(r'\s+', ' ', name).strip().lower()
+        norm = re.sub(r'\s*\(\d+(?:[.,]\d+)?\)\s*$', '', norm).strip()
+        out[aliases.get(norm, name.strip())] = row[col]
+    return pd.Series(out)
+
+
+def _hours(value):
+    """Gio tang ca: o trong/thieu cot = 0."""
+    try:
+        if value is None or pd.isna(value):
+            return 0
+        return round(float(value), 2)
+    except (ValueError, TypeError):
+        return 0
+
+
 def create_salary_context(row, current_date, previous_month, previous_year):
     """Tạo context cho phiếu lương - Copy từ web_simple"""
+    row = _normalize_salary_row(row)
 
     def _safe(val):
         if pd.isna(val) or val is None:
@@ -115,8 +154,14 @@ def create_salary_context(row, current_date, previous_month, previous_year):
         "NCHL": format_days_raw(row['Ngày công hưởng lương']),
         "NCCD": format_days_raw(row['Ngày công ca đêm ']),
         "GCDC": format_days_raw(row['Giờ chờ Di chuyển']),
-        "GTCNT": format_days_raw(row['Giờ tăng ca ngày thường']),
-        "GTCNN": format_days_raw(row['Giờ tăng ca ngày nghỉ ']),
+        "GTCNT": _hours(row.get('Giờ tăng ca ngày thường')),
+        "GTCNN": _hours(row.get('Giờ tăng ca ngày nghỉ ')),
+        "GTCNLT": _hours(row.get('Giờ tăng ca ngày Lễ, Tết')),
+        "GTCLT": _hours(row.get('Giờ tăng ca ngày Lễ, Tết')),
+        "GTCDNT": _hours(row.get('Giờ tăng ca đêm ngày thường')),
+        "GTCDNN": _hours(row.get('Giờ tăng ca đêm ngày nghỉ')),
+        "GTCDNLT": _hours(row.get('Giờ tăng ca đêm ngày Lễ, Tết')),
+        "GTCDLT": _hours(row.get('Giờ tăng ca đêm ngày Lễ, Tết')),
         "TLDGHQTT": f"{int(row['Tỷ lệ đánh giá HQ TT'] * 100)}%" if pd.notna(row['Tỷ lệ đánh giá HQ TT']) else "",
         "TL": format_value(row['Tiền lương']),
         "TCTA": format_value(row['Trợ cấp tiền ăn']),

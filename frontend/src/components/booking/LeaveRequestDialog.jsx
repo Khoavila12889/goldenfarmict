@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { Calendar, Clock, FileText, UserCheck, Phone, AlertCircle } from 'lucide-react'
 import { getEmployees, createApprovalRequest, submitApprovalRequest } from '../../services/api'
 import { getApprovalTemplate } from '../../utils/approvalTemplate'
+import { formatDate } from '../../utils/date'
 
 const LEAVE_TYPES = [
   { id: 'annual', label: '🏖️ Nghỉ phép năm (Trừ phép năm)' },
@@ -85,7 +86,7 @@ export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employe
 
       const description = [
         `Loại nghỉ: ${selectedType}`,
-        `Thời gian: ${formData.start_date} đến ${formData.end_date}${sessionText}`,
+        `Thời gian: ${formatDate(formData.start_date)} đến ${formatDate(formData.end_date)}${sessionText}`,
         `Lý do: ${formData.reason}`,
         `Người bàn giao: ${handover ? `${handover.full_name} (${handover.employee_code})` : 'Chưa chỉ định'}`,
         `SĐT liên hệ khẩn cấp: ${formData.contact_phone || 'Không có'}`,

@@ -20,6 +20,12 @@ kèm sự kiện đầu/cuối ngày và mốc check-in/check-out rõ ràng (n�
   chi tiết sự kiện).
 - Quyền: admin luôn xem được; vai trò khác cần quyền module "attendance"
   (can_view/can_edit) qua trang Phân quyền — cùng khuôn wa/zalo-records.
+- LOGIC LỌC NGUỒN CHUẨN (2026-12-16): ba nguồn GPS | Zalo | WhatsApp
+  TÁCH RIÊNG TUYỆT ĐỐI — mỗi lần lọc chỉ một nguồn, không trộn ở API,
+  KPI, bảng hay file xuất. Không gửi source thì mặc định Zalo. GPS lấy
+  từ gps_attendance + gps_pings (src nội bộ "app"); Zalo từ zalo_records;
+  WhatsApp từ wa_records. Lọc theo phòng ban → user; user chưa gán mã
+  NV/phòng ban thuộc nhóm "Chưa gán" để không mất dữ liệu.
 - Xuất .xlsx: GET /api/attendance/export.xlsx theo ĐÚNG bộ lọc đang chọn,
   2 sheet "ChamCong" + "SuKien" (chi tiết), style openpyxl như export của
   module Công việc (todos). Từ 2026-11-30 (chủ hệ thống chốt): sheet
@@ -38,10 +44,12 @@ from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 from fastapi.responses import StreamingResponse
 
+from ..core import firebase_store
 from ..core.attendance_geo import detect_province, expand_place_abbreviations
 from ..core.auth import verify_session
 from ..core.db import execute, fetchall, fetchone, insert
 from .auth import _get_effective_permissions
+from .gps_attendance import ensure_gps_tables
 
 router = APIRouter(prefix="/api/attendance", tags=["attendance"])
 
@@ -53,32 +61,63 @@ EXPORT_LIMIT = 10000
 
 _UNION = """
     SELECT 'zalo' AS src, id, record_type, sender_name, sender_id AS sender_key,
-           group_name, title, content, place,
+           group_name, title, content, place, NULL::text AS dept,
            lat::float8 AS lat, lng::float8 AS lng, status,
            COALESCE(msg_at, created_at) AS created_at
     FROM zalo_records
     UNION ALL
     SELECT 'whatsapp' AS src, id, record_type, sender_name,
            COALESCE(NULLIF(sender_phone, ''), sender_name) AS sender_key,
-           group_name, title, content, place,
+           group_name, title, content, place, NULL::text AS dept,
            lat::float8 AS lat, lng::float8 AS lng, status,
            COALESCE(msg_at, created_at) AS created_at
     FROM wa_records
+    UNION ALL
+    SELECT 'app' AS src, (id * 2) AS id, 'checkin' AS record_type,
+           COALESCE(NULLIF(employee_name, ''), employee_code) AS sender_name,
+           employee_code AS sender_key,
+           CASE WHEN location_type = 'office' THEN 'App GPS - Văn phòng'
+                ELSE 'App GPS - Từ xa' END AS group_name,
+           COALESCE(NULLIF(office_name, ''), note, '') AS title,
+           COALESCE(NULLIF(note, ''), office_name, '') AS content,
+           COALESCE(NULLIF(office_name, ''), note, '') AS place,
+           NULLIF(department, '') AS dept,
+           check_in_lat::float8 AS lat, check_in_lng::float8 AS lng,
+           status, check_in AS created_at
+    FROM gps_attendance
+    UNION ALL
+    SELECT 'app' AS src, (id * 2 + 1) AS id, 'checkout' AS record_type,
+           COALESCE(NULLIF(employee_name, ''), employee_code) AS sender_name,
+           employee_code AS sender_key,
+           CASE WHEN location_type = 'office' THEN 'App GPS - Văn phòng'
+                ELSE 'App GPS - Từ xa' END AS group_name,
+           COALESCE(NULLIF(office_name, ''), note, '') AS title,
+           COALESCE(NULLIF(note, ''), office_name, '') AS content,
+           COALESCE(NULLIF(office_name, ''), note, '') AS place,
+           NULLIF(department, '') AS dept,
+           COALESCE(check_out_lat, check_in_lat)::float8 AS lat,
+           COALESCE(check_out_lng, check_in_lng)::float8 AS lng,
+           status, check_out AS created_at
+    FROM gps_attendance
+    WHERE check_out IS NOT NULL
 """
 
 _EVENT_COLS = """
     u.src, u.id, u.record_type, u.sender_name, u.sender_key, u.group_name,
     u.title, u.content, u.place, u.lat, u.lng, u.status, u.created_at,
-    e.employee_code AS employee_code, e.full_name AS employee_name,
-    e.department AS employee_department
+    COALESCE(e.employee_code,
+             CASE WHEN u.src = 'app' THEN u.sender_key END) AS employee_code,
+    e.full_name AS employee_name,
+    COALESCE(e.department, u.dept) AS employee_department
 """
 
 # Ánh xạ danh tính: (src, sender_key) -> employees.employee_code qua bảng
-# attendance_identities (trường dữ liệu chuẩn của nhân viên trong group).
+# attendance_identities; riêng nguồn 'app' đã có sẵn employee_code trong sender_key.
 _JOINS = """
     LEFT JOIN attendance_identities ai
       ON ai.source = u.src AND ai.sender_key = u.sender_key
-    LEFT JOIN employees e ON e.employee_code = ai.employee_code
+    LEFT JOIN employees e
+      ON e.employee_code = COALESCE(ai.employee_code, CASE WHEN u.src = 'app' THEN u.sender_key ELSE NULL END)
 """
 
 
@@ -108,6 +147,7 @@ def _auth(
     x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ) -> dict:
+    ensure_gps_tables()
     return _require_attendance_user(x_user_code, x_user_role, x_user_dept, x_user_token)
 
 
@@ -136,16 +176,60 @@ def _parse_day(value: str, field: str):
         raise HTTPException(400, f"{field} phải dạng YYYY-MM-DD")
 
 
+SOURCE_LABELS = {
+    "zalo": "Zalo",
+    "whatsapp": "WhatsApp",
+    "gps": "GPS",
+}
+UNASSIGNED_DEPT = "__unassigned__"
+
+
+def _norm_source(source: str) -> str:
+    """Chuẩn hoá tham số nguồn: GPS | Zalo | WhatsApp tách riêng tuyệt
+    đối, mỗi lần chỉ một nguồn. Rỗng = Zalo (kênh chính)."""
+    source = (source or "").strip().lower()
+    if source == "":
+        return "zalo"
+    if source in ("gps", "app"):
+        return "gps"
+    if source in ("zalo", "whatsapp"):
+        return source
+    raise HTTPException(400, "source phải là gps, zalo hoặc whatsapp")
+
+
+def _source_clause(source: str, col: str = "u.src"):
+    """Mệnh đề SQL lọc nguồn — chặn GPS ở tầng API, không chỉ ẩn frontend."""
+    src = _norm_source(source)
+    if src == "gps":
+        return f"{col} = 'app'", {}
+    return f"{col} = :source", {"source": src}
+
+
 def _build_filters(source: str, group_name: str, q: str, types: str,
-                   date_from: str, date_to: str):
+                   date_from: str, date_to: str, place: str = "",
+                   department: str = "", sender_key: str = ""):
     clauses = []
     params: dict = {}
-    source = (source or "").strip()
-    if source:
-        if source not in ("zalo", "whatsapp"):
-            raise HTTPException(400, "source phải là zalo hoặc whatsapp")
-        clauses.append("u.src = :source")
-        params["source"] = source
+    clause, src_params = _source_clause(source)
+    clauses.append(clause)
+    params.update(src_params)
+    place = (place or "").strip()
+    if place:
+        clauses.append(
+            "(u.place ILIKE :place OR u.title ILIKE :place "
+            "OR u.content ILIKE :place)"
+        )
+        params["place"] = f"%{place}%"
+    department = (department or "").strip()
+    if department == UNASSIGNED_DEPT:
+        clauses.append("COALESCE(e.department, u.dept) IS NULL")
+    elif department:
+        clauses.append("COALESCE(e.department, u.dept) = :department")
+        params["department"] = department
+    sender_key = (sender_key or "").strip()
+    if sender_key:
+        clauses.append("u.sender_key = :sender_key")
+        params["sender_key"] = sender_key
     group_name = (group_name or "").strip()
     if group_name:
         clauses.append("u.group_name = :group_name")
@@ -170,6 +254,9 @@ def _build_filters(source: str, group_name: str, q: str, types: str,
         clauses.append(f"u.record_type IN ({', '.join(placeholders)})")
     d_from = _parse_day(date_from, "date_from")
     d_to = _parse_day(date_to, "date_to")
+    if d_from and d_to and d_from > d_to:
+        raise HTTPException(
+            400, "Ngày bắt đầu không được lớn hơn ngày kết thúc")
     if d_from:
         clauses.append("(u.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= :date_from")
         params["date_from"] = d_from
@@ -380,9 +467,11 @@ def _fetch_visits(where: str, params: dict):
         f"""
         SELECT u.id, (u.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
                u.src, u.group_name, u.sender_key, u.sender_name,
-               e.employee_code AS employee_code,
+               COALESCE(e.employee_code,
+                        CASE WHEN u.src = 'app' THEN u.sender_key END)
+                   AS employee_code,
                e.full_name AS employee_name,
-               e.department AS employee_department,
+               COALESCE(e.department, u.dept) AS employee_department,
                u.record_type, u.place, u.lat, u.lng, u.created_at
         FROM ({_UNION}) u {_JOINS}
         WHERE {summary_where}
@@ -494,20 +583,73 @@ def _fetch_visits(where: str, params: dict):
     return visits
 
 
+@router.get("/filter-options")
+def list_filter_options(
+    source: str = "",
+    department: str = "",
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Danh mục lọc Phòng ban → User theo đúng một nguồn. Chọn phòng ban
+    thì users chỉ còn người thuộc phòng đó; chưa gán mã NV/phòng ban nằm
+    ở nhóm Chưa gán để không mất dữ liệu Zalo/WhatsApp."""
+    _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    clause, params = _source_clause(source)
+    senders = fetchall(
+        f"""
+        SELECT u.src, u.sender_key, MAX(u.sender_name) AS sender_name,
+               COALESCE(MAX(e.employee_code),
+                        CASE WHEN MAX(u.src) = 'app' THEN u.sender_key END)
+                   AS employee_code,
+               MAX(e.full_name) AS employee_name,
+               COALESCE(MAX(e.department), MAX(u.dept)) AS department,
+               COUNT(*) AS records, MAX(u.created_at) AS last_at
+        FROM ({_UNION}) u {_JOINS}
+        WHERE {clause}
+        GROUP BY u.src, u.sender_key
+        ORDER BY department NULLS LAST, sender_name
+        """,
+        params,
+    )
+    dept_counts: dict = {}
+    for row in senders:
+        key = row["department"] or UNASSIGNED_DEPT
+        dept_counts[key] = dept_counts.get(key, 0) + 1
+    departments = [
+        {"value": k, "label": "Chưa gán phòng ban" if k == UNASSIGNED_DEPT else k,
+         "users": c}
+        for k, c in sorted(dept_counts.items(),
+                           key=lambda kv: (kv[0] == UNASSIGNED_DEPT, kv[0]))
+    ]
+    department = (department or "").strip()
+    users = senders
+    if department == UNASSIGNED_DEPT:
+        users = [r for r in senders if not r["department"]]
+    elif department:
+        users = [r for r in senders if r["department"] == department]
+    return {"source": _norm_source(source), "departments": departments,
+            "users": users}
+
+
 @router.get("/groups")
 def list_groups(
+    source: str = "",
     x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
     x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
     x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ):
     _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    clause, params = _source_clause(source, col="src")
     rows = fetchall(
         f"SELECT src, group_name, COUNT(*) AS records FROM ({_UNION}) u "
+        f"WHERE {clause} "
         "GROUP BY src, group_name ORDER BY src ASC, group_name ASC",
-        {},
+        params,
     )
-    return {"data": rows}
+    return {"data": rows, "source": _norm_source(source)}
 
 
 @router.get("/events")
@@ -516,6 +658,9 @@ def list_events(
     group_name: str = "",
     q: str = "",
     types: str = "",
+    place: str = "",
+    department: str = "",
+    sender_key: str = "",
     date_from: str = "",
     date_to: str = "",
     page: int = 1,
@@ -528,7 +673,8 @@ def list_events(
     _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
     page = max(1, page)
     page_size = max(1, min(page_size, MAX_PAGE_SIZE))
-    where, params = _build_filters(source, group_name, q, types, date_from, date_to)
+    where, params = _build_filters(source, group_name, q, types, date_from,
+                                   date_to, place, department, sender_key)
     total_row = fetchone(
         f"SELECT COUNT(*) AS total FROM ({_UNION}) u {_JOINS} WHERE {where}", params
     )
@@ -542,6 +688,10 @@ def list_summary(
     source: str = "",
     group_name: str = "",
     q: str = "",
+    types: str = "",
+    place: str = "",
+    department: str = "",
+    sender_key: str = "",
     date_from: str = "",
     date_to: str = "",
     page: int = 1,
@@ -554,13 +704,63 @@ def list_summary(
     _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
     page = max(1, page)
     page_size = max(1, min(page_size, MAX_PAGE_SIZE))
-    where, params = _build_filters(source, group_name, q, "", date_from, date_to)
+    where, params = _build_filters(source, group_name, q, "", date_from,
+                                   date_to, "", department, sender_key)
     visits = _fetch_visits(where, params)
+    # Lọc loại sự kiện / địa điểm ở tầng lượt ghé (giữ nguyên cách gộp lượt,
+    # tên địa điểm hiển thị gồm cả tên địa điểm chuẩn khớp toạ độ).
+    type_list = [t.strip() for t in (types or "").split(",") if t.strip()]
+    for t in type_list:
+        if t not in ATTEND_TYPES:
+            raise HTTPException(400, f"types cho tổng hợp phải là {ATTEND_TYPES}")
+    if type_list:
+        count_key = {"checkin": "checkins", "checkout": "checkouts",
+                     "vitri": "vitris"}
+        visits = [v for v in visits
+                  if any(v[count_key[t]] > 0 for t in type_list)]
+    place_q = _unaccent((place or "").strip().lower())
+    if place_q:
+        visits = [
+            v for v in visits
+            if place_q in _unaccent(
+                f"{v.get('places') or ''} {v.get('province') or ''} "
+                f"{v.get('group_name') or ''}".lower())
+        ]
+    if _norm_source(source) == "gps" and visits:
+        ping_rows = fetchall(
+            """
+            SELECT employee_code,
+                   (recorded_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+                   COUNT(*) AS ping_count, MAX(recorded_at) AS last_ping_at
+            FROM gps_pings
+            GROUP BY employee_code, day
+            """,
+            {},
+        )
+        ping_map = {(r["employee_code"], str(r["day"])): r for r in ping_rows}
+        for v in visits:
+            pr = ping_map.get((v["sender_key"], str(v["day"])))
+            v["ping_count"] = int(pr["ping_count"]) if pr else 0
+            v["last_ping_at"] = pr["last_ping_at"] if pr else None
     total = len(visits)
+    by_source: dict = {}
+    for v in visits:
+        by_source[v["src"]] = by_source.get(v["src"], 0) + 1
+    stats = {
+        "visits": total,
+        "employees": len({(v["src"], v["sender_key"]) for v in visits}),
+        "events": sum(v["events"] for v in visits),
+        "checkins": sum(v["checkins"] for v in visits),
+        "checkouts": sum(v["checkouts"] for v in visits),
+        "vitris": sum(v["vitris"] for v in visits),
+        "pings": sum(v.get("ping_count", 0) for v in visits),
+        "by_source": by_source,
+    }
     start = (page - 1) * page_size
     return {
         "data": visits[start:start + page_size],
         "total": total, "page": page, "page_size": page_size,
+        "stats": stats, "source": _norm_source(source),
     }
 
 
@@ -710,6 +910,9 @@ def list_visit_events(
     group_name: str = "",
     q: str = "",
     types: str = "",
+    place: str = "",
+    department: str = "",
+    sender_key: str = "",
     date_from: str = "",
     date_to: str = "",
     page: int = 1,
@@ -722,7 +925,8 @@ def list_visit_events(
     _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
     page = max(1, page)
     page_size = max(1, min(page_size, MAX_PAGE_SIZE))
-    where, params = _build_filters(source, group_name, q, types, date_from, date_to)
+    where, params = _build_filters(source, group_name, q, types, date_from,
+                                   date_to, place, department, sender_key)
     feed = _fetch_visit_feed(where, params)
     total = len(feed)
     start = (page - 1) * page_size
@@ -746,6 +950,7 @@ def list_identities(
                STRING_AGG(DISTINCT group_name, '; ') AS groups,
                COUNT(*) AS records
         FROM ({_UNION}) u
+        WHERE u.src IN ('zalo', 'whatsapp')
         GROUP BY src, sender_key
         ORDER BY sender_name
         """,
@@ -940,7 +1145,8 @@ def list_locations(
         SELECT u.src, u.group_name, u.sender_key, u.place,
                u.lat, u.lng, u.created_at
         FROM ({_UNION}) u
-        WHERE u.record_type = 'vitri'
+        WHERE u.src IN ('zalo', 'whatsapp')
+          AND u.record_type = 'vitri'
           AND u.lat IS NOT NULL AND u.lng IS NOT NULL
           AND u.status <> 'huy'
         ORDER BY u.created_at DESC
@@ -951,7 +1157,8 @@ def list_locations(
         f"""
         SELECT u.src, u.group_name, u.sender_key, u.place, u.content, u.created_at
         FROM ({_UNION}) u
-        WHERE u.record_type IN ('checkin', 'checkout', 'thongbao')
+        WHERE u.src IN ('zalo', 'whatsapp')
+          AND u.record_type IN ('checkin', 'checkout', 'thongbao')
           AND u.status <> 'huy'
         """,
         {},
@@ -1049,6 +1256,12 @@ def create_location(
         "FROM attendance_locations WHERE id = :id",
         {"id": new_id},
     )
+    if row:
+        firebase_store.upsert_doc_async("gps_offices", str(row["id"]), {
+            "id": row["id"], "name": row["name"], "address": row.get("address") or "",
+            "latitude": float(row["lat"]), "longitude": float(row["lng"]),
+            "radius": int(row.get("radius_m") or 200), "aliases": row.get("aliases") or "",
+        })
     return {"success": True, "data": row}
 
 
@@ -1260,6 +1473,12 @@ def update_location(
         "FROM attendance_locations WHERE id = :id",
         {"id": location_id},
     )
+    if updated:
+        firebase_store.upsert_doc_async("gps_offices", str(updated["id"]), {
+            "id": updated["id"], "name": updated["name"], "address": updated.get("address") or "",
+            "latitude": float(updated["lat"]), "longitude": float(updated["lng"]),
+            "radius": int(updated.get("radius_m") or 200), "aliases": updated.get("aliases") or "",
+        })
     return {"success": True, "data": updated}
 
 
@@ -1277,6 +1496,7 @@ def delete_location(
     if not row:
         raise HTTPException(404, "Không tìm thấy địa điểm chuẩn")
     execute("DELETE FROM attendance_locations WHERE id = :id", {"id": location_id})
+    firebase_store.delete_doc_async("gps_offices", str(location_id))
     return {"success": True}
 
 
@@ -1473,6 +1693,9 @@ def export_xlsx(
     group_name: str = "",
     q: str = "",
     types: str = "",
+    place: str = "",
+    department: str = "",
+    sender_key: str = "",
     date_from: str = "",
     date_to: str = "",
     x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
@@ -1481,8 +1704,12 @@ def export_xlsx(
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ):
     _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
-    where, params = _build_filters(source, group_name, q, types, date_from, date_to)
+    where, params = _build_filters(source, group_name, q, types, date_from,
+                                   date_to, place, department, sender_key)
     event_rows = _fetch_events(where, params, EXPORT_LIMIT, 0)
+    src_norm = _norm_source(source)
+    src_label = SOURCE_LABELS[src_norm]
+    row_src_label = {"zalo": "Zalo", "whatsapp": "WhatsApp", "app": "GPS"}
 
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -1505,7 +1732,20 @@ def export_xlsx(
             cell.border = thin_border
             cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    scope_parts = [f"Group: {group_name}" if group_name else "Tất cả group"]
+    scope_parts = [f"Nguồn: {src_label}",
+                   f"Group: {group_name}" if group_name else "Tất cả group"]
+    if department:
+        scope_parts.append(
+            "Phòng ban: " + ("Chưa gán" if department == UNASSIGNED_DEPT
+                             else department))
+    if sender_key:
+        scope_parts.append(f"User: {sender_key}")
+    if types:
+        scope_parts.append(f"Loại: {types}")
+    if place:
+        scope_parts.append(f"Địa điểm: {place}")
+    if q:
+        scope_parts.append(f"Tìm: {q}")
     if date_from or date_to:
         scope_parts.append(f"Từ {date_from or '...'} đến {date_to or '...'}")
     scope = " | ".join(scope_parts)
@@ -1519,14 +1759,14 @@ def export_xlsx(
     ws = wb.active
     ws.title = "ChamCong"
     ws.sheet_properties.tabColor = "4472C4"
-    ws.merge_cells("A1:J1")
-    ws["A1"] = "THỐNG KÊ CHẤM CÔNG — ZALO & WHATSAPP"
+    ws.merge_cells("A1:K1")
+    ws["A1"] = f"THỐNG KÊ CHẤM CÔNG — {src_label.upper()}"
     ws["A1"].font = title_font
-    ws.merge_cells("A2:J2")
+    ws.merge_cells("A2:K2")
     ws["A2"] = f"{scope} | Ngày xuất: {exported_at}"
     ws["A2"].font = sub_font
     headers = [
-        "Ngày", "Giờ", "Nhân viên", "Mã NV", "Loại",
+        "Ngày", "Giờ", "Nguồn", "Nhân viên", "Mã NV", "Loại",
         "Nội dung", "Địa điểm", "Tỉnh / Thành phố", "Toạ độ", "Link bản đồ",
     ]
     for i, h in enumerate(headers, start=1):
@@ -1545,6 +1785,7 @@ def export_xlsx(
         values = [
             at.strftime("%d/%m/%Y") if at else "",
             at.strftime("%H:%M") if at else "",
+            row_src_label.get(row.get("src"), row.get("src") or ""),
             row.get("employee_name") or row["sender_name"],
             row.get("employee_code") or "",
             type_label.get(row["record_type"], row["record_type"]),
@@ -1558,30 +1799,30 @@ def export_xlsx(
             cell = ws.cell(row=r, column=i, value=v)
             cell.border = thin_border
         if coords:
-            coord_cell = ws.cell(row=r, column=9)
+            coord_cell = ws.cell(row=r, column=10)
             coord_cell.hyperlink = link
             coord_cell.font = link_font
-            link_cell = ws.cell(row=r, column=10)
+            link_cell = ws.cell(row=r, column=11)
             link_cell.hyperlink = link
             link_cell.font = link_font
         r += 1
-    for col, w in zip("ABCDEFGHIJ", [12, 8, 24, 10, 11, 40, 32, 20, 30, 44]):
+    for col, w in zip("ABCDEFGHIJK", [12, 8, 11, 24, 10, 11, 40, 32, 20, 30, 44]):
         ws.column_dimensions[col].width = w
     if r > 5:
-        ws.auto_filter.ref = f"A4:J{r - 1}"
+        ws.auto_filter.ref = f"A4:K{r - 1}"
     ws.freeze_panes = "A5"
 
     # ── Sheet 2: Chi tiết sự kiện ──
     ws2 = wb.create_sheet("SuKien")
     ws2.sheet_properties.tabColor = "70AD47"
-    ws2.merge_cells("A1:I1")
-    ws2["A1"] = "CHI TIẾT SỰ KIỆN — ZALO & WHATSAPP"
+    ws2.merge_cells("A1:J1")
+    ws2["A1"] = f"CHI TIẾT SỰ KIỆN — {src_label.upper()}"
     ws2["A1"].font = title_font
-    ws2.merge_cells("A2:I2")
+    ws2.merge_cells("A2:J2")
     ws2["A2"] = f"{scope} | Ngày xuất: {exported_at}"
     ws2["A2"].font = sub_font
     headers2 = [
-        "Thời gian", "Nhân viên", "Mã NV", "Loại",
+        "Thời gian", "Nguồn", "Nhân viên", "Mã NV", "Loại",
         "Tiêu đề / Nội dung", "Địa điểm", "Tỉnh / Thành phố", "Toạ độ", "Trạng thái",
     ]
     for i, h in enumerate(headers2, start=1):
@@ -1601,6 +1842,7 @@ def export_xlsx(
         content = row.get("title") or row.get("content") or ""
         values = [
             at.strftime("%d/%m/%Y %H:%M") if at else "",
+            row_src_label.get(row.get("src"), row.get("src") or ""),
             row.get("employee_name") or row["sender_name"],
             row.get("employee_code") or "",
             all_type_label.get(row["record_type"], row["record_type"]),
@@ -1614,17 +1856,17 @@ def export_xlsx(
             cell = ws2.cell(row=r, column=i, value=v)
             cell.border = thin_border
         if coords:
-            coord_cell = ws2.cell(row=r, column=8)
+            coord_cell = ws2.cell(row=r, column=9)
             coord_cell.hyperlink = f"https://www.google.com/maps?q={row['lat']},{row['lng']}"
             coord_cell.font = link_font
         r += 1
-    for col, w in zip("ABCDEFGHI", [17, 24, 10, 12, 52, 32, 20, 24, 11]):
+    for col, w in zip("ABCDEFGHIJ", [17, 11, 24, 10, 12, 52, 32, 20, 24, 11]):
         ws2.column_dimensions[col].width = w
 
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
-    fname = f"cham-cong-{date_from or 'all'}-{date_to or 'now'}.xlsx"
+    fname = f"cham-cong-{src_norm}-{date_from or 'all'}-{date_to or 'now'}.xlsx"
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

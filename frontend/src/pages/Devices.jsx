@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { formatVnDatesInText } from '../utils/date'
 import { Smartphone, Search, RefreshCw } from 'lucide-react'
 import api from '../services/api'
 import './Devices.css'
@@ -75,7 +76,7 @@ export default function Devices() {
               </div>
               <div className="dev-side">
                 <span className="dev-badge">App {r.app_version || '?'}</span>
-                <span className="dev-seen">{r.last_seen}</span>
+                <span className="dev-seen">{formatVnDatesInText(r.last_seen)}</span>
               </div>
             </div>
           ))}

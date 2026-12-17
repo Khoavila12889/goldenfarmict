@@ -1,12 +1,19 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, ArrowRight, ArrowLeft, Check, Mail, Lock, KeyRound, Server } from 'lucide-react'
-import { login, forgotPassword, verifyReset, setServerUrl, getServerOrigin, apiErrorMessage, isNativeApp } from '../services/api'
+import { login, forgotPassword, verifyReset, setServerUrl, getServerOrigin, apiErrorMessage, isNativeApp, getLoginBackground, apiUrl } from '../services/api'
 import { APP_VERSION } from '../version'
-import logoSrc from '../assets/logo.png'
+import logoSrc from '../assets/logo.webp'
 import './Login.css'
 
-const bgSrc = '/assets/backgroud.webp'
+// Nền login: mặc định desktop 2026 ngang, mobile ≤767px ảnh dọc 2027
+// Đinh Mùi (Login.css). Admin thay được ở Cài đặt hệ thống
+// (/admin/settings): metadata public /api/app/login-background trả URL
+// ảnh admin tải; cache localStorage để mở login không nháy nền cũ,
+// fetch nền mới chạy ngầm rồi cập nhật. Lỗi mạng → giữ cache/mặc định.
+function cachedLoginBg() {
+  try { return JSON.parse(localStorage.getItem('gf_login_bg') || 'null') || {} } catch { return {} }
+}
 
 // Chạy trên App Mobile đã build qua Capacitor/Cordova?
 const isNative = isNativeApp()
@@ -36,6 +43,30 @@ export default function Login() {
   const [fpMsg, setFpMsg] = useState('')
   const [fpMsgType, setFpMsgType] = useState('')
   const [fpLoading, setFpLoading] = useState(false)
+  const [loginBg, setLoginBg] = useState(cachedLoginBg)
+
+  useEffect(() => {
+    let alive = true
+    getLoginBackground().then(res => {
+      if (!alive) return
+      const data = res.data?.data || {}
+      const next = {}
+      for (const variant of ['desktop', 'mobile']) {
+        if (data[variant]?.custom && data[variant]?.url) next[variant] = apiUrl(data[variant].url)
+      }
+      setLoginBg(next)
+      try { localStorage.setItem('gf_login_bg', JSON.stringify(next)) } catch { /* noop */ }
+    }).catch(() => { /* giữ cache/mặc định */ })
+    return () => { alive = false }
+  }, [])
+
+  const loginBgStyle = {}
+  if (loginBg.desktop) loginBgStyle['--gf-login-bg-desktop'] = `url("${loginBg.desktop}")`
+  if (loginBg.mobile) {
+    loginBgStyle['--gf-login-bg-mobile'] = `url("${loginBg.mobile}")`
+    // Ảnh admin tải canh giữa; 36% chỉ dành cho chữ 2027 của ảnh mặc định
+    loginBgStyle['--gf-login-bg-mobile-pos'] = 'center'
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -129,18 +160,15 @@ export default function Login() {
   }
 
   return (
-    <div className="login-page" style={{ backgroundImage: `url(${bgSrc})` }}>
+    <div className="login-page" style={loginBgStyle}>
       <div className="login-overlay" />
 
-      <div className="login-logo">
-        <img src={logoSrc} alt="Golden Farm" />
-      </div>
-
       <div className="login-card">
+        <div className="login-logo">
+          <img src={logoSrc} alt="Golden Farm" />
+        </div>
         {!showForgot ? (
           <>
-            <h2 className="login-title">Đăng nhập</h2>
-
             {error && (
               <div className="login-error">{error}</div>
             )}
@@ -154,6 +182,11 @@ export default function Login() {
                     value={code}
                     onChange={e => setCode(e.target.value)}
                     autoFocus
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    enterKeyHint="next"
+                    aria-label="Mã nhân viên, username hoặc email"
                   />
               </div>
 
@@ -163,6 +196,9 @@ export default function Login() {
                   placeholder="Mật khẩu..."
                   value={password}
                   onChange={e => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  enterKeyHint="go"
+                  aria-label="Mật khẩu"
                 />
                 <button
                   type="button"
@@ -175,25 +211,24 @@ export default function Login() {
                 </button>
               </div>
 
-              <label className="login-remember">
-                <input
-                  type="checkbox"
-                  checked={remember}
-                  onChange={e => setRemember(e.target.checked)}
-                />
-                <span>Ghi nhớ</span>
-              </label>
+              <div className="login-row">
+                <label className="login-remember">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={e => setRemember(e.target.checked)}
+                  />
+                  <span>Ghi nhớ</span>
+                </label>
+                <button type="button" className="login-link-btn" onClick={openForgot}>
+                  <KeyRound size={14} /> Quên mật khẩu?
+                </button>
+              </div>
 
               <button type="submit" className="login-submit" disabled={loading}>
                 {loading ? 'Đang xử lý...' : <><ArrowRight size={18} /> Đăng nhập</>}
               </button>
             </form>
-
-            <div className="login-links">
-              <button type="button" className="login-link-btn" onClick={openForgot}>
-                <KeyRound size={14} /> Quên mật khẩu?
-              </button>
-            </div>
           </>
         ) : (
           <>
@@ -277,10 +312,8 @@ export default function Login() {
       </div>
 
       <div className="login-footer">
-        <div className="login-footer-tag">Một ngôi nhà an toàn cho toàn bộ dữ liệu của bạn</div>
-        <div style={{ marginTop: '.35rem', fontSize: '.78rem', opacity: .85 }}>
-          Version: {APP_VERSION}
-        </div>
+        <span className="login-footer-tag">Một ngôi nhà an toàn cho toàn bộ dữ liệu của bạn</span>
+        <span className="login-footer-version">Version {APP_VERSION}</span>
       </div>
     </div>
   )

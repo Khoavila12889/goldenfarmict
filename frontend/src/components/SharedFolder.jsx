@@ -3,7 +3,7 @@ import {
   FolderOpen, Folder, File, FileText, FileSpreadsheet, Image, Archive,
   ChevronRight, Home, Download, Loader2, AlertCircle, ArrowLeft, X
 } from 'lucide-react'
-import { getShareContents, getShareDownloadUrl, getShareArchiveUrl } from '../services/api'
+import { getShareContents, getShareDownloadUrl, getShareArchiveUrl, getShareThumbnailUrl } from '../services/api'
 import { useShareOnlyOffice } from '../hooks/useShareOnlyOffice'
 import ImageLightbox from './ImageLightbox'
 import './SharedFolder.css'
@@ -25,29 +25,21 @@ function getEntryThumbnailLink(entry) {
 }
 
 /**
- * URL Thumbnail xem trước nhỏ
+ * URL Thumbnail xem trước nhỏ (qua backend thumbnail cache + resize)
  */
 function buildShareThumbnailUrl(token, entry, size = 400) {
   if (!entry || !isImageFile(entry.name)) return null
   const thumb = getEntryThumbnailLink(entry)
-  if (thumb) {
-    return thumb.replace(/=s\d+(-c)?$/, `=s${size}`)
-  }
-  // Nếu không có API thumbnail riêng, dùng inline download
-  return getShareDownloadUrl(token, entry.path, entry.id || '', 'inline')
+  return getShareThumbnailUrl(token, entry.path, entry.id || '', size, thumb, entry.name)
 }
 
 /**
- * URL Ảnh gốc nét căng dành riêng cho Lightbox
+ * URL Ảnh nét cao dành riêng cho Lightbox
  */
 function buildShareFullImageUrl(token, entry) {
   if (!entry || !isImageFile(entry.name)) return null
   const thumb = getEntryThumbnailLink(entry)
-  if (thumb) {
-    // Tăng kích thước thumbnail của GDrive lên 2048px thay vì dùng inline download bị chậm
-    return thumb.replace(/=s\d+(-c)?$/, '=s2048')
-  }
-  return getShareDownloadUrl(token, entry.path, entry.id || '', 'inline')
+  return getShareThumbnailUrl(token, entry.path, entry.id || '', 1600, thumb, entry.name)
 }
 
 function getFileIcon(name, isDir) {

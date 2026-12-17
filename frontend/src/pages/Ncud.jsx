@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { formatVnDatesInText } from '../utils/date'
 import {
-  Search, Eye, Plus, X, ArrowUp, ArrowDown, Trash2,
+  Search, Eye, Plus, X, Upload, ArrowUp, ArrowDown, Trash2,
   Sparkles, Download, RefreshCw, Settings,
-  FlaskConical, Loader2, Printer, FileDown, Share2, Copy, Link2,
+  FlaskConical, Loader2, Share2, Copy, Link2, HelpCircle,
 } from 'lucide-react'
 import api, { apiErrorMessage, getServerOrigin } from '../services/api'
 import './Ncud.css'
@@ -500,6 +501,15 @@ export default function Ncud() {
   const [suggestReason, setSuggestReason] = useState('')
   const [suggesting, setSuggesting] = useState(false)
   const [preview, setPreview] = useState(null)
+  const previewRef = useRef(null)
+  const splitRef = useRef(null)
+  // Trên điện thoại, thẻ Xem trước / Tách KT-TM nằm dưới thanh thao tác
+  // dính đáy — bấm nút mà không cuộn tới thì tưởng nút không chạy.
+  useEffect(() => {
+    if (preview && previewRef.current) {
+      previewRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [preview])
   const [previewTab, setPreviewTab] = useState('menu')
   const [previewing, setPreviewing] = useState(false)
   const [logoUrl, setLogoUrl] = useState(null) // null: chưa tải, '': không có logo
@@ -508,12 +518,20 @@ export default function Ncud() {
   /* --- tách nguyên liệu --- */
   const [split, setSplit] = useState(null)
   const [splitting, setSplitting] = useState(false)
+  useEffect(() => {
+    if (split && splitRef.current) {
+      splitRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }, [split])
 
   /* --- xuất file --- */
   const [exMenu, setExMenu] = useState(true)
   const [exThuMua, setExThuMua] = useState(true)
   const [exXuatKho, setExXuatKho] = useState(true)
   const [exporting, setExporting] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const [preparedShare, setPreparedShare] = useState('')
+  const [copyingId, setCopyingId] = useState('')
 
   /* --- cài đặt (modal) --- */
   const [cfgOpen, setCfgOpen] = useState(false)
@@ -522,6 +540,13 @@ export default function Ncud() {
   const [cTuKhoa, setCTuKhoa] = useState('')
   const [cDongNghia, setCDongNghia] = useState('')
   const [savingCfg, setSavingCfg] = useState(false)
+  /* --- Settings báo cáo công việc: link sheet theo năm + quyền xem tổng --- */
+  const [wrSheetYear, setWrSheetYear] = useState(() => new Date().getFullYear() + 1)
+  const [wrSheetUrl, setWrSheetUrl] = useState('')
+  const [wrViewCodes, setWrViewCodes] = useState('')
+  const [wrBusy, setWrBusy] = useState('')
+  const [wrMsg, setWrMsg] = useState('')
+  const [wrErr, setWrErr] = useState('')
 
   const note = (ok) => { setError(''); setMsg(ok) }
   const fail = (e) => { setMsg(''); setError(apiErrorMessage(e)) }
@@ -544,6 +569,10 @@ export default function Ncud() {
     setCDiaDiem(c.dia_diem || '')
     setCTuKhoa(c.tu_khoa_hang_cty || '')
     setCDongNghia(c.tu_dong_nghia || '')
+    if (c.work_report) {
+      setWrViewCodes((c.work_report.view_all_codes || []).join(', '))
+      setWrSheetYear((c.work_report.current_year || new Date().getFullYear()) + 1)
+    }
   }, [])
 
   const loadAll = useCallback(async () => {
@@ -750,39 +779,31 @@ export default function Ncud() {
     finally { setPreviewing(false) }
   }
 
-  /* PDF của phiếu đang xem (server convert ngầm qua OnlyOffice):
-     'print' -> mở PDF ở tab mới để in ra máy in LAN; 'download' -> tải về. */
-  const [pdfBusy, setPdfBusy] = useState('')
-  async function doPdf(mode) {
-    if (!order.length) { setError('Order đang trống — thêm món trước khi tạo PDF.'); return }
-    setPdfBusy(mode); setError(''); setMsg('')
-    let win = null
-    if (mode === 'print') win = window.open('', '_blank')
+  /* Sao chép công thức dạng chữ sạch (máy chủ định dạng: bỏ tab, chuẩn
+     Unicode) để dán thẳng vào Zalo/WhatsApp không vỡ font/lệch cột. */
+  async function copyRecipe(r) {
+    setCopyingId(String(r.id)); setError(''); setMsg('')
     try {
-      const r = await api.post('/ncud/pdf', {
-        order,
-        loai: previewTab,
-        template_id: templateId,
-        bo_phan: boPhan.trim(),
-        dia_diem: diaDiem.trim(),
-        muc_dich: mucDich.trim(),
-        ngay_can: ngayCan.trim(),
-      }, { headers: ncudAuthHeaders(), responseType: 'blob' })
-      const url = URL.createObjectURL(r.data)
-      if (mode === 'print') {
-        if (win) win.location = url
-        else window.open(url, '_blank')
-        setTimeout(() => URL.revokeObjectURL(url), 60000)
-      } else {
-        const name = previewTab === 'menu' ? 'Menu.pdf'
-          : previewTab === 'thumua' ? 'PhieuMuaHang.pdf' : 'PhieuXuatKho.pdf'
-        const a = document.createElement('a')
-        a.href = url; a.download = name; a.click()
-        setTimeout(() => URL.revokeObjectURL(url), 4000)
-        note('Đã tải file PDF.')
+      const res = await api.get(
+        `/ncud/recipes/${encodeURIComponent(r.id)}/copy-text`,
+        { headers: ncudAuthHeaders() },
+      )
+      const text = res.data?.text || ''
+      if (!text) throw new Error('Công thức này chưa có nội dung để sao chép.')
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'; ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        ta.remove()
       }
-    } catch (e) { if (win) win.close(); fail(e) }
-    finally { setPdfBusy('') }
+      note('Đã sao chép công thức — dán vào Zalo/WhatsApp là gửi được.')
+    } catch (e) { fail(e) }
+    finally { setCopyingId('') }
   }
 
   /* Chia sẻ link: nội bộ cho user/phòng ban (mở link phải đăng nhập) +
@@ -800,6 +821,31 @@ export default function Ncud() {
       setMyShares(Array.isArray(r.data) ? r.data : [])
     } catch { /* danh sách link là phụ — lỗi thì bỏ qua */ }
   }
+
+  // Nút Back trên điện thoại đóng modal thay vì rời khỏi trang.
+  useEffect(() => {
+    if (!shareOpen) return undefined
+    window.history.pushState({ ncudModal: 'share' }, '')
+    const onPop = () => setShareOpen(false)
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [shareOpen])
+  function closeShare() {
+    setShareOpen(false)
+    if (window.history.state?.ncudModal === 'share') window.history.back()
+  }
+  useEffect(() => {
+    if (!cfgOpen) return undefined
+    window.history.pushState({ ncudModal: 'cfg' }, '')
+    const onPop = () => setCfgOpen(false)
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [cfgOpen])
+  function closeCfg() {
+    setCfgOpen(false)
+    if (window.history.state?.ncudModal === 'cfg') window.history.back()
+  }
+
   function openShare() {
     if (!order.length) { setError('Order đang trống — thêm món trước khi chia sẻ.'); return }
     setShareKind(previewTab); setShareAudience('internal'); setShareLink('')
@@ -888,7 +934,87 @@ export default function Ncud() {
     } finally { setExporting(false) }
   }
 
+  /* Chia sẻ qua ứng dụng trên điện thoại (Zalo/WhatsApp...), 2 bước:
+     bấm Chia sẻ -> tạo link nội bộ cho các phiếu đã tick; bấm Gửi ngay ->
+     mở bảng chia sẻ của hệ điều hành (giống chia sẻ từ Google/Zalo).
+     Không gửi thẳng file docx/xlsx được vì trình duyệt điện thoại chặn
+     chia sẻ loại file này từ trang web — người nhận mở link, xem phiếu
+     và tải đúng file Word/Excel trong đó. Tách 2 bước vì bảng chia sẻ
+     chỉ mở được ngay trong cú chạm của người dùng. */
+  async function doShareFiles() {
+    if (!order.length) { setError('Order đang trống — thêm món trước khi chia sẻ.'); return }
+    const kinds = [
+      exMenu && 'menu', exThuMua && 'thumua', exXuatKho && 'xuatkho',
+    ].filter(Boolean)
+    if (!kinds.length) { setError('Hãy tick ít nhất 1 phiếu muốn chia sẻ.'); return }
+    setSharing(true); setError(''); setMsg('')
+    try {
+      const origin = getServerOrigin() || window.location.origin
+      const labels = { menu: 'Menu', thumua: 'Phiếu mua hàng', xuatkho: 'Phiếu xuất kho' }
+      const lines = []
+      for (const kind of kinds) {
+        const r = await api.post('/ncud/shares', {
+          kind, audience: 'internal',
+          payload: {
+            order, template_id: templateId, khach: khach.trim(),
+            bo_phan: boPhan.trim(), dia_diem: diaDiem.trim(),
+            muc_dich: mucDich.trim(), ngay_can: ngayCan.trim(),
+          },
+        }, { headers: ncudAuthHeaders() })
+        lines.push(`${labels[kind]}: ${origin}${r.data.path}`)
+      }
+      setPreparedShare(lines.join('\n'))
+      note('Link đã sẵn sàng — bấm Gửi ngay để chọn Zalo/WhatsApp.')
+    } catch (e) { fail(e) }
+    finally { setSharing(false) }
+  }
+
+  function sendPreparedShare() {
+    if (!preparedShare) return
+    if (navigator.share) {
+      navigator.share({ title: 'Kho Công Thức', text: preparedShare })
+        .then(() => {
+          setPreparedShare('')
+          note('Đã gửi qua ứng dụng đã chọn. Người nhận mở link (đăng nhập nội bộ) để xem và tải file Word/Excel.')
+        })
+        .catch((e) => {
+          if (e && e.name === 'AbortError') return // hủy chọn, giữ link chờ gửi lại
+          setError('Không mở được bảng chia sẻ: ' + (e?.message || e))
+        })
+    } else {
+      navigator.clipboard?.writeText(preparedShare)
+      setPreparedShare('')
+      note('Đã sao chép link — dán vào Zalo/WhatsApp để gửi.')
+    }
+  }
+
+  // Order / ô tick / mẫu đổi -> link đã chuẩn bị không còn khớp, bỏ đi.
+  useEffect(() => { setPreparedShare('') },
+    [order, exMenu, exThuMua, exXuatKho, templateId])
+
   /* ---------------- Cài đặt ---------------- */
+  const [backupBusy, setBackupBusy] = useState(false)
+  async function downloadBackup() {
+    setBackupBusy(true); setError(''); setMsg('')
+    try {
+      const r = await api.get('/ncud/backup', {
+        headers: ncudAuthHeaders(), responseType: 'blob',
+      })
+      let filename = 'SaoLuuNCUD.zip'
+      const cd = r.headers?.['content-disposition'] || ''
+      const m = /filename="?([^";]+)"?/i.exec(cd)
+      if (m) filename = m[1]
+      const url = URL.createObjectURL(r.data)
+      const a = document.createElement('a')
+      a.href = url; a.download = filename
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 4000)
+      note('Đã tải bản sao lưu kho công thức + cài đặt.')
+    } catch (e) {
+      setError(await blobErrorMessage(e))
+    } finally { setBackupBusy(false) }
+  }
+
   async function saveConfig() {
     setSavingCfg(true); setError(''); setMsg('')
     try {
@@ -900,11 +1026,313 @@ export default function Ncud() {
       }, { headers: ncudAuthHeaders() })
       const c = await api.get('/ncud/config', { headers: ncudAuthHeaders() })
       applyConfig(c.data)
-      setCfgOpen(false)
+      closeCfg()
       note('Đã lưu cài đặt NCUD.')
     } catch (e) { fail(e) }
     finally { setSavingCfg(false) }
   }
+
+  async function saveWrSheetLink() {
+    setWrBusy('sheet'); setWrMsg(''); setWrErr('')
+    try {
+      const r = await api.post('/ncud/work-report/sheet-link', {
+        year: Number(wrSheetYear), url: wrSheetUrl.trim(),
+      }, { headers: ncudAuthHeaders() })
+      setWrMsg(r.data?.message || 'Đã gắn link sheet.')
+      setWrSheetUrl('')
+      const c = await api.get('/ncud/config', { headers: ncudAuthHeaders() })
+      applyConfig(c.data)
+    } catch (e) { setWrErr(apiErrorMessage(e)) }
+    finally { setWrBusy('') }
+  }
+
+  async function saveWrViewCodes() {
+    setWrBusy('view'); setWrMsg(''); setWrErr('')
+    try {
+      const r = await api.post('/ncud/work-report/view-all', {
+        codes: wrViewCodes,
+      }, { headers: ncudAuthHeaders() })
+      setWrViewCodes((r.data?.codes || []).join(', '))
+      setWrMsg('Đã lưu danh sách mã nhân viên được xem tổng báo cáo.')
+    } catch (e) { setWrErr(apiErrorMessage(e)) }
+    finally { setWrBusy('') }
+  }
+
+  /* Xem thử như nhân viên thường — chỉ riêng tài khoản Du, máy chủ
+     xác nhận mới trả preview_as_staff trong config. Bật = tạm tắt
+     quyền xem tổng của chính Du trên dashboard Báo Cáo Công Việc. */
+  async function toggleWrPreview(enabled) {
+    setWrBusy('preview'); setWrMsg(''); setWrErr('')
+    try {
+      const r = await api.post('/ncud/work-report/preview-as-staff', {
+        enabled,
+      }, { headers: ncudAuthHeaders() })
+      setWrMsg(r.data?.message || (enabled
+        ? 'Đã bật xem thử như nhân viên thường.'
+        : 'Đã tắt xem thử, trở lại xem tổng toàn đội.'))
+      const c = await api.get('/ncud/config', { headers: ncudAuthHeaders() })
+      applyConfig(c.data)
+    } catch (e) { setWrErr(apiErrorMessage(e)) }
+    finally { setWrBusy('') }
+  }
+
+/* Thông báo món mới tự cập nhật từ thư mục 2026 trên ổ Z (12/12/2026):
+     hiện phía trên ô tìm kiếm, bấm X là ẩn và nhớ đã xem trên máy này. */
+  const [newUpdates, setNewUpdates] = useState([])
+  const loadUpdates = useCallback(async () => {
+    try {
+      const seen = Number(localStorage.getItem('ncud_seen_update_id') || 0)
+      const r = await api.get('/ncud/updates', {
+        headers: ncudAuthHeaders(), params: { since_id: seen },
+      })
+      const rows = r.data?.updates || []
+      if (rows.length) setNewUpdates(rows)
+      else if (seen === 0 && r.data?.latest_id) {
+        // Lần đầu mở: không dội thông báo cũ, chỉ nhớ mốc hiện tại.
+        localStorage.setItem('ncud_seen_update_id', String(r.data.latest_id))
+      }
+    } catch { /* thông báo là phụ, lỗi thì im lặng */ }
+  }, [])
+  useEffect(() => { loadUpdates() }, [loadUpdates])
+  function dismissUpdates() {
+    const maxId = Math.max(0, ...newUpdates.map((u) => u.id || 0))
+    if (maxId) localStorage.setItem('ncud_seen_update_id', String(maxId))
+    setNewUpdates([])
+  }
+
+  /* Gửi công thức mới: kéo thả file, tự lưu đúng thư mục trên ổ Z,
+     quét ngay và chấm điểm so trùng (Du chốt 14/12/2026). */
+  const [upYear, setUpYear] = useState(
+    () => localStorage.getItem('ncud_up_year')
+      || `NGHIÊN CỨU ỨNG DỤNG ${new Date().getFullYear()}`)
+  const [upPerson, setUpPerson] = useState(
+    () => localStorage.getItem('ncud_up_person') || '')
+  const [upSub, setUpSub] = useState(
+    () => localStorage.getItem('ncud_up_sub') || '')
+  const [upBusy, setUpBusy] = useState(false)
+  const [upResult, setUpResult] = useState('')
+  const [dragOver, setDragOver] = useState(false)
+  const upFileRef = useRef(null)
+  const personDefault = (config?.nguoi_de_nghi || '').trim().split(' ').pop()?.toUpperCase() || ''
+  const personShown = upPerson || personDefault
+  async function uploadRecipeFile(file) {
+    if (!file) return
+    if (!file.name.toLowerCase().endsWith('.docx')) {
+      setError('Chỉ nhận file .docx. File .doc cũ hãy lưu lại thành .docx trong Word rồi gửi.')
+      return
+    }
+    setUpBusy(true); setError(''); setMsg(''); setUpResult('')
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('year_folder', upYear)
+      form.append('person_folder', personShown)
+      form.append('sub_folder', upSub)
+      // Dung fetch tho cho multipart: api (axios) mac dinh gan
+      // Content-Type application/json lam hong form file (loi 422).
+      const origin = getServerOrigin() || window.location.origin
+      const auth = ncudAuthHeaders()
+      const resp = await fetch(`${origin}/api/ncud/upload-recipe`, {
+        method: 'POST',
+        headers: {
+          'X-User-Code': auth['X-User-Code'],
+          'X-User-Role': auth['X-User-Role'],
+          'X-User-Token': auth['X-User-Token'],
+        },
+        body: form,
+      })
+      const data = await resp.json().catch(() => ({}))
+      if (!resp.ok) {
+        const detail = typeof data?.detail === 'string'
+          ? data.detail : 'Không gửi được file, thử lại giúp tôi.'
+        throw new Error(detail)
+      }
+      const r = { data }
+      localStorage.setItem('ncud_up_year', upYear)
+      localStorage.setItem('ncud_up_person', personShown)
+      localStorage.setItem('ncud_up_sub', upSub)
+      const lines = (r.data?.results || []).map((x) => {
+        if (x.action === 'new') return `✅ Đã thêm món mới ${x.dish} (${x.score_new} điểm)`
+        if (x.action === 'updated') return `✅ Đã cập nhật ${x.dish} (${x.score_new} điểm)`
+        if (x.action === 'replaced') return `✅ ${x.dish}: bản mới ${x.score_new} điểm đã thay bản cũ ${x.score_old} điểm`
+        if (x.action === 'better') return `ℹ️ ${x.dish}: công thức đã có bản hoàn thiện hơn (${x.score_old} điểm, bản gửi ${x.score_new} điểm) — không cập nhật vào kho`
+        return `ℹ️ ${x.dish}: đã có trong kho, bỏ qua bản trùng`
+      })
+      setUpResult(
+        `Đã lưu file vào ổ Z: ${r.data?.saved_path || ''}` +
+        (lines.length ? '\n' + lines.join('\n') : '') +
+        (r.data?.message ? '\n' + r.data.message : ''))
+      loadAll()
+      loadUpdates()
+    } catch (e) {
+      setError(typeof e?.message === 'string' && e.message
+        ? e.message : 'Không gửi được file, thử lại giúp tôi.')
+    } finally { setUpBusy(false) }
+  }
+
+useEffect(() => {
+    const onPaste = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea') return
+      const file = e.clipboardData?.files?.[0]
+      if (file) { e.preventDefault(); uploadRecipeFile(file) }
+    }
+    const prevent = (e) => e.preventDefault()
+    window.addEventListener('paste', onPaste)
+    window.addEventListener('dragover', prevent)
+    window.addEventListener('drop', prevent)
+    return () => {
+      window.removeEventListener('paste', onPaste)
+      window.removeEventListener('dragover', prevent)
+      window.removeEventListener('drop', prevent)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [upYear, upPerson, upSub, config])
+
+  /* ---------------- Hướng dẫn sử dụng: tour tương tác + trang chi tiết
+     Tour kiểu chơi game (Du đề xuất 14/12/2026): người dùng tự thao tác
+     theo hướng dẫn trên một món ví dụ, làm đúng bước mới qua bước tiếp.
+     Có nút "Làm giúp tôi" cho ai muốn xem nhanh. Khóa cuộn trang trong
+     lúc tour chạy để thẻ hướng dẫn không nhảy khỏi mục đang giới thiệu. */
+  const [manualOpen, setManualOpen] = useState(false)
+  const [tourStep, setTourStep] = useState(null)
+  const [tourRect, setTourRect] = useState(null)
+  const tourSteps = [
+    { sel: '[data-tour="search"]', title: '1. Tìm món',
+      body: 'Tôi đã nhập sẵn món ví dụ "trà đào". Bạn bấm nút Tìm giúp tôi nhé. Gõ không dấu cũng ra, nhiều món cách nhau bằng dấu phẩy.',
+      waitClick: 'Tìm',
+      help: () => [...document.querySelectorAll('.ncud-search-row button')]
+        .find((b) => b.textContent.includes('Tìm'))?.click() },
+    { sel: '[data-tour="search"]', title: '2. Mở công thức',
+      body: 'Có kết quả rồi. Bạn bấm vào một món bất kỳ trong danh sách để mở công thức.',
+      wait: () => [...document.querySelectorAll('button')]
+        .find((b) => b.textContent.includes('Thêm vào Order')),
+      help: () => {
+        const rows = [...document.querySelectorAll('.ncud-result-row')]
+        const orderText = document.querySelector('[data-tour="order"]')?.textContent || ''
+        const row = rows.find((r) => !orderText.includes(
+          r.querySelector('.ncud-result-name')?.textContent?.trim() || '§')) || rows[1] || rows[0]
+        row?.querySelector('.ncud-result-name')?.click()
+      } },
+    { sel: '[data-tour="search"]', title: '3. Sao chép và thêm vào Order',
+      body: 'Đây là công thức của món. Nút Sao chép lấy nội dung sạch dán thẳng vào Zalo. Giờ bạn bấm Thêm vào Order để làm phiếu thử.',
+      wait: () => {
+        const badge = document.querySelector('[data-tour="order"] .ncud-badge')
+        return badge && Number(badge.textContent) > (window.__ncudTourOrderBase || 0)
+      },
+      help: () => [...document.querySelectorAll('button')]
+        .find((b) => b.textContent.includes('Thêm vào Order'))?.click() },
+    { sel: '[data-tour="actionbar"]', title: '4. Xem trước phiếu',
+      body: 'Món đã vào Order. Thanh này để tick Menu, Phiếu mua hàng, Phiếu xuất kho. Bạn bấm Xem trước để kiểm tra nội dung phiếu.',
+      waitClick: 'Xem trước',
+      help: () => [...document.querySelectorAll('[data-tour="actionbar"] button')]
+        .find((b) => b.textContent.includes('Xem trước'))?.click() },
+    { sel: '[data-tour="preview"]', title: '5. Kiểm tra rồi mới xuất',
+      body: 'Đây là bản xem trước của món ví dụ. Ưng ý rồi mới bấm Xuất file ở thanh thao tác để tải Word/Excel đúng mẫu công ty, hoặc Chia sẻ để gửi link qua Zalo. File xuất ra luôn sửa được, điền đơn vị và số lượng bằng tay trước khi in. Tôi tự qua bước tiếp theo cho bạn xem.',
+      auto: 11000 },
+    { sel: '[data-tour="upload"]', title: '6. Gửi công thức mới',
+      body: 'Khi có công thức mới, kéo thả file .docx vào ô này, bấm Chọn file, hoặc copy file rồi nhấn Ctrl+V. File tự lưu đúng thư mục của bạn trên ổ Z và được quét ngay. Tôi làm mẫu kết quả ở dưới cho bạn hình dung.',
+      auto: 11000,
+      demo: () => setUpResult('Ví dụ kết quả gửi file:\nĐã lưu file vào ổ Z: /NGHIÊN CỨU ỨNG DỤNG 2026/THÀNH/TraDaoMau.docx\n✅ Đã thêm món mới TRÀ ĐÀO MẪU (92 điểm)') },
+    { sel: '[data-tour="score-result"]', title: '7. Chấm điểm và trùng món',
+      body: 'Công thức được chấm điểm hoàn thiện thang 100. Món mới vào kho ngay; trùng tên thì bản điểm cao hơn mới thay bản cũ, bản thấp hơn sẽ báo "công thức đã có bản hoàn thiện hơn" kèm điểm hai bản. Món mới hiện thông báo phía trên ô tìm kiếm.',
+      auto: 11000,
+      demo: () => setUpResult('Ví dụ kết quả gửi file:\nĐã lưu file vào ổ Z: /NGHIÊN CỨU ỨNG DỤNG 2026/THÀNH/TraDaoMau.docx\n✅ Đã thêm món mới TRÀ ĐÀO MẪU (92 điểm)') },
+    ...(config?.la_quan_tri ? [
+      { sel: '[data-tour="settings"]', title: '8. Cài đặt quản trị',
+        body: 'Nút Cài đặt chỉ tài khoản quản trị thấy: sửa từ khóa hàng công ty, từ đồng nghĩa nguyên liệu, và Tải bản sao lưu toàn bộ kho công thức về máy.',
+        auto: 11000 },
+    ] : []),
+  ]
+  function startTour() {
+    setManualOpen(false)
+    // Nhập sẵn món ví dụ vào ô tìm kiếm
+    const input = document.querySelector('.ncud-search-row input')
+    if (input) {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype, 'value').set
+      setter.call(input, 'trà đào')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const badge = document.querySelector('[data-tour="order"] .ncud-badge')
+    window.__ncudTourOrderBase = badge ? Number(badge.textContent) || 0 : 0
+    document.querySelector('.ncud-results')?.scrollTo(0, 0)
+    setHover(null)
+    setTourStep(0)
+  }
+  function endTour() {
+    setUpResult('')
+    setTourStep(null)
+    setTourRect(null)
+    localStorage.setItem('ncud_tour_seen', '1')
+  }
+  useEffect(() => {
+    if (!localStorage.getItem('ncud_tour_seen')) {
+      const t = setTimeout(startTour, 900)
+      return () => clearTimeout(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    if (tourStep === null) return
+    const step = tourSteps[tourStep]
+    if (!step) { endTour(); return }
+    const el = document.querySelector(step.sel)
+    if (!el) { setTourStep(tourStep + 1); return }
+    // Khóa cuộn trang: thẻ hướng dẫn đứng yên theo mục đang giới thiệu,
+    // chỉ tour mới cuộn tới mục tiếp theo.
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const measure = () => setTourRect(el.getBoundingClientRect())
+    measure()
+    const timers = [setTimeout(measure, 350), setTimeout(measure, 800)]
+    const tick = setInterval(measure, 250)
+    window.addEventListener('resize', measure)
+    // Bước làm mẫu: tự chạy ví dụ rồi tự qua bước tiếp
+    let autoTimer = null
+    if (step.auto) {
+      try { step.demo?.() } catch { /* bỏ qua */ }
+      autoTimer = setTimeout(() => {
+        setTourStep((s) => (s === tourStep ? s + 1 : s))
+      }, step.auto)
+    }
+    if (tourStep >= 3) setHover(null)
+    // Bước chờ đúng cú bấm nút (tránh ăn theo trạng thái có sẵn)
+    let clickHandler = null
+    if (step.waitClick) {
+      clickHandler = (e) => {
+        const btn = e.target.closest?.('button')
+        if (btn && btn.textContent.includes(step.waitClick)) {
+          document.removeEventListener('click', clickHandler, true)
+          setTimeout(() => setTourStep((s) => (s === tourStep ? s + 1 : s)), 1800)
+        }
+      }
+      document.addEventListener('click', clickHandler, true)
+    }
+    // Bước thao tác: làm đúng mới tự qua bước tiếp
+    let waitTick = null
+    if (step.wait) {
+      waitTick = setInterval(() => {
+        try {
+          if (step.wait()) {
+            clearInterval(waitTick)
+            setTimeout(() => setTourStep((s) => (s === tourStep ? s + 1 : s)), 1500)
+          }
+        } catch { /* chờ tiếp */ }
+      }, 400)
+    }
+    return () => {
+      document.body.style.overflow = prevOverflow
+      timers.forEach(clearTimeout)
+      clearInterval(tick)
+      if (waitTick) clearInterval(waitTick)
+      if (autoTimer) clearTimeout(autoTimer)
+      if (clickHandler) document.removeEventListener('click', clickHandler, true)
+      window.removeEventListener('resize', measure)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourStep])
 
   if (forbidden) {
     return (
@@ -930,21 +1358,104 @@ export default function Ncud() {
       {/* ----- Thanh công cụ (chỉ còn nút, tiêu đề + trạng thái đã chuyển vào Cài đặt) ----- */}
       <div className="ncud-topbar">
         <div className="ncud-topbar-right">
+          <button className="ncud-btn" onClick={() => setManualOpen(true)}>
+            <HelpCircle size={16} /> Hướng dẫn
+          </button>
           <button className="ncud-icon-btn" onClick={loadAll} title="Làm mới">
             <RefreshCw size={16} />
           </button>
-          <button className="ncud-btn" onClick={() => setCfgOpen(true)}>
-            <Settings size={16} /> Cài đặt
-          </button>
+          {config?.la_quan_tri && (
+            <button className="ncud-btn" onClick={() => setCfgOpen(true)} data-tour="settings">
+              <Settings size={16} /> Cài đặt
+            </button>
+          )}
         </div>
       </div>
 
       {msg && <div className="ncud-alert ncud-alert-ok">{msg}</div>}
       {error && <div className="ncud-alert ncud-alert-err">{error}</div>}
 
+      {newUpdates.length > 0 && (
+        <div className="ncud-alert ncud-alert-ok ncud-updates-banner">
+          <div style={{ flex: 1 }}>
+            <strong>🆕 Có món mới từ thư mục 2026:</strong>{' '}
+            {newUpdates.map((u) => u.kind === 'doc-manual'
+              ? `File ${u.dish_name} (.doc cũ, cần kiểm tra tay)`
+              : u.kind === 'better'
+                ? `${u.dish_name}: ${u.detail || 'công thức đã có bản hoàn thiện hơn'}`
+                : `${u.dish_name}${u.kind === 'updated' ? ' (đã cập nhật)' : ''}${u.kind === 'replaced' ? ' (bản mới hoàn thiện hơn đã thay bản cũ)' : ''}`
+            ).join(' • ')}
+          </div>
+          <button className="ncud-icon-btn" onClick={dismissUpdates} title="Đã xem">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {/* ----- Gửi công thức mới: kéo thả, tự lưu ổ Z + quét ngay ----- */}
+      <div className="ncud-card ncud-upload-card" data-tour="upload">
+        <h2 className="ncud-card-title"><Upload size={18} /> Gửi công thức mới</h2>
+        <div className="ncud-form-grid">
+          <div className="ncud-field">
+            <label>Người tạo</label>
+            <div className="ncud-readonly">{config?.nguoi_de_nghi || '—'}</div>
+          </div>
+          <div className="ncud-field">
+            <label>Thư mục năm</label>
+            <input className="ncud-input" value={upYear}
+              onChange={(e) => setUpYear(e.target.value)} />
+          </div>
+          <div className="ncud-field">
+            <label>Thư mục của tôi</label>
+            <input className="ncud-input" value={personShown}
+              onChange={(e) => setUpPerson(e.target.value)} />
+          </div>
+          <div className="ncud-field">
+            <label>Khách / sự kiện (không bắt buộc)</label>
+            <input className="ncud-input" value={upSub}
+              placeholder="Vd: Hội chợ Cà phê 2027"
+              onChange={(e) => setUpSub(e.target.value)} />
+          </div>
+        </div>
+        <p className="ncud-muted" style={{ margin: '8px 0' }}>
+          File sẽ lưu vào: {upYear} / {personShown}{upSub.trim() ? ` / ${upSub.trim()}` : ''}
+        </p>
+        <div
+          className={`ncud-dropzone${dragOver ? ' ncud-dropzone-over' : ''}`}
+          tabIndex={0}
+          onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault(); setDragOver(false)
+            uploadRecipeFile(e.dataTransfer.files?.[0])
+          }}
+          onPaste={(e) => {
+            const file = e.clipboardData?.files?.[0]
+            if (file) { e.preventDefault(); uploadRecipeFile(file) }
+          }}
+        >
+          {upBusy
+            ? <><Loader2 size={18} className="ncud-spin" /> Đang lưu vào ổ Z và quét công thức…</>
+            : <>
+                <span>Kéo thả file .docx vào đây, hoặc bấm vào ô này rồi nhấn Ctrl+V để dán file đã copy</span>
+                <button type="button" className="ncud-btn ncud-btn-sm"
+                  onClick={(e) => { e.stopPropagation(); upFileRef.current?.click() }}>
+                  Chọn file
+                </button>
+              </>}
+          <input ref={upFileRef} type="file" accept=".docx" hidden
+            onChange={(e) => { uploadRecipeFile(e.target.files?.[0]); e.target.value = '' }} />
+        </div>
+        {upResult && (
+          <div className="ncud-alert ncud-alert-ok" data-tour="score-result" style={{ whiteSpace: 'pre-line', marginTop: 10 }}>
+            {upResult}
+          </div>
+        )}
+      </div>
+
       {/* ----- Khu làm việc: Tìm món | Order ----- */}
       <div className="ncud-workspace">
-        <section className="ncud-card ncud-search-card">
+        <section className="ncud-card ncud-search-card" data-tour="search">
           <h2 className="ncud-card-title"><Search size={18} /> Tìm món</h2>
           <div className="ncud-search-row">
             <input
@@ -971,6 +1482,7 @@ export default function Ncud() {
                   key={String(r.id)}
                   onMouseEnter={(e) => showHover(r, e.currentTarget)}
                   onMouseLeave={scheduleHideHover}
+                  onClick={(e) => toggleHover(r, e.currentTarget)}
                 >
                   <span
                     className="ncud-result-name"
@@ -1013,6 +1525,13 @@ export default function Ncud() {
               )}
               <div className="ncud-hoverpop-foot">
                 <button
+                  className="ncud-btn ncud-hoverpop-copy"
+                  disabled={copyingId === hover.id}
+                  onClick={() => copyRecipe(hover.recipe)}
+                >
+                  <Copy size={16} /> {copyingId === hover.id ? 'Đang chép…' : 'Sao chép'}
+                </button>
+                <button
                   className="ncud-btn ncud-btn-primary ncud-hoverpop-add"
                   disabled={addingId === hover.id}
                   onClick={() => { const r = hover.recipe; setHover(null); addToOrder(r) }}
@@ -1024,7 +1543,7 @@ export default function Ncud() {
           )}
         </section>
 
-        <aside className="ncud-card ncud-order-card">
+        <aside className="ncud-card ncud-order-card" data-tour="order">
           <div className="ncud-order-head">
             <h2 className="ncud-card-title">
               Order <span className="ncud-badge">{order.length}</span>
@@ -1085,7 +1604,7 @@ export default function Ncud() {
       </div>
 
       {/* ----- Thanh thao tác (dính đáy) ----- */}
-      <div className="ncud-actionbar">
+      <div className="ncud-actionbar" data-tour="actionbar">
         <div className="ncud-checks">
           <label><input type="checkbox" checked={exMenu} onChange={(e) => setExMenu(e.target.checked)} /> Menu</label>
           <label><input type="checkbox" checked={exThuMua} onChange={(e) => setExThuMua(e.target.checked)} /> Phiếu mua hàng</label>
@@ -1109,13 +1628,22 @@ export default function Ncud() {
           <button className="ncud-btn ncud-btn-export" disabled={exporting || !order.length} onClick={doExport}>
             {exporting ? <><Loader2 size={16} className="ncud-spin" /> Đang xuất…</> : <><Download size={16} /> Xuất file</>}
           </button>
+          {preparedShare ? (
+            <button className="ncud-btn ncud-btn-share ncud-btn-primary" onClick={sendPreparedShare}>
+              <Share2 size={16} /> Gửi ngay
+            </button>
+          ) : (
+            <button className="ncud-btn ncud-btn-share" disabled={sharing || !order.length} onClick={doShareFiles}>
+              {sharing ? <><Loader2 size={16} className="ncud-spin" /> Đang chuẩn bị…</> : <><Share2 size={16} /> Chia sẻ</>}
+            </button>
+          )}
         </div>
       </div>
       {suggestReason && <p className="ncud-muted ncud-suggest-note">✨ {suggestReason}</p>}
 
       {/* ----- Kết quả tách KT / TM ----- */}
       {split && (
-        <div className="ncud-card">
+        <div className="ncud-card" ref={splitRef}>
           <h2 className="ncud-card-title">Nguyên liệu KT / TM</h2>
           <div className="ncud-two-col">
             <div>
@@ -1136,21 +1664,15 @@ export default function Ncud() {
 
       {/* ----- Xem trước ----- */}
       {preview && (
-        <div className="ncud-card">
+        <div className="ncud-card" ref={previewRef} data-tour="preview">
           <h2 className="ncud-card-title">Xem trước</h2>
           <div className="ncud-tabs">
             <button className={'ncud-btn' + (previewTab === 'menu' ? ' ncud-btn-primary' : '')} onClick={() => setPreviewTab('menu')}>Menu</button>
             <button className={'ncud-btn' + (previewTab === 'thumua' ? ' ncud-btn-primary' : '')} onClick={() => setPreviewTab('thumua')}>Phiếu mua hàng</button>
             <button className={'ncud-btn' + (previewTab === 'xuatkho' ? ' ncud-btn-primary' : '')} onClick={() => setPreviewTab('xuatkho')}>Phiếu xuất kho</button>
             <span className="ncud-tabs-spacer" />
-            <button className="ncud-btn" disabled={!!pdfBusy} onClick={() => doPdf('print')}>
-              {pdfBusy === 'print' ? <><Loader2 size={16} className="ncud-spin" /> Đang tạo PDF…</> : <><Printer size={16} /> In PDF</>}
-            </button>
-            <button className="ncud-btn" disabled={!!pdfBusy} onClick={() => doPdf('download')}>
-              {pdfBusy === 'download' ? <><Loader2 size={16} className="ncud-spin" /> Đang tạo PDF…</> : <><FileDown size={16} /> Tải PDF</>}
-            </button>
             <button className="ncud-btn" onClick={openShare}>
-              <Share2 size={16} /> Chia sẻ
+              <Link2 size={16} /> Chia sẻ link
             </button>
           </div>
           {preview.structured ? (
@@ -1182,9 +1704,15 @@ export default function Ncud() {
 
       {/* ----- Modal: Chia sẻ link ----- */}
       {shareOpen && (
-        <div className="ncud-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShareOpen(false) }}>
+        <div className="ncud-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) closeShare() }}>
           <div className="ncud-modal-card">
-            <h2><Share2 size={18} /> Chia sẻ phiếu</h2>
+            <h2>
+              <Share2 size={18} /> Chia sẻ phiếu
+              <span style={{ flex: 1 }} />
+              <button className="ncud-icon-btn" onClick={closeShare} aria-label="Đóng">
+                <X size={16} />
+              </button>
+            </h2>
             <div className="ncud-field">
               <label>Loại phiếu</label>
               <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
@@ -1228,10 +1756,10 @@ export default function Ncud() {
                 <label style={{ fontWeight: 600, fontSize: '.85rem' }}>Link đã tạo</label>
                 {myShares.map((s) => (
                   <div key={s.token} style={{ display: 'flex', gap: '.5rem', alignItems: 'center', padding: '.4rem 0', borderTop: '1px solid #e2e8f0', fontSize: '.85rem', flexWrap: 'wrap' }}>
-                    <span style={{ flex: 1, minWidth: 180 }}>
+                    <span style={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>
                       <b>{kindLabel(s.kind)}</b> • {s.audience === 'public' ? 'Công khai' : 'Nội bộ'} • {s.first_dish || '—'}{s.dish_count > 1 ? ` (+${s.dish_count - 1} món)` : ''}
                       <br />
-                      <span className="ncud-muted">{s.created_at}{s.expires_at ? ` • Hết hạn ${String(s.expires_at).slice(0, 10)}` : ''}{s.revoked ? ' • ĐÃ THU HỒI' : ''}</span>
+                      <span className="ncud-muted">{formatVnDatesInText(s.created_at)}{s.expires_at ? ` • Hết hạn ${formatVnDatesInText(String(s.expires_at).slice(0, 10))}` : ''}{s.revoked ? ' • ĐÃ THU HỒI' : ''}</span>
                     </span>
                     {!s.revoked && (
                       <>
@@ -1249,7 +1777,7 @@ export default function Ncud() {
 
       {/* ----- Modal: Cài đặt ----- */}
       {cfgOpen && (
-        <div className="ncud-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setCfgOpen(false) }}>
+        <div className="ncud-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) closeCfg() }}>
           <div className="ncud-modal-card">
             <h2><Settings size={18} /> Cài đặt NCUD</h2>
             <p className="ncud-muted" style={{ marginTop: 0 }}>📚 {statusChip}</p>
@@ -1275,8 +1803,82 @@ export default function Ncud() {
               <label>Từ đồng nghĩa nguyên liệu (mỗi dòng: tên khác =&gt; tên chuẩn)</label>
               <textarea className="ncud-input" rows={6} value={cDongNghia} onChange={(e) => setCDongNghia(e.target.value)} placeholder={'syrup => siro\nsirô => siro'} />
             </div>
+            <div className="ncud-field" style={{ marginTop: 16 }}>
+              <label>Sheet báo cáo công việc theo năm</label>
+              <div className="ncud-muted" style={{ marginBottom: 6 }}>
+                {(config?.work_report?.sheet_years || []).length
+                  ? 'Đã gắn: ' + config.work_report.sheet_years
+                      .map((y) => `năm ${y.year} (${y.masked})`).join(' · ')
+                  : 'Chưa gắn link sheet theo năm nào.'}
+                {' '}Dán link file năm mới từ tháng 12, sang năm mới dashboard tự chuyển sang.
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input className="ncud-input" type="number" style={{ width: 110 }}
+                  value={wrSheetYear} onChange={(e) => setWrSheetYear(e.target.value)}
+                  aria-label="Năm của sheet báo cáo" />
+                <input className="ncud-input" style={{ flex: '1 1 220px' }}
+                  value={wrSheetUrl} onChange={(e) => setWrSheetUrl(e.target.value)}
+                  placeholder="Dán link Google Sheets file báo cáo năm mới…" />
+                <button className="ncud-btn" disabled={wrBusy === 'sheet' || !wrSheetUrl.trim()}
+                  onClick={saveWrSheetLink}>
+                  {wrBusy === 'sheet'
+                    ? <><Loader2 size={16} className="ncud-spin" /> Đang kiểm tra…</>
+                    : 'Kiểm tra và lưu'}
+                </button>
+              </div>
+            </div>
+            <div className="ncud-field" style={{ marginTop: 12 }}>
+              <label>Mã nhân viên được xem tổng báo cáo công việc (cách nhau bằng dấu phẩy)</label>
+              <div className="ncud-muted" style={{ marginBottom: 6 }}>
+                Quản trị và admin luôn xem được tổng. Nhân viên thường chỉ xem việc của chính mình.
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input className="ncud-input" style={{ flex: '1 1 220px' }}
+                  value={wrViewCodes} onChange={(e) => setWrViewCodes(e.target.value)}
+                  placeholder="Nhập mã nhân viên của quản lý…" />
+                <button className="ncud-btn" disabled={wrBusy === 'view'}
+                  onClick={saveWrViewCodes}>
+                  {wrBusy === 'view'
+                    ? <><Loader2 size={16} className="ncud-spin" /> Đang lưu…</>
+                    : 'Lưu quyền xem tổng'}
+                </button>
+              </div>
+            </div>
+            {config?.work_report?.preview_as_staff?.available && (
+              <div className="ncud-field" style={{ marginTop: 12 }}>
+                <label>Xem thử như nhân viên thường</label>
+                <div className="ncud-muted" style={{ marginBottom: 6 }}>
+                  Riêng tài khoản của bạn: bật lên là tạm tắt quyền xem tổng,
+                  dashboard Báo Cáo Công Việc hiển thị đúng như nhân viên
+                  thường (chỉ việc của bạn). Tắt đi là xem tổng toàn đội trở lại.
+                  Trạng thái lưu trên máy chủ, web và điện thoại đồng bộ.
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button className="ncud-btn"
+                    disabled={wrBusy === 'preview'}
+                    onClick={() => toggleWrPreview(
+                      !config.work_report.preview_as_staff.enabled)}
+                    aria-pressed={!!config.work_report.preview_as_staff.enabled}
+                    style={config.work_report.preview_as_staff.enabled
+                      ? { background: '#b45309', borderColor: '#b45309', color: '#fff' }
+                      : undefined}>
+                    {wrBusy === 'preview'
+                      ? <><Loader2 size={16} className="ncud-spin" /> Đang đổi…</>
+                      : config.work_report.preview_as_staff.enabled
+                        ? 'Đang BẬT xem thử — bấm để tắt, xem tổng trở lại'
+                        : 'Đang TẮT — bấm để bật xem thử như nhân viên'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {wrMsg && <div className="ncud-alert ncud-alert-ok" style={{ marginTop: 10 }}>{wrMsg}</div>}
+            {wrErr && <div className="ncud-alert ncud-alert-err" style={{ marginTop: 10 }}>{wrErr}</div>}
             <div className="ncud-modal-actions">
-              <button className="ncud-btn" onClick={() => setCfgOpen(false)}>Đóng</button>
+              <button className="ncud-btn" disabled={backupBusy} onClick={downloadBackup}>
+                {backupBusy ? <><Loader2 size={16} className="ncud-spin" /> Đang tải…</> : <><Download size={16} /> Tải bản sao lưu</>}
+              </button>
+              <span style={{ flex: 1 }} />
+              <button className="ncud-btn" onClick={closeCfg}>Đóng</button>
               <button className="ncud-btn ncud-btn-primary" disabled={savingCfg} onClick={saveConfig}>
                 {savingCfg ? <><Loader2 size={16} className="ncud-spin" /> Đang lưu…</> : 'Lưu cài đặt'}
               </button>
@@ -1311,6 +1913,128 @@ export default function Ncud() {
               <button className="ncud-btn" onClick={() => setDishDlg(null)}>Đóng</button>
               <button className="ncud-btn" onClick={() => addDishesFromDialog(true)}>Thêm cả file</button>
               <button className="ncud-btn ncud-btn-primary" onClick={() => addDishesFromDialog(false)}>Thêm món đã chọn</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ----- Tour hướng dẫn từng bước ----- */}
+      {tourStep !== null && tourRect && tourSteps[tourStep] && (
+        <>
+          <div className="ncud-tour-highlight" style={{
+            top: tourRect.top - 6, left: tourRect.left - 6,
+            width: tourRect.width + 12, height: tourRect.height + 12,
+          }} />
+          <div className="ncud-tour-card" style={{
+            top: Math.max(12, Math.min(
+              tourRect.bottom + 240 < window.innerHeight
+                ? tourRect.bottom + 14
+                : tourRect.top - 230,
+              window.innerHeight - 240)),
+            left: Math.max(12, Math.min(tourRect.left, window.innerWidth - 372)),
+          }}>
+            <h3>{tourSteps[tourStep].title}</h3>
+            <p>{tourSteps[tourStep].body}</p>
+            <div className="ncud-tour-foot">
+              <div className="ncud-tour-dots">
+                {tourSteps.map((_, i) => (
+                  <span key={i} className={i === tourStep ? 'on' : ''} />
+                ))}
+              </div>
+              <span style={{ flex: 1 }} />
+              <button className="ncud-btn ncud-btn-sm" onClick={endTour}>Bỏ qua</button>
+              {(tourSteps[tourStep].wait || tourSteps[tourStep].waitClick) ? (
+                <button className="ncud-btn ncud-btn-sm ncud-btn-primary"
+                  onClick={() => tourSteps[tourStep].help?.()}>
+                  Làm giúp tôi
+                </button>
+              ) : (
+                <button className="ncud-btn ncud-btn-sm ncud-btn-primary"
+                  onClick={() => tourStep + 1 >= tourSteps.length
+                    ? endTour() : setTourStep(tourStep + 1)}>
+                  {tourStep + 1 >= tourSteps.length ? 'Hoàn thành' : 'Tiếp theo'}
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ----- Trang hướng dẫn chi tiết ----- */}
+      {manualOpen && (
+        <div className="ncud-modal-overlay"
+          onClick={(e) => { if (e.target === e.currentTarget) setManualOpen(false) }}>
+          <div className="ncud-modal-card ncud-manual-card">
+            <h2><HelpCircle size={18} /> Hướng dẫn Kho Công Thức</h2>
+            <button className="ncud-btn ncud-btn-primary" onClick={startTour}>
+              Chạy tour hướng dẫn từng bước
+            </button>
+
+            <h3>Tra cứu nhanh, nhất là trên điện thoại</h3>
+            <p>Gõ tên món vào ô Tìm món, gõ không dấu cũng ra. Tìm nhiều món
+              cùng lúc thì cách nhau bằng dấu phẩy. Bấm vào món để xem công
+              thức, bấm <strong>Sao chép</strong> rồi dán vào Zalo hoặc
+              WhatsApp là gửi được ngay cho khách.</p>
+
+            <h3>Làm phiếu cho khách</h3>
+            <p>Bấm <strong>Thêm vào Order</strong> cho từng món cần làm phiếu.
+              Điền thông tin phiếu: khách/sự kiện, mục đích sử dụng, ngày
+              cần. Tick chọn Menu, Phiếu mua hàng, Phiếu xuất kho, bấm
+              <strong> Xem trước</strong> kiểm tra, rồi <strong>Xuất
+              file</strong> tải Word/Excel đúng mẫu công ty. File xuất ra
+              luôn chỉnh sửa được, kiểm tra và điền đơn vị, số lượng bằng
+              tay trước khi in. Muốn gửi nhanh cho đồng đội thì bấm
+              <strong> Chia sẻ</strong>, chọn Zalo/WhatsApp, người nhận mở
+              link để xem và tải file.</p>
+            <p><strong>Tách KT/TM</strong> chia nguyên liệu thành hàng công
+              ty (KT) và hàng mua ngoài (TM) dựa trên từ khóa hàng công ty
+              trong Cài đặt. <strong>Gợi ý</strong> đề xuất mẫu Menu phù hợp
+              với khách/sự kiện đã điền.</p>
+
+            <h3>Gửi công thức mới</h3>
+            <p>Ở thẻ <strong>Gửi công thức mới</strong>: kiểm tra thư mục
+              năm và thư mục của bạn, gõ thêm khách/sự kiện nếu muốn tạo
+              thư mục con, rồi kéo thả file .docx vào ô, bấm Chọn file,
+              hoặc copy file trong máy tính rồi nhấn Ctrl+V. File tự lưu
+              đúng thư mục trên ổ Z, ví dụ NGHIÊN CỨU ỨNG DỤNG 2026 / THÀNH,
+              và được quét ngay vào kho. Không cần mở ổ Z, không lo dán
+              nhầm thư mục. File .doc cũ hãy lưu lại thành .docx trong
+              Word trước khi gửi.</p>
+            <p>Ngoài cách gửi trực tiếp, ứng dụng vẫn tự kiểm tra thư mục
+              NGHIÊN CỨU ỨNG DỤNG 2026 trên ổ Z mỗi 10 phút. File mới hoặc
+              file vừa sửa sẽ được quét, món mới hiện thông báo phía trên
+              ô tìm kiếm.</p>
+
+            <h3>Luật chấm điểm và trùng món</h3>
+            <p>Mỗi công thức được chấm điểm hoàn thiện thang 100: dòng Cost
+              rõ ràng 15 điểm, nguyên liệu có định lượng đầy đủ 30 điểm,
+              cách làm đủ bước 30 điểm, đủ mục theo mẫu vàng đúng thứ tự
+              15 điểm, trình bày sạch 10 điểm.</p>
+            <p>Món chưa có trong kho sẽ được thêm ngay. Trùng tên món đã có
+              thì so điểm: bản mới hơn bản cũ ít nhất 5 điểm mới thay thế,
+              bản cũ vẫn được giữ lại để khôi phục. Bản gửi điểm thấp hơn
+              sẽ không vào kho và ứng dụng báo "công thức đã có bản hoàn
+              thiện hơn" kèm điểm của hai bản. File không phải công thức
+              sẽ bị bỏ qua, không làm bẩn kho.</p>
+            <p>Muốn công thức đạt điểm cao: viết đủ Cost, nguyên liệu từng
+              dòng kèm định lượng, cách làm từng bước rõ ràng, theo đúng
+              mẫu công thức chuẩn của đội.</p>
+
+            <h3>Câu hỏi thường gặp</h3>
+            <p><strong>Gửi file xong không thấy món?</strong> Xem thông báo
+              kết quả ngay dưới ô kéo thả: có thể món đã có bản hoàn thiện
+              hơn, hoặc file không phải công thức. Thử tìm món theo tên
+              trong ô Tìm món.</p>
+            <p><strong>Sửa công thức đã gửi thì sao?</strong> Sửa file rồi
+              gửi lại đúng cách trên, món sẽ được cập nhật. Sửa trực tiếp
+              file trên ổ Z cũng được, ứng dụng tự quét trong vòng 10
+              phút.</p>
+            <p><strong>Ai sửa được Cài đặt?</strong> Chỉ tài khoản quản
+              trị. Từ khóa hàng công ty và từ đồng nghĩa là cài đặt chung
+              của cả đội, sửa một chỗ ảnh hưởng mọi phiếu xuất ra.</p>
+
+            <div className="ncud-modal-actions">
+              <button className="ncud-btn" onClick={() => setManualOpen(false)}>Đóng</button>
             </div>
           </div>
         </div>

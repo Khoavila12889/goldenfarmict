@@ -1,19 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { 
   LayoutDashboard, Users, Monitor, Key, Ticket, CheckCircle, 
   Settings, Calendar, Receipt, Folder, Shield, Menu, X, User, 
   Lock, Eye, EyeOff, CheckSquare, HelpCircle, Activity, MessageSquare,
-  CalendarOff, PenTool, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical, Smartphone
+  CalendarOff, Bot, PenTool, SlidersHorizontal, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical, Smartphone, MapPin,
 } from 'lucide-react'
-import { changePassword, getProfile, apiUrl } from '../services/api'
+import PhosphorDuotoneIcon from './PhosphorDuotoneIcon'
+import { changePassword, getProfile, getChatRooms, markChatPresenceOffline, apiUrl } from '../services/api'
 import { initPush } from '../services/push'
 import { reportDevice } from '../services/deviceReport'
 import { checkNativeUpdate } from '../services/appUpdate'
+import { initGpsBackgroundServices, stopAllGpsBackgroundServices } from '../services/gpsTracking'
+import { isGpsPlatformAllowed } from '../services/platform'
 import AppUpdateButton from './AppUpdate'
+import FeedbackBot from './FeedbackBot'
 import { driver } from 'driver.js'
 import 'driver.js/dist/driver.css'
-import logoSrc from '../assets/logo.png'
+import logoSrc from '../assets/logo.webp'
 
 const iconMap = {
   dashboard: LayoutDashboard,
@@ -40,12 +44,15 @@ const iconMap = {
   formulaPrint: Printer,
   formulaManage: FileSpreadsheet,
   backups: Archive,
+  adminSettings: SlidersHorizontal,
   orders: ShoppingCart,
   devices: Smartphone,
   reports: BarChart3,
   waRecords: BellRing,
   zaloRecords: BellRing,
   attendance: ClipboardCheck,
+  gpsAttendance: MapPin,
+  botDemo: Bot,
 }
 
 const allNavItems = [
@@ -53,9 +60,11 @@ const allNavItems = [
   { path: '/reports', label: 'Báo cáo', icon: 'reports', roles: ['head', 'deputy', 'admin'] },
   { path: '/wa-records', label: 'Thông báo WhatsApp', icon: 'waRecords', roles: ['admin'] },
   { path: '/zalo-records', label: 'Thông báo Zalo', icon: 'zaloRecords', roles: ['admin'] },
-  { path: '/attendance', label: 'Chấm công Zalo & WhatsApp', icon: 'attendance', roles: ['admin'] },
+  { path: '/attendance', label: 'Chấm công Zalo, WA & GPS', icon: 'attendance', roles: ['admin'] },
+  { path: '/cham-cong-gps', label: 'Chấm công GPS', icon: 'gpsAttendance', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/todos', label: 'Công việc (Todos)', icon: 'todos', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/chat', label: 'Chat', icon: 'chat', roles: ['user', 'head', 'deputy', 'admin'] },
+  { path: '/bot-demo', label: 'Trợ lý AI (demo)', icon: 'botDemo', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/mail', label: 'Mail', icon: 'mail', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/employees', label: 'Nhân viên', icon: 'employees', roles: ['head', 'deputy', 'admin'] },
   { path: '/equipment', label: 'Thiết bị', icon: 'equipment', roles: ['head', 'deputy', 'admin'] },
@@ -74,9 +83,7 @@ const allNavItems = [
   { path: '/salary-slip', label: 'Phiếu lương', icon: 'salary', roles: ['user', 'head', 'deputy', 'admin'] },
   { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin', roles: ['head', 'deputy', 'admin'] },
   { path: '/devices', label: 'Điện thoại nhân viên', icon: 'devices', roles: ['admin'] },
-  { path: '/permissions', label: 'Phân quyền', icon: 'permissions', roles: ['admin'] },
-  { path: '/monitor', label: 'Giám sát', icon: 'monitor', roles: ['admin'] },
-  { path: '/admin/backups', label: 'Backup dữ liệu', icon: 'backups', roles: ['admin'] },
+  { path: '/admin/settings', label: 'Cài đặt', icon: 'adminSettings', roles: ['admin'] },
   { path: '/help', label: 'Trợ giúp', icon: 'help', roles: ['user', 'head', 'deputy', 'admin'] },
 ]
 
@@ -104,15 +111,15 @@ const MODULE_MAP = {
   '/tools/drawio': 'drawio',
   '/formulas/print': 'factory-printing',
   '/formulas/manage': 'formula-management',
-  '/permissions': 'permissions',
-  '/monitor': 'monitor',
-  '/admin/backups': 'backups',
+  '/admin/settings': 'settings',
   '/help': 'help',
 }
 
 export default function Layout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [showUserPopup, setShowUserPopup] = useState(false)
+  const location = useLocation()
+  const [ncudOpen, setNcudOpen] = useState(() => location.pathname.startsWith('/ncud'))
   
   // States cho Topbar Auto-hide
   const [isTopbarVisible, setIsTopbarVisible] = useState(true)
@@ -140,7 +147,44 @@ export default function Layout() {
   )
 
   // Đăng ký nhận thông báo đẩy (FCM trên APK / Web Push trên web) — 1 lần
-  useEffect(() => { initPush() }, [])
+  useEffect(() => {
+    try { initPush() } catch { /* push lỗi không chặn app */ }
+    try { initGpsBackgroundServices() } catch { /* GPS nền lỗi không chặn app */ }
+    return () => { try { stopAllGpsBackgroundServices() } catch { /* noop */ } }
+  }, [])
+
+  // Badge tin chưa đọc ở tab Chat thanh đáy mobile (thay bong bóng chat
+  // nổi đã bỏ 2026-12-15): poll 30s khi màn ≤767px và tab đang hiện.
+  const [chatUnread, setChatUnread] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const refresh = async () => {
+      if (window.innerWidth > 767 || document.hidden) return
+      try {
+        const res = await getChatRooms()
+        const rooms = res.data?.data || []
+        const me = sessionStorage.getItem('user_code') || ''
+        const count = rooms.reduce((sum, room) => {
+          const explicit = Number(room.unread_count ?? room.unread ?? 0)
+          if (explicit > 0) return sum + explicit
+          const last = room.last_message
+          if (!last || last.sender_id === me || last.recalled_at) return sum
+          return sum + (Array.isArray(last.read_by) && last.read_by.includes(me) ? 0 : 1)
+        }, 0)
+        if (alive) setChatUnread(count)
+      } catch (_) { /* badge không hiện, tab Chat vẫn mở được */ }
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [location.pathname])
 
   // Báo thông tin điện thoại về server (IT bảo trì) — tối đa 1 lần/12 giờ
   useEffect(() => { reportDevice() }, [])
@@ -226,6 +270,13 @@ export default function Layout() {
     }
 
     const startSidebarTour = () => {
+      // Mobile (≤767px) không còn drawer: mọi module nằm ở Dashboard,
+      // tour đi thẳng Phiếu lương thay vì mở sidebar ẩn.
+      if (window.innerWidth <= 767) {
+        handleTourFinish()
+        navigate('/salary-slip')
+        return
+      }
       setIsSidebarOpen(true)
 
       setTimeout(() => {
@@ -261,6 +312,12 @@ export default function Layout() {
     }
 
     const showTimer = setTimeout(() => {
+      // Mobile: dashboard là app, hero là header (topbar ẩn ở route /)
+      // nên bỏ popover chào neo vào .bk-topbar, đi thẳng bước tiếp theo.
+      if (window.innerWidth <= 767) {
+        startSidebarTour()
+        return
+      }
       welcomeDriver = driver({
         animate: true,
         popoverClass: 'tour-popover',
@@ -302,10 +359,27 @@ export default function Layout() {
 
   // ─── HÀM KIỂM TRA QUYỀN TRUY CẬP MODULE CHUẨN RBAC ──────────────────
   function hasModuleAccess(path) {
-    if (path === '/' || path === '/help' || path === '/chat') return true
+    if (path === '/' || path === '/help' || path === '/chat' || path === '/bot-demo') return true
+    // Chấm công GPS chỉ APK Android / PWA iOS: desktop/web không hiện menu.
+    if (path === '/cham-cong-gps') {
+      if (!isGpsPlatformAllowed()) return false
+      if (userRole === 'admin') return true
+      const gpsPerms = userPerms !== null ? userPerms : (() => {
+        try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
+      })()
+      if (gpsPerms?.['gps-attendance'] !== undefined) return !!gpsPerms['gps-attendance']?.can_view
+      return ['user', 'head', 'deputy', 'admin'].includes(userRole)
+    }
     if (userRole === 'admin') return true
     if (path === '/ncud') return (userDepartment || '') === 'Nghiên cứu ứng dụng'
     if (path === '/permissions') return false
+    if (path === '/admin/settings') {
+      // Tổng hợp Chấm công GPS trong Cài đặt: attendance.can_edit được vào.
+      const sp = userPerms !== null ? userPerms : (() => {
+        try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
+      })()
+      return !!sp?.attendance?.can_edit
+    }
 
     const moduleKey = MODULE_MAP[path]
     if (!moduleKey) return false
@@ -316,7 +390,7 @@ export default function Layout() {
     })()
 
     if (perms && typeof perms === 'object') {
-      if (perms[moduleKey] !== undefined) return !!perms[moduleKey].can_view
+      if (perms[moduleKey] !== undefined) return !!perms[moduleKey]?.can_view
       // Được cấp module con hoặc "Reset mật khẩu" → cho vào trang Nhân viên
       if (path === '/employees') {
         const pr = perms['password-reset']
@@ -331,7 +405,9 @@ export default function Layout() {
     return navItem?.roles?.includes(userRole) ?? false
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    stopAllGpsBackgroundServices()
+    try { await markChatPresenceOffline() } catch { /* đăng xuất vẫn tiếp tục */ }
     sessionStorage.clear()
     try { localStorage.removeItem('gf_session') } catch { /* noop */ }
     navigate('/login')
@@ -378,7 +454,7 @@ export default function Layout() {
   function closeMenu() { setIsSidebarOpen(false) }
 
   return (
-    <div className={`layout ${!isTopbarVisible ? 'topbar-hidden' : ''}`}>
+    <div className={`layout ${!isTopbarVisible ? 'topbar-hidden' : ''} ${location.pathname === '/' ? 'is-dashboard' : ''}`}>
       <style>{`
         :root {
           --bk-primary: #0a5b35;
@@ -447,6 +523,7 @@ export default function Layout() {
         .bk-topbar-logo {
           height: 46px;
           width: auto;
+          aspect-ratio: 640 / 346;
           display: block;
           object-fit: contain;
         }
@@ -723,7 +800,82 @@ export default function Layout() {
           .user-popup-submit { min-height: 44px; }
           .main-content { padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 12px); }
         }
-        @media (max-width: 768px) {
+        /* ── Mobile ≤767px (2026-12-15): bỏ drawer trùng lặp ──
+           Mọi module đã nằm ở Dashboard (lưới icon theo nhóm) nên mobile
+           không còn hamburger/sidebar; điều hướng bằng thanh đáy toàn app
+           + bấm logo về Dashboard. Desktop ≥768px giữ nguyên drawer.
+           Dashboard mobile là app: hero là header duy nhất (logo 1 lần +
+           profile trong hero), topbar chung ẩn ở route / để hết trùng. */
+        .gf-mbottom { display: none; }
+        .bk-topbar-logo-btn {
+          background: none; border: none; padding: 0; cursor: pointer;
+          display: flex; align-items: center;
+          -webkit-tap-highlight-color: transparent;
+        }
+        @media (max-width: 767px) {
+          .bk-topbar-btn.menu-btn,
+          .bk-sidebar,
+          .bk-sidebar-overlay { display: none !important; }
+          /* Profile đã nằm trong dashboard (hàng avatar hero) + tab Tài
+             khoản ở thanh đáy: bỏ nút profile trùng trên topbar mobile.
+             Trang mobile khác vẫn giữ topbar logo (bấm về Dashboard). */
+          .bk-topbar-right .user-btn { display: none !important; }
+          /* Dashboard mobile là app mobile: hero là header duy nhất nên
+             ẩn hẳn topbar chung ở route / — hết trùng logo + profile.
+             Nội dung sát đỉnh, hero tự cộng safe-area. */
+          .layout.is-dashboard .bk-topbar,
+          .layout.is-dashboard .bk-topbar-trigger { display: none !important; }
+          .layout.is-dashboard .main-content,
+          .layout.is-dashboard.topbar-hidden .main-content {
+            margin-top: 0;
+            min-height: 100vh;
+          }
+          .main-content {
+            padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+          }
+          .gf-mbottom {
+            position: fixed; left: 0; right: 0; bottom: 0; z-index: 80;
+            display: grid; grid-template-columns: repeat(5, 1fr);
+            background: rgba(255,255,255,0.96);
+            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            border-top: 1px solid #e2e8f0;
+            padding: 8px 6px calc(8px + env(safe-area-inset-bottom, 0px));
+            font-family: 'Inter', system-ui, sans-serif;
+          }
+          .gf-mbottom-item {
+            display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+            gap: 3px; min-height: 52px; padding: 2px 0;
+            color: #64748b; text-decoration: none;
+            font-size: 11.5px; font-weight: 600; line-height: 1.15; text-align: center;
+            -webkit-tap-highlight-color: transparent;
+          }
+          .gf-mbottom-item.is-active { color: #0a5b35; font-weight: 800; }
+          .gf-mbottom-item.is-active::after {
+            content: ""; width: 5px; height: 5px; border-radius: 50%; background: #0a5b35;
+          }
+          .gf-mbottom-ai-btn {
+            width: 56px; height: 56px; border-radius: 50%;
+            margin-top: -30px;
+            display: flex; align-items: center; justify-content: center;
+            background: linear-gradient(150deg, #12965a 0%, #0a5b35 60%, #084729 100%);
+            color: #fff;
+            border: 4px solid #f4f7f6;
+            box-shadow: 0 10px 22px rgba(10,91,53,0.35);
+          }
+          .gf-mbottom-ai { color: #475569; }
+          .gf-mbottom a:focus-visible { outline: 3px solid #7ed957; outline-offset: 2px; }
+          .gf-mbottom-iconwrap { position: relative; display: flex; }
+          .gf-mbottom-badge {
+            position: absolute; top: -7px; right: -11px;
+            min-width: 18px; height: 18px; padding: 0 5px;
+            border-radius: 999px; background: #dc2626; color: #fff;
+            border: 2px solid #fff; box-sizing: border-box;
+            font-size: 10.5px; font-weight: 800; line-height: 1;
+            display: grid; place-items: center; pointer-events: none;
+          }
+        }
+        @media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+          .gf-mbottom * { transition: none !important; animation: none !important; }
         }
       `}</style>
 
@@ -739,7 +891,9 @@ export default function Layout() {
         </div>
 
         <div className="bk-topbar-center">
-          <img src={logoSrc} alt="GOLDENFARM ICT" className="bk-topbar-logo" />
+          <button type="button" className="bk-topbar-logo-btn" onClick={() => { closeMenu(); navigate('/') }} aria-label="Về Dashboard">
+            <img src={logoSrc} alt="GOLDENFARM ICT" className="bk-topbar-logo" />
+          </button>
         </div>
 
         <div className="bk-topbar-right">
@@ -758,7 +912,7 @@ export default function Layout() {
           {(() => {
             const groupOf = (path) => (
               ['/', '/todos', '/orders', '/bookings', '/nghiphep', '/reports', '/approvals', '/workflows'].includes(path) ? 0
-              : ['/chat', '/mail', '/tickets', '/wa-records', '/zalo-records', '/attendance'].includes(path) ? 1 : 2)
+              : ['/chat', '/bot-demo', '/mail', '/tickets', '/wa-records', '/zalo-records', '/attendance'].includes(path) ? 1 : 2)
             return [0, 1, 2].map(g => {
               const items = navItems.filter(item => groupOf(item.path) === g)
               if (!items.length) return null
@@ -766,6 +920,26 @@ export default function Layout() {
                 <div key={g} className="menu-group">
                   {items.map(item => {
                     const IconComp = iconMap[item.icon]
+                    if (item.path === '/ncud') {
+                      return (
+                        <div key="tro-ly-ncud" className="menu-subgroup">
+                          <div className="menu-item" style={{ fontWeight: 700, cursor: 'pointer' }}
+                            onClick={() => setNcudOpen(!ncudOpen)}>
+                            {IconComp && <IconComp size={18} />} TRỢ LÝ NCUD {ncudOpen ? '▾' : '▸'}
+                          </div>
+                          {ncudOpen && (<>
+                          <NavLink to="/ncud" end className={({ isActive }) => `menu-item${isActive ? ' active' : ''}`}
+                            onClick={closeMenu} data-tour="ncud" style={{ paddingLeft: 38 }}>
+                            Kho Công Thức
+                          </NavLink>
+                          <NavLink to="/ncud/bao-cao" className={({ isActive }) => `menu-item${isActive ? ' active' : ''}`}
+                            onClick={closeMenu} style={{ paddingLeft: 38 }}>
+                            Báo Cáo Công Việc
+                          </NavLink>
+                          </>)}
+                        </div>
+                      )
+                    }
                     return (
                       <NavLink
                         key={item.path}
@@ -934,6 +1108,37 @@ export default function Layout() {
       <main className="main-content">
         <Outlet />
       </main>
+
+      {/* Thanh đáy mobile toàn app (thay drawer): ẩn ở Chat/Trợ lý AI
+          vì hai trang này có ô nhập cố định ở đáy màn hình. */}
+      {!location.pathname.startsWith('/chat') && location.pathname !== '/bot-demo' && (
+        <nav className="gf-mbottom" aria-label="Điều hướng chính">
+          <NavLink to="/" end className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
+            <PhosphorDuotoneIcon name="dashboard" size={26} /><span>Dashboard</span>
+          </NavLink>
+          <NavLink to="/todos" className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
+            <PhosphorDuotoneIcon name="todos" size={26} /><span>Công việc</span>
+          </NavLink>
+          <NavLink to="/bot-demo" className="gf-mbottom-item gf-mbottom-ai">
+            <span className="gf-mbottom-ai-btn"><PhosphorDuotoneIcon name="ai" size={28} /></span>
+            <span>Trợ lý AI</span>
+          </NavLink>
+          <NavLink to="/chat" className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}
+            aria-label={chatUnread > 0 ? `Chat, ${chatUnread} phòng có tin chưa đọc` : 'Chat'}>
+            <span className="gf-mbottom-iconwrap">
+              <PhosphorDuotoneIcon name="chat" size={26} />
+              {chatUnread > 0 && <span className="gf-mbottom-badge">{chatUnread > 99 ? '99+' : chatUnread}</span>}
+            </span>
+            <span>Chat</span>
+          </NavLink>
+          <NavLink to="/profile" className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
+            <PhosphorDuotoneIcon name="profile" size={26} /><span>Tài khoản</span>
+          </NavLink>
+        </nav>
+      )}
+      {/* Mobile không còn bong bóng nổi: Chat ở thanh đáy, Góp ý trong
+          Tài khoản. Desktop giữ nút Góp ý góc dưới phải như cũ. */}
+      <FeedbackBot variant="desktop" />
     </div>
   )
 }

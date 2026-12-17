@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, RefreshCw, Download, Upload, MapPin, UserRound, Users, Speaker, LogIn, LogOut, CalendarDays, ClipboardList, Clock3, Link2, Unlink, Pencil, Trash2, Plus } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Search, RefreshCw, Download, Upload, MapPin, UserRound, Users, Speaker, LogIn, LogOut, CalendarDays, ClipboardList, Clock3, Link2, Unlink, Pencil, Trash2, Plus, RotateCcw, Navigation } from 'lucide-react'
 import {
-  apiErrorMessage, getAttendanceGroups, getAttendanceEvents, getAttendanceSummary, exportAttendanceXLSX,
+  apiErrorMessage, getAttendanceGroups, getAttendanceFilterOptions, getAttendanceEvents, getAttendanceSummary, exportAttendanceXLSX,
   getAttendanceIdentities, updateAttendanceIdentity, updateAttendanceVisitPlace,
   getAttendanceLocations, createAttendanceLocation, updateAttendanceLocation, deleteAttendanceLocation,
   importAttendanceLocationsXLSX, downloadAttendanceLocationsTemplate,
 } from '../services/api'
+import GpsAdminPanel from '../components/GpsAdminPanel'
+import { WorkBoard, ShiftAssignment, AttendanceSettings } from './AttendanceWork'
 import './Attendance.css'
 
 const TYPE_META = {
@@ -16,6 +19,15 @@ const TYPE_META = {
   thongbao: { label: 'Thông báo', cls: 'at-badge-thongbao', Icon: Speaker },
   vitri: { label: 'Vị trí', cls: 'at-badge-vitri', Icon: MapPin },
 }
+
+// Ba nguồn tách riêng tuyệt đối — mỗi lần lọc chỉ một nguồn, không trộn.
+const SOURCE_META = {
+  gps: { label: 'GPS', title: 'Chấm công GPS', cls: 'at-src-gps' },
+  zalo: { label: 'Zalo', title: 'Chấm công Zalo', cls: 'at-src-zalo' },
+  whatsapp: { label: 'WhatsApp', title: 'Chấm công WhatsApp', cls: 'at-src-whatsapp' },
+}
+const srcLabel = src => (src === 'app' ? 'GPS' : SOURCE_META[src]?.label || src || '')
+const srcCls = src => (src === 'app' ? 'at-src-gps' : SOURCE_META[src]?.cls || '')
 
 const STATUS_META = {
   moi: { label: 'Mới', cls: 'at-status-moi' },
@@ -77,7 +89,7 @@ const eventBreakdown = r => {
 const displayName = r => r.employee_name || r.sender_name
 const codeLine = r => r.employee_code
   ? `Mã ${r.employee_code}${r.employee_department ? ' · ' + r.employee_department : ''}`
-  : 'Tên Zalo · chưa gán mã NV'
+  : `Tên ${srcLabel(r.src)} · chưa gán mã NV`
 const empLabel = e => `${e.employee_code} — ${e.full_name}${e.department ? ' — ' + e.department : ''}`
 const parseCoords = raw => {
   const parts = String(raw || '').split(',').map(s => Number(s.trim()))
@@ -88,9 +100,20 @@ const parseCoords = raw => {
 const EMPTY_LOC_FORM = { id: null, name: '', address: '', coords: '', radius_m: 200, aliases: '' }
 
 export default function Attendance() {
-  const [view, setView] = useState('events')
+  const navigate = useNavigate()
+  const [view, setView] = useState('summary')
+  // Bộ lọc chuẩn: Nguồn (GPS | Zalo | WhatsApp tách riêng) → Phòng ban →
+  // User → Group (Zalo/WhatsApp) → Ngày → Loại → Địa điểm.
+  const [source, setSource] = useState('zalo')
+  const [department, setDepartment] = useState('')
+  const [senderKey, setSenderKey] = useState('')
+  const [departments, setDepartments] = useState([])
+  const [filterUsers, setFilterUsers] = useState([])
   const [groups, setGroups] = useState([])
   const [groupName, setGroupName] = useState('')
+  const [eventType, setEventType] = useState('')
+  const [place, setPlace] = useState('')
+  const [serverPlace, setServerPlace] = useState('')
   const [query, setQuery] = useState('')
   const [serverQuery, setServerQuery] = useState('')
   const [dateFrom, setDateFrom] = useState(todayStr())
@@ -98,6 +121,7 @@ export default function Attendance() {
   const [page, setPage] = useState(1)
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
+  const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -129,21 +153,49 @@ export default function Attendance() {
   const [importingLoc, setImportingLoc] = useState(false)
   const fileInputRef = useRef(null)
 
+  // Group chỉ thuộc nguồn đang chọn (GPS không có group).
   useEffect(() => {
-    getAttendanceGroups()
-      .then(res => setGroups(res.data.data || []))
+    if (source === 'gps') { setGroups([]); return }
+    getAttendanceGroups({ source })
+      .then(res => {
+        const list = res.data.data || []
+        setGroups(list)
+        setGroupName(prev => (list.some(g => g.group_name === prev) ? prev : ''))
+      })
       .catch(() => setGroups([]))
-  }, [])
+  }, [source])
+
+  // Phòng ban → User: đổi nguồn/phòng ban thì user không thuộc bị reset.
+  useEffect(() => {
+    getAttendanceFilterOptions({ source, department: department || undefined })
+      .then(res => {
+        setDepartments(res.data.departments || [])
+        const users = res.data.users || []
+        setFilterUsers(users)
+        setSenderKey(prev => (users.some(u => u.sender_key === prev) ? prev : ''))
+      })
+      .catch(() => { setDepartments([]); setFilterUsers([]) })
+  }, [source, department])
+
+  const dateError = dateFrom && dateTo && dateFrom > dateTo
+    ? 'Ngày bắt đầu không được lớn hơn ngày kết thúc.'
+    : ''
 
   const filters = useMemo(() => ({
-    group_name: groupName || undefined,
+    source,
+    department: department || undefined,
+    sender_key: senderKey || undefined,
+    group_name: source === 'gps' ? undefined : (groupName || undefined),
+    types: eventType || undefined,
+    place: serverPlace || undefined,
     q: serverQuery || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
-  }), [groupName, serverQuery, dateFrom, dateTo])
+  }), [source, department, senderKey, groupName, eventType, serverPlace, serverQuery, dateFrom, dateTo])
 
   const load = useCallback(async () => {
-    if (view === 'mapping' || view === 'locations') return
+    if (view !== 'events') return
+    if (dateError) { setError(dateError); setRows([]); setTotal(0); setStats(null); return }
     setLoading(true)
     try {
       const res = view === 'summary'
@@ -151,20 +203,43 @@ export default function Attendance() {
         : await getAttendanceEvents({ ...filters, page, page_size: pageSize })
       setRows(res.data.data || [])
       setTotal(res.data.total || 0)
+      setStats(res.data.stats || null)
       setError('')
     } catch (err) {
       setError(apiErrorMessage(err))
     } finally {
       setLoading(false)
     }
-  }, [view, filters, page])
+  }, [view, filters, page, dateError])
 
   useEffect(() => { load() }, [load])
 
   useEffect(() => {
-    const t = setTimeout(() => { setServerQuery(query); setPage(1) }, 400)
+    const t = setTimeout(() => { setServerQuery(query); setServerPlace(place); setPage(1) }, 400)
     return () => clearTimeout(t)
-  }, [query])
+  }, [query, place])
+
+  const changeSource = next => {
+    setSource(next)
+    setDepartment('')
+    setSenderKey('')
+    setGroupName('')
+    setPage(1)
+  }
+
+  const resetFilters = () => {
+    setDepartment('')
+    setSenderKey('')
+    setGroupName('')
+    setEventType('')
+    setPlace('')
+    setServerPlace('')
+    setQuery('')
+    setServerQuery('')
+    setDateFrom(todayStr())
+    setDateTo(todayStr())
+    setPage(1)
+  }
 
   const loadIdentities = useCallback(async () => {
     setMapLoading(true)
@@ -324,13 +399,14 @@ export default function Attendance() {
   const resetPage = fn => e => { fn(e.target.value); setPage(1) }
 
   const doExport = async () => {
+    if (dateError) { setError(dateError); return }
     setExporting(true)
     try {
       const res = await exportAttendanceXLSX(filters)
       const url = URL.createObjectURL(new Blob([res.data]))
       const a = document.createElement('a')
       a.href = url
-      a.download = `cham-cong-${dateFrom || 'all'}-${dateTo || 'now'}.xlsx`
+      a.download = `cham-cong-${source}-${dateFrom || 'all'}-${dateTo || 'now'}.xlsx`
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -399,9 +475,11 @@ export default function Attendance() {
           : (r.lat != null && r.lng != null)
             ? <a href={`https://www.google.com/maps?q=${r.lat},${r.lng}`} target="_blank" rel="noreferrer">Xem vị trí</a>
             : <span className="at-sub">Chưa có tên cửa hàng</span>}
-        <button className="at-icon-btn" title="Bổ sung / sửa tên cửa hàng" onClick={() => { setEditingPlace(key); setPlaceDraft(r.places || '') }}>
-          <Pencil size={13} />
-        </button>
+        {r.src !== 'app' && (
+          <button className="at-icon-btn" title="Bổ sung / sửa tên cửa hàng" onClick={() => { setEditingPlace(key); setPlaceDraft(r.places || '') }}>
+            <Pencil size={13} />
+          </button>
+        )}
       </span>
     )
   }
@@ -412,8 +490,13 @@ export default function Attendance() {
     <div className="at-page">
       <div className="at-header">
         <div>
-          <h1>Chấm công Zalo & WhatsApp</h1>
-          <p>Tổng hợp check-in, check-out và vị trí nhân viên gửi trong các group — theo nhân viên × ngày.</p>
+          <h1>{SOURCE_META[source].title}</h1>
+          <p>
+            Nguồn: <strong>{SOURCE_META[source].label}</strong> — tách riêng, không trộn nguồn khác.
+            {source === 'gps'
+              ? ' Dữ liệu từ app chấm công GPS (phiên + ping).'
+              : ' Check-in, check-out và vị trí nhân viên gửi trong group.'}
+          </p>
         </div>
         <div className="at-header-actions">
           <button
@@ -423,7 +506,7 @@ export default function Attendance() {
           >
             <RefreshCw size={15} className={loading || mapLoading || locLoading ? 'at-spin' : ''} /> Làm mới
           </button>
-          {view !== 'mapping' && view !== 'locations' && (
+          {view === 'events' && (
             <button className="at-btn at-btn-primary" onClick={doExport} disabled={exporting}>
               <Download size={15} /> {exporting ? 'Đang xuất...' : 'Xuất .xlsx'}
             </button>
@@ -436,32 +519,108 @@ export default function Attendance() {
         <button className={view === 'summary' ? 'at-tab-on' : ''} onClick={() => switchView('summary')}>Tổng hợp chấm công</button>
         <button className={view === 'mapping' ? 'at-tab-on' : ''} onClick={() => switchView('mapping')}>Gán mã NV</button>
         <button className={view === 'locations' ? 'at-tab-on' : ''} onClick={() => switchView('locations')}>Địa điểm chuẩn</button>
+        <button className={view === 'gps-admin' ? 'at-tab-on' : ''} onClick={() => switchView('gps-admin')}>Quản lý GPS & Firebase</button>
+        <button className={view === 'roster' ? 'at-tab-on' : ''} onClick={() => switchView('roster')}>Phân ca</button>
+        <button className={view === 'work-settings' ? 'at-tab-on' : ''} onClick={() => switchView('work-settings')}>Cài đặt chấm công</button>
       </div>
 
-      {view !== 'mapping' && view !== 'locations' && (
-        <div className="at-filters">
-          <select value={groupName} onChange={resetPage(setGroupName)}>
-            <option value="">Tất cả group</option>
-            {groups.map(g => (
-              <option key={`${g.src}-${g.group_name}`} value={g.group_name}>
-                {g.group_name} ({g.records})
-              </option>
+      {(view === 'events' || view === 'summary') && (
+        <div className="at-filter-box">
+          <div className="at-source-seg" role="tablist" aria-label="Nguồn chấm công">
+            {['gps', 'zalo', 'whatsapp'].map(key => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={source === key}
+                className={source === key ? `at-seg-on ${SOURCE_META[key].cls}` : ''}
+                onClick={() => changeSource(key)}
+              >
+                {SOURCE_META[key].label}
+              </button>
             ))}
-          </select>
-          <label className="at-date">Từ <input type="date" lang="vi" value={dateFrom} onChange={resetPage(setDateFrom)} /></label>
-          <label className="at-date">Đến <input type="date" lang="vi" value={dateTo} onChange={resetPage(setDateTo)} /></label>
-          <div className="at-search">
-            <Search size={15} />
-            <input placeholder="Tìm nhân viên, mã NV, nội dung, địa điểm..." value={query} onChange={e => setQuery(e.target.value)} />
+            <button
+              type="button"
+              className="at-seg-link"
+              title="Tổng hợp GPS chi tiết trong Cài đặt"
+              onClick={() => navigate('/admin/settings?tab=gps')}
+            >
+              <Navigation size={14} /> GPS trong Cài đặt
+            </button>
           </div>
+          <div className="at-filters">
+            <select
+              aria-label="Phòng ban"
+              value={department}
+              onChange={e => { setDepartment(e.target.value); setSenderKey(''); setPage(1) }}
+            >
+              <option value="">Tất cả phòng ban</option>
+              {departments.map(d => (
+                <option key={d.value} value={d.value}>{d.label} ({d.users} user)</option>
+              ))}
+            </select>
+            <select
+              aria-label="User / nhân viên"
+              value={senderKey}
+              onChange={resetPage(setSenderKey)}
+            >
+              <option value="">Tất cả user</option>
+              {filterUsers.map(u => (
+                <option key={`${u.src}-${u.sender_key}`} value={u.sender_key}>
+                  {u.employee_name || u.sender_name}
+                  {u.employee_code ? ` · Mã ${u.employee_code}` : ' · chưa gán mã'}
+                  {u.department ? ` · ${u.department}` : ''}
+                </option>
+              ))}
+            </select>
+            {source !== 'gps' && (
+              <select aria-label="Group" value={groupName} onChange={resetPage(setGroupName)}>
+                <option value="">Tất cả group {SOURCE_META[source].label}</option>
+                {groups.map(g => (
+                  <option key={`${g.src}-${g.group_name}`} value={g.group_name}>
+                    {g.group_name} ({g.records})
+                  </option>
+                ))}
+              </select>
+            )}
+            <label className="at-date">Từ <input type="date" lang="vi" value={dateFrom} onChange={resetPage(setDateFrom)} /></label>
+            <label className="at-date">Đến <input type="date" lang="vi" value={dateTo} onChange={resetPage(setDateTo)} /></label>
+            <select aria-label="Loại sự kiện" value={eventType} onChange={resetPage(setEventType)}>
+              <option value="">Tất cả loại</option>
+              <option value="checkin">Check-in</option>
+              <option value="checkout">Check-out</option>
+              <option value="vitri">Vị trí</option>
+            </select>
+            <div className="at-search at-place-search">
+              <MapPin size={15} />
+              <input placeholder="Địa điểm..." value={place} onChange={e => setPlace(e.target.value)} />
+            </div>
+            <div className="at-search">
+              <Search size={15} />
+              <input placeholder="Tìm tên, mã NV, nội dung..." value={query} onChange={e => setQuery(e.target.value)} />
+            </div>
+            <button type="button" className="at-btn at-reset-btn" onClick={resetFilters}>
+              <RotateCcw size={14} /> Xoá lọc
+            </button>
+          </div>
+          {dateError && <div className="at-error">{dateError}</div>}
         </div>
       )}
 
-      {view === 'mapping' ? (
+      {view === 'summary' ? (
+        <WorkBoard source={source} department={department} senderKey={senderKey}
+          dateFrom={dateFrom} dateTo={dateTo} query={serverQuery} />
+      ) : view === 'roster' ? (
+        <ShiftAssignment />
+      ) : view === 'work-settings' ? (
+        <AttendanceSettings />
+      ) : view === 'gps-admin' ? (
+        <GpsAdminPanel />
+      ) : view === 'mapping' ? (
         <>
           <div className="at-context">
             <div className="at-context-group">Gán mã nhân viên</div>
-            <div className="at-rule">Tên hiển thị trên Zalo thường thiếu họ tên đầy đủ. Gán 1 lần theo tài khoản người gửi — từ đó trang chấm công và file xuất dùng họ tên chuẩn + mã NV, và ô tìm kiếm lọc được theo mã NV / họ tên chuẩn.</div>
+            <div className="at-rule">Tên hiển thị trên Zalo/WhatsApp thường thiếu họ tên đầy đủ. Gán 1 lần theo tài khoản người gửi — từ đó trang chấm công và file xuất dùng họ tên chuẩn + mã NV, và ô tìm kiếm lọc được theo mã NV / họ tên chuẩn.</div>
           </div>
           {mapMsg && <div className="at-map-msg">{mapMsg}</div>}
           {error && <div className="at-error">{error}</div>}
@@ -717,11 +876,26 @@ export default function Attendance() {
       ) : (
         <>
           <div className="at-context">
-            <div className="at-context-group">{groupName || 'Tất cả group'}</div>
-            <div className="at-context-sub">
-              {fmtDayInput(dateFrom)} → {fmtDayInput(dateTo)} · {total} {view === 'summary' ? 'lượt ghé' : 'mục'}
+            <div className="at-context-group">
+              <span className={`at-src-chip ${SOURCE_META[source].cls}`}>{SOURCE_META[source].label}</span>{' '}
+              {source === 'gps' ? 'Phiên chấm công GPS' : (groupName || `Tất cả group ${SOURCE_META[source].label}`)}
             </div>
-            {view === 'summary' && (
+            <div className="at-context-sub">
+              {fmtDayInput(dateFrom)} → {fmtDayInput(dateTo)} · {total} {view === 'summary' ? 'lượt' : 'mục'}
+              {department ? ` · ${department === '__unassigned__' ? 'Chưa gán phòng ban' : department}` : ''}
+            </div>
+            {view === 'summary' && stats && (
+              <div className="at-kpi-row">
+                <span><strong>{stats.employees}</strong> nhân viên</span>
+                <span><strong>{stats.checkins}</strong> check-in</span>
+                <span><strong>{stats.checkouts}</strong> check-out</span>
+                {source === 'gps'
+                  ? <span><strong>{stats.pings || 0}</strong> ping GPS</span>
+                  : <span><strong>{stats.vitris}</strong> vị trí</span>}
+                <span><strong>{stats.events}</strong> sự kiện</span>
+              </div>
+            )}
+            {view === 'summary' && source !== 'gps' && (
               <div className="at-rule">Mỗi lượt ghé cửa hàng = 1 dòng: các tin cách nhau dưới 45 phút gộp chung 1 lượt. Tên cửa hàng bấm nút bút chì để bổ sung/sửa. Chi tiết từng tin theo giờ xem ở tab Chi tiết sự kiện.</div>
             )}
           </div>
@@ -738,15 +912,17 @@ export default function Attendance() {
                 <table className="at-table">
                   <thead>
                     <tr>
-                      <th>Ngày</th><th>Nhân viên</th>
+                      <th>Ngày</th><th>Nguồn</th><th>Nhân viên</th>
                       <th>Giờ</th>
                       <th>Số tin</th><th>Địa điểm</th>
+                      {source === 'gps' && <th>Ping GPS</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map(r => (
                       <tr key={`${r.day}-${r.src}-${r.group_name}-${r.sender_key}-${r.visit_no}`}>
                         <td className="at-nowrap">{fmtDay(r.day)}</td>
+                        <td><span className={`at-src-chip ${srcCls(r.src)}`}>{srcLabel(r.src)}</span></td>
                         <td>
                           <div><UserRound size={13} /> {displayName(r)}</div>
                           <div className="at-sub">{codeLine(r)}</div>
@@ -757,6 +933,12 @@ export default function Attendance() {
                           <div>{renderPlace(r)}</div>
                           {r.province && <div className="at-sub">{r.province}</div>}
                         </td>
+                        {source === 'gps' && (
+                          <td className="at-nowrap">
+                            {r.ping_count || 0} ping
+                            {r.last_ping_at && <div className="at-sub">cuối {fmtTime(r.last_ping_at)}</div>}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -776,7 +958,11 @@ export default function Attendance() {
                       <div><label>Giờ</label><strong>{fmtVisitTime(r)}</strong></div>
                     </div>
                     <div className="at-sum-foot">
+                      <span className={`at-src-chip ${srcCls(r.src)}`}>{srcLabel(r.src)}</span>
                       <span>{r.events} tin ghi nhận: {eventBreakdown(r)}</span>
+                      {source === 'gps' && (
+                        <span>{r.ping_count || 0} ping{r.last_ping_at ? ` · cuối ${fmtTime(r.last_ping_at)}` : ''}</span>
+                      )}
                       <span>
                         <MapPin size={13} /> {renderPlace(r)}
                         {r.province ? ` · ${r.province}` : ''}
@@ -791,6 +977,7 @@ export default function Attendance() {
               {rows.map(ev => (
                 <article key={`e-${ev.src}-${ev.id}`} className="at-card">
                   <div className="at-card-top">
+                    <span className={`at-src-chip ${srcCls(ev.src)}`}>{srcLabel(ev.src)}</span>
                     <TypeBadge type={ev.record_type} />
                     <span className={`at-status ${STATUS_META[ev.status]?.cls || ''}`}>{STATUS_META[ev.status]?.label || ev.status}</span>
                     <span className="at-card-time"><Clock3 size={13} /> {fmtDateTime(ev.created_at)}</span>

@@ -1616,3 +1616,848 @@
   border-color: #e2e8f0;
   color: #1e293b;
 }
+
+/* ─── Tài liệu mobile UI/UX lại (2026-12-15, OTA 1.0.124) ─────────
+   Chỉ ≤767px; desktop ≥768px giữ nguyên. Thẻ thấp gọn 2 cột, icon
+   folder Phosphor Duotone lớn không bị che, hành động phụ gom vào
+   nút ⋮ mở action sheet, toolbar 2 hàng chính + 1 hàng phụ mỏng. */
+.doc-card-more,
+.doc-row-more { display: none; }
+.doc-breadcrumb-home,
+.doc-bc-item {
+  background: none; border: none; font: inherit; cursor: pointer;
+}
+.doc-list-folder-icon { display: inline-flex; flex-shrink: 0; }
+@media (min-width: 768px) {
+  .doc-card.doc-card-image .doc-card-name,
+  .doc-card.doc-card-image .doc-card-meta { display: none !important; }
+}
+
+@media (max-width: 767px) {
+  .doc-wrap {
+    padding: 0 10px calc(104px + env(safe-area-inset-bottom, 0px));
+    background: #f4f7f6;
+  }
+  .doc-sticky-top {
+    margin: 0 -10px 0;
+    padding: 8px 10px 8px;
+    background: rgba(244, 247, 246, 0.97);
+    box-shadow: 0 6px 14px -12px rgba(15, 23, 42, 0.35);
+  }
+
+  /* Hàng 1: breadcrumb + nút + */
+  .doc-sticky-top .doc-header {
+    min-height: 44px; margin-bottom: 8px; gap: 8px;
+  }
+  .doc-header-left { min-width: 0; flex: 1; }
+  .doc-header-left h2 { font-size: 1.15rem; }
+  .doc-wrap.in-drive .doc-breadcrumb-inline { gap: 2px; }
+  .doc-breadcrumb-home {
+    width: 44px; height: 44px; flex: 0 0 44px;
+    align-items: center; justify-content: center;
+    border-radius: 12px; color: #475569;
+  }
+  .doc-bc-sep { flex: 0 0 auto; }
+  .doc-bc-item {
+    height: 44px; display: inline-flex; align-items: center;
+    padding: 0 4px; font-size: 0.95rem; max-width: 46vw;
+  }
+  .doc-bc-item.active { font-size: 1.02rem; font-weight: 700; letter-spacing: 0.01em; }
+  .doc-header-right .doc-btn {
+    width: 44px; height: 44px; border-radius: 12px;
+  }
+
+  /* Hàng 2: search + tải lên + tạo thư mục; hàng phụ: view/⋮/segmented */
+  .doc-sticky-top .doc-toolbar { gap: 8px; }
+  .doc-toolbar-actions { gap: 8px; }
+  .doc-search-wrap-mini {
+    height: 44px; border-radius: 12px; padding: 0 4px 0 12px;
+    background: #fff; border-color: #dbe4df;
+  }
+  .doc-search-mini-icon { width: 18px; height: 18px; }
+  .doc-search-mini-input { font-size: 16px; height: 44px; }
+  .doc-search-mini-clear {
+    width: 44px; height: 44px; flex: 0 0 44px; border-radius: 10px;
+  }
+  .doc-toolbar-actions .doc-btn {
+    height: 44px; min-width: 44px; border-radius: 12px; padding: 0 10px;
+  }
+  .doc-toolbar-actions > .doc-view-toggle:not([role="group"]) {
+    height: 44px; border-radius: 12px; padding: 0; background: #e8efec;
+  }
+  .doc-view-btn { width: 44px; height: 44px; border-radius: 12px; }
+  .doc-view-btn.active { box-shadow: inset 0 0 0 1px #cfe0d7; }
+  .doc-more-wrap .doc-btn { height: 44px; min-width: 44px; background: #fff; border: 1px solid #dbe4df; }
+  .doc-more-menu { border-radius: 14px; padding: 6px; min-width: 210px; }
+  .doc-more-menu button { min-height: 48px; font-size: 0.92rem; border-radius: 10px; }
+  .doc-toolbar-actions > .doc-view-toggle[role="group"] {
+    height: 44px; padding: 2px; background: #e8efec;
+  }
+  .doc-toolbar-actions > .doc-view-toggle[role="group"] .doc-btn {
+    height: 40px; padding: 0 13px; font-size: 0.86rem; font-weight: 600;
+  }
+
+  /* Lưới thẻ: 2 cột, thấp gọn, đều nhau */
+  .doc-root-view { padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+  .doc-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    padding: 12px 0 16px !important;
+  }
+  .doc-wrap.image-folder .doc-card-grid { gap: 10px !important; padding: 12px 0 16px !important; }
+  .doc-card {
+    height: 150px !important;
+    min-height: 150px !important;
+    padding: 12px !important;
+    border-radius: 16px !important;
+    border-color: #e3eae6 !important;
+    justify-content: flex-start !important;
+    align-items: stretch !important;
+    text-align: left;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .doc-card:active { transform: scale(0.985); border-color: #b9d4c5 !important; }
+  .doc-card-icon {
+    height: 58px !important;
+    border-radius: 12px !important;
+    background: #f1f5f3 !important;
+    flex: 0 0 58px;
+  }
+  .doc-card-dir .doc-card-icon { background: #fdf6e3 !important; }
+  .doc-card-icon svg { width: 48px !important; height: 48px !important; }
+  .doc-card-name {
+    text-align: left !important;
+    font-size: 0.86rem !important;
+    line-height: 1.32;
+    margin-top: 9px !important;
+    min-height: 2.64em;
+    word-break: break-word;
+  }
+  .doc-card-meta {
+    text-align: left !important;
+    font-size: 0.72rem !important;
+    color: #7c8a83 !important;
+    margin-top: 3px;
+  }
+  .doc-card-back { align-items: stretch !important; }
+  .doc-card-back .doc-card-name { text-align: left !important; }
+
+  /* Ảnh: thumbnail phủ vùng icon, tên/meta hiện như thẻ thường */
+  .doc-card.doc-card-image {
+    height: 150px !important; padding: 12px !important; border-radius: 16px !important;
+  }
+  .doc-card.doc-card-image .doc-card-icon {
+    height: 58px !important; flex: 0 0 58px; border-radius: 12px !important;
+  }
+  .doc-card.doc-card-image .doc-card-icon::after { content: none; }
+  .doc-card.doc-card-image .doc-card-name,
+  .doc-card.doc-card-image .doc-card-meta { display: block !important; }
+  .doc-card-thumb { border-radius: 12px !important; }
+
+  /* Bỏ nút nổi che icon; chỉ còn ⋮ 44px góc thẻ */
+  .doc-card-preview,
+  .doc-card-share,
+  .doc-card-download,
+  .doc-card-delete { display: none !important; }
+  .doc-card-more {
+    display: flex; align-items: center; justify-content: center;
+    position: absolute; top: 6px; right: 6px;
+    width: 44px; height: 44px; padding: 0;
+    border: none; border-radius: 12px;
+    background: transparent; color: #64748b; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .doc-card-more:active { background: rgba(10, 91, 53, 0.1); color: #0a5b35; }
+
+  /* Skeleton khớp thẻ thật */
+  .doc-card-skeleton { gap: 0; }
+  .doc-card-skeleton .skeleton:first-child { width: 100% !important; height: 58px !important; border-radius: 12px !important; }
+
+  /* List: hàng 68px, icon trái, tên/meta giữa, ⋮ phải */
+  .doc-grid {
+    border-radius: 16px; border-color: #e3eae6;
+    margin-top: 12px;
+  }
+  .doc-grid-row {
+    min-height: 68px; padding: 8px 6px 8px 12px;
+    row-gap: 1px; align-items: center;
+  }
+  .doc-col-name { gap: 12px; flex: 1 1 auto; }
+  .doc-col-name > svg { width: 30px; height: 30px; }
+  .doc-list-thumb-wrap { width: 44px; height: 44px; border-radius: 10px; }
+  .doc-entry-name {
+    font-size: 0.92rem; font-weight: 600; line-height: 1.3;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    white-space: normal !important; overflow: hidden !important;
+  }
+  .doc-col-date, .doc-col-size {
+    font-size: 0.74rem; color: #7c8a83; padding-left: 56px;
+  }
+  .doc-col-size { padding-left: 0; }
+  .doc-col-actions { width: 44px; flex: 0 0 44px; }
+  .doc-row-action { display: none !important; }
+  .doc-row-more {
+    display: flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; padding: 0;
+    border: none; border-radius: 12px;
+    background: transparent; color: #64748b; cursor: pointer;
+  }
+  .doc-row-more:active { background: rgba(10, 91, 53, 0.1); color: #0a5b35; }
+  .doc-back-row { min-height: 56px; }
+  .doc-back-row .doc-back-link { font-size: 0.95rem; font-weight: 600; }
+
+  /* Trạng thái trống/lỗi gọn */
+  .doc-grid-state {
+    margin-top: 12px; padding: 36px 18px; border-radius: 16px;
+    border-color: #e3eae6; color: #7c8a83;
+  }
+  .doc-grid-state .doc-btn { min-height: 44px; padding: 0 18px; border-radius: 12px; }
+
+  /* Action sheet đáy màn hình */
+  .doc-sheet-backdrop {
+    position: fixed; inset: 0; z-index: 90;
+    background: rgba(15, 23, 42, 0.45);
+  }
+  .doc-context-menu.doc-action-sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 91;
+    width: auto; max-width: none;
+    border-radius: 20px 20px 0 0;
+    padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -12px 36px rgba(15, 23, 42, 0.25);
+    animation: docSheetUp 0.18s ease-out;
+  }
+  @keyframes docSheetUp {
+    from { transform: translateY(24px); opacity: 0.6; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  .doc-sheet-head {
+    display: flex; flex-direction: column; gap: 2px;
+    padding: 10px 10px 12px; border-bottom: 1px solid #eef2f0; margin-bottom: 6px;
+  }
+  .doc-sheet-title {
+    font-size: 0.98rem; font-weight: 700; color: #0f172a;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .doc-sheet-meta { font-size: 0.78rem; color: #7c8a83; }
+  .doc-action-sheet .doc-context-menu-item {
+    display: flex; align-items: center; gap: 12px;
+    width: 100%; min-height: 52px; padding: 0 10px;
+    border: none; background: none; border-radius: 12px;
+    font: inherit; font-size: 0.95rem; color: #1e293b;
+    text-align: left; cursor: pointer;
+  }
+  .doc-action-sheet .doc-context-menu-item:active { background: #eef5f1; }
+  .doc-action-sheet .doc-context-menu-danger { color: #dc2626; }
+
+  /* Focus rõ cho bàn phím/switch */
+  .doc-wrap button:focus-visible,
+  .doc-card:focus-visible,
+  .doc-search-wrap-mini:focus-within {
+    outline: 3px solid rgba(126, 217, 87, 0.85);
+    outline-offset: 2px;
+  }
+  .doc-search-wrap-mini:focus-within { outline-offset: 0; border-color: #0a5b35; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .doc-card, .doc-context-menu.doc-action-sheet { transition: none; animation: none; }
+    .doc-card:active { transform: none; }
+  }
+}
+
+/* ─── Tài liệu mobile logic Google Drive (2026-12-15, OTA 1.0.125) ──
+   Cấu trúc cứng chống vỡ theo độ dài tên/ngày:
+   List  = [icon 40 | tên 2 dòng + meta dưới tên | ⋮ 44 cố định phải]
+   Grid  = preview vừa phải + hàng chân [icon nhỏ | tên/meta | ⋮ 44]
+   Desktop ≥768px: wrapper mới display:contents, giao diện giữ nguyên. */
+.doc-card-foot,
+.doc-card-foot-main,
+.doc-entry-main { display: contents; }
+.doc-card-foot-icon,
+.doc-entry-meta,
+.doc-card-more-spacer { display: none; }
+.doc-list-icon-slot {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.doc-card-skeleton .doc-card-foot-main .skeleton { display: block; }
+button.doc-context-menu-item {
+  width: 100%; border: none; background: none; font: inherit; text-align: left;
+}
+
+@media (max-width: 767px) {
+  /* Toolbar gọn: breadcrumb+ / search+tải+tạo / view+⋮+segmented */
+  .doc-sticky-top { padding: 6px 10px 8px; }
+  .doc-sticky-top .doc-header { margin-bottom: 6px; }
+  .doc-sticky-top .doc-toolbar { padding-bottom: 0; }
+  .doc-toolbar-actions { gap: 6px; }
+  .doc-toolbar-actions::after { order: 3; }
+  .doc-search-wrap-mini { flex: 1 1 100px; min-width: 0; }
+  .doc-toolbar-actions > div:not(.doc-view-toggle):not(.doc-more-wrap) { gap: 6px !important; }
+  .doc-toolbar-actions > .doc-view-toggle[role="group"] { margin-left: auto; }
+  .doc-toolbar-actions > .doc-view-toggle[role="group"] .doc-btn { padding: 0 11px; }
+
+  /* ── List: lưới 2 cột cứng, ⋮ không bao giờ wrap ── */
+  .doc-grid { margin-top: 10px; }
+  .doc-grid-header { display: none !important; }
+  .doc-grid-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+    height: 68px;
+    min-height: 68px;
+    padding: 6px 4px 6px 10px;
+    flex-wrap: nowrap;
+  }
+  .doc-back-row { height: 56px; min-height: 56px; }
+  .doc-col-name {
+    display: flex; align-items: center; gap: 10px;
+    min-width: 0; overflow: hidden; flex: none;
+  }
+  .doc-list-icon-slot,
+  .doc-list-thumb-wrap {
+    width: 40px; height: 40px; flex: 0 0 40px;
+    border-radius: 10px;
+  }
+  .doc-list-thumb-wrap { overflow: hidden; background: #eef2f0; }
+  .doc-entry-main {
+    display: flex; flex-direction: column; justify-content: center;
+    flex: 1 1 auto; min-width: 0;
+  }
+  .doc-entry-name {
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    white-space: normal !important; word-break: break-word !important;
+    overflow: hidden !important; text-overflow: ellipsis;
+    font-size: 0.92rem; font-weight: 600; line-height: 1.28;
+  }
+  .doc-entry-meta {
+    display: block; margin-top: 2px;
+    font-size: 0.74rem; line-height: 1.25; color: #7c8a83;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .doc-entry-meta:empty { display: none; }
+  .doc-col-size,
+  .doc-col-date { display: none !important; }
+  .doc-col-actions {
+    width: 44px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .doc-row-more { width: 44px; height: 44px; flex: 0 0 44px; }
+  .doc-skeleton-row .skeleton-icon { width: 40px; height: 40px; border-radius: 10px; }
+  .doc-skeleton-row .doc-entry-main .skeleton { display: block; }
+
+  /* ── Grid: thẻ Drive, preview + chân thẻ ── */
+  .doc-card-grid { padding: 10px 0 16px !important; }
+  .doc-card {
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 10px !important;
+    justify-content: flex-start !important;
+  }
+  .doc-card-icon {
+    height: 64px !important; flex: 0 0 64px;
+    border-radius: 12px !important;
+  }
+  .doc-card-icon svg { width: 52px !important; height: 52px !important; }
+  .doc-card-foot {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) 44px;
+    align-items: center;
+    column-gap: 6px;
+    min-height: 56px;
+    margin-top: 6px;
+  }
+  .doc-card-foot-icon {
+    display: flex; align-items: center; justify-content: center;
+    width: 24px; height: 44px;
+  }
+  .doc-card-foot-main {
+    display: flex; flex-direction: column; justify-content: center;
+    min-width: 0;
+  }
+  .doc-card-name {
+    margin-top: 0 !important;
+    min-height: 0;
+    font-size: 0.86rem !important; line-height: 1.3;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden !important;
+  }
+  .doc-card-meta {
+    margin-top: 2px; width: auto;
+    font-size: 0.72rem !important; line-height: 1.25;
+  }
+  .doc-card-meta:empty { display: none; }
+  .doc-card-more {
+    position: static;
+    width: 44px; height: 44px; flex: none;
+    align-self: center; justify-self: end;
+  }
+  .doc-card-more-spacer { display: block; width: 44px; height: 44px; }
+  .doc-card.doc-card-image { height: auto !important; padding: 10px !important; }
+  .doc-card.doc-card-image .doc-card-icon { height: 64px !important; flex: 0 0 64px; }
+  .doc-card-skeleton .doc-card-icon .skeleton {
+    width: 52px !important; height: 52px !important; border-radius: 12px !important;
+  }
+  .doc-card-skeleton .doc-card-foot-main .skeleton { display: block; }
+
+  /* ── Action sheet: icon + tên/meta + đóng ── */
+  .doc-sheet-head {
+    flex-direction: row; align-items: center; gap: 10px;
+    padding: 8px 4px 10px;
+  }
+  .doc-sheet-icon {
+    display: flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; flex: 0 0 44px;
+    border-radius: 12px; background: #eef5f1; color: #b45309;
+  }
+  .doc-sheet-head-main {
+    display: flex; flex-direction: column; gap: 2px;
+    flex: 1 1 auto; min-width: 0;
+  }
+  .doc-sheet-title {
+    white-space: normal; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; line-height: 1.3;
+  }
+  .doc-sheet-close {
+    display: flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; flex: 0 0 44px;
+    border: none; border-radius: 12px;
+    background: transparent; color: #64748b; cursor: pointer;
+  }
+  .doc-sheet-close:active { background: rgba(10, 91, 53, 0.1); color: #0a5b35; }
+}
+
+/* ─── Storage share scan + typeahead ─────────────────────────── */
+.doc-share-field { position: relative; }
+.doc-share-row { display: flex; gap: 0.5rem; }
+.doc-share-row .salary-pwd-input { flex: 1; min-width: 0; }
+.doc-scan-btn { white-space: nowrap; min-height: 44px; }
+.doc-suggest {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40;
+  background: #fff; border: 1px solid #d1d5db; border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18); overflow: hidden;
+  max-height: 320px; overflow-y: auto;
+}
+.doc-suggest-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  width: 100%; min-height: 44px; padding: 0.55rem 0.75rem; border: 0;
+  background: #fff; font: inherit; font-size: 0.88rem; text-align: left; cursor: pointer;
+}
+.doc-suggest-item small { color: #64748b; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; }
+.doc-suggest-item.active { background: #e7f4ec; color: #0a5b35; }
+.doc-suggest-status { padding: 0.65rem 0.75rem; font-size: 0.82rem; color: #64748b; }
+.doc-parse-note {
+  margin-top: 0.45rem; padding: 0.5rem 0.65rem; border-radius: 8px;
+  background: #e7f4ec; border: 1px solid #86efac; color: #166534; font-size: 0.8rem; line-height: 1.4;
+}
+.doc-scan-msg { margin-top: 0.45rem; font-size: 0.8rem; }
+.doc-scan-msg.ok { color: #166534; }
+.doc-scan-msg.err { color: #b91c1c; }
+.doc-field-hint { margin-top: 0.4rem; font-size: 0.76rem; color: #94a3b8; }
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Google Drive Mobile UI/UX (Material 3) — 2026-12-17
+   Desktop >= 768px giữ nguyên; toàn bộ nâng cấp áp dụng mượt cho <= 767px
+   ═══════════════════════════════════════════════════════════════════════ */
+.doc-mobile-subbar,
+.doc-mobile-fab,
+.doc-more-engine-group,
+.doc-card-ext-badge,
+.doc-sheet-handle { display: none; }
+
+.doc-drive-sections { display: flex; flex-direction: column; }
+.doc-section-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #5f6e67;
+  letter-spacing: 0.02em;
+  margin: 0.9rem 0.15rem 0.2rem;
+}
+.doc-section-label:first-child { margin-top: 0.35rem; }
+
+@media (max-width: 767px) {
+  .doc-wrap {
+    padding: 0 12px calc(156px + env(safe-area-inset-bottom, 0px));
+    background: #f6f8f7;
+    touch-action: manipulation;
+    overscroll-behavior-y: contain;
+  }
+
+  /* ── 1. Compact Google Drive Sticky Header (2 hàng gọn thay vì 3 hàng) ── */
+  .doc-sticky-top {
+    margin: 0 -12px 0;
+    padding: 8px 12px 6px;
+    background: rgba(246, 248, 247, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid #e6ece9;
+    box-shadow: 0 4px 12px -10px rgba(15, 23, 42, 0.25);
+  }
+  .doc-sticky-top .doc-header {
+    min-height: 40px;
+    margin-bottom: 6px;
+  }
+  .doc-header-right { display: none !important; }
+  .doc-upload-actions-inline,
+  .doc-toolbar-actions > .doc-view-toggle { display: none !important; }
+  .doc-more-engine-group { display: block; }
+  .doc-more-divider { height: 1px; background: #edf2ef; margin: 4px 6px; }
+  .doc-more-section-label {
+    font-size: 0.72rem; font-weight: 700; color: #7c8a83;
+    text-transform: uppercase; letter-spacing: 0.04em;
+    padding: 6px 10px 2px;
+  }
+  .doc-more-check { margin-left: auto; color: #0a5b35; }
+
+  /* Search pill chuẩn Google Drive */
+  .doc-sticky-top .doc-toolbar { gap: 8px; padding-bottom: 0; }
+  .doc-toolbar-actions { gap: 8px; flex-wrap: nowrap; width: 100%; }
+  .doc-search-wrap-mini {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 46px;
+    border-radius: 999px;
+    padding: 0 4px 0 14px;
+    background: #e9f0ec;
+    border: 1.5px solid transparent;
+    transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .doc-search-wrap-mini:focus-within {
+    background: #ffffff;
+    border-color: #0a5b35;
+    box-shadow: 0 2px 10px rgba(10, 91, 53, 0.12);
+    outline: none;
+  }
+  .doc-search-mini-icon { color: #52635b; }
+  .doc-search-mini-input { font-size: 15.5px; height: 44px; color: #0f172a; }
+  .doc-search-mini-input::placeholder { color: #64746d; }
+  .doc-more-wrap .doc-btn {
+    width: 46px; height: 46px; min-width: 46px;
+    border-radius: 999px;
+    background: #e9f0ec;
+    border: 1px solid transparent;
+    color: #334155;
+    touch-action: manipulation;
+  }
+  .doc-more-wrap .doc-btn:active { background: #dce7e1; }
+
+  /* Hàng phụ Drive: Sắp xếp + số lượng trái | 1-tap đổi kiểu xem phải */
+  .doc-mobile-subbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+    min-height: 40px;
+  }
+  .doc-mobile-sort-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: #334155;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .doc-mobile-sort-btn:active { background: #e6efea; color: #0a5b35; }
+  .doc-mobile-count { color: #7c8a83; font-weight: 500; }
+  .doc-mobile-view-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: #334155;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .doc-mobile-view-btn:active { background: #e6efea; color: #0a5b35; }
+
+  /* ── 2. Google Drive Mobile Grid View (Thư mục gọn + Thẻ Tệp preview) ── */
+  .doc-section-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #5b6b63;
+    margin: 12px 2px 6px;
+  }
+  .doc-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    padding: 6px 0 8px !important;
+  }
+
+  /* Thư mục dạng thẻ ngang gọn chuẩn Google Drive */
+  .doc-card.doc-card-dir {
+    padding: 4px 2px 4px 10px !important;
+    border-radius: 14px !important;
+    background: #ffffff !important;
+    border: 1px solid #e1e8e4 !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    touch-action: manipulation;
+  }
+  .doc-card.doc-card-dir .doc-card-icon { display: none !important; }
+  .doc-card.doc-card-dir .doc-card-foot {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) 40px;
+    align-items: center;
+    column-gap: 8px;
+    min-height: 48px;
+    margin-top: 0;
+  }
+  .doc-card.doc-card-dir .doc-card-foot-icon {
+    display: flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px;
+  }
+  .doc-card.doc-card-dir .doc-card-name {
+    font-size: 0.86rem !important;
+    font-weight: 600 !important;
+    line-height: 1.25;
+    -webkit-line-clamp: 1 !important;
+    color: #0f172a;
+  }
+  .doc-card.doc-card-dir .doc-card-meta {
+    font-size: 0.7rem !important;
+    margin-top: 1px;
+  }
+  .doc-card.doc-card-dir .doc-card-more {
+    width: 40px; height: 44px;
+  }
+
+  /* Thẻ Tệp chuẩn Google Drive: Header (icon + tên + ⋮) ở trên, Preview lớn ở dưới */
+  .doc-card.doc-card-file {
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 8px !important;
+    border-radius: 16px !important;
+    background: #ffffff !important;
+    border: 1px solid #e1e8e4 !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    gap: 0;
+    touch-action: manipulation;
+  }
+  .doc-card.doc-card-file .doc-card-foot {
+    order: -1;
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) 36px;
+    align-items: center;
+    column-gap: 6px;
+    min-height: 36px;
+    margin: 0 0 6px;
+    padding-left: 2px;
+  }
+  .doc-card.doc-card-file .doc-card-foot-icon {
+    display: flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px;
+  }
+  .doc-card.doc-card-file .doc-card-name {
+    font-size: 0.82rem !important;
+    font-weight: 600 !important;
+    line-height: 1.25;
+    -webkit-line-clamp: 1 !important;
+    color: #0f172a;
+  }
+  .doc-card.doc-card-file .doc-card-meta {
+    font-size: 0.69rem !important;
+    margin-top: 1px;
+    color: #7c8a83 !important;
+  }
+  .doc-card.doc-card-file .doc-card-more {
+    width: 36px; height: 38px;
+  }
+  .doc-card.doc-card-file .doc-card-icon,
+  .doc-card.doc-card-file.doc-card-image .doc-card-icon {
+    position: relative;
+    height: 112px !important;
+    flex: 0 0 112px !important;
+    border-radius: 11px !important;
+    background: #f1f5f3 !important;
+    overflow: hidden;
+  }
+  .doc-card.doc-card-file .doc-card-icon svg {
+    width: 40px !important;
+    height: 40px !important;
+  }
+  .doc-card.doc-card-file .doc-card-thumb {
+    width: 100%; height: 100%; object-fit: cover;
+    border-radius: 11px !important;
+  }
+  .doc-card-ext-badge {
+    display: inline-flex;
+    align-items: center;
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    font-size: 0.64rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    line-height: 1.2;
+  }
+
+  /* ── 3. Google Drive Mobile List View ── */
+  .doc-grid {
+    border-radius: 16px;
+    border: 1px solid #e2e9e5;
+    background: #ffffff;
+    overflow: hidden;
+    margin-top: 8px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  .doc-grid-row {
+    height: auto;
+    min-height: 64px;
+    padding: 9px 4px 9px 12px;
+    border-bottom: 1px solid #eef3f0;
+    transition: background-color 0.12s ease;
+    touch-action: manipulation;
+  }
+  .doc-grid-row:last-child { border-bottom: none; }
+  .doc-grid-row:active { background: #edf5f0; }
+  .doc-list-icon-slot {
+    width: 42px; height: 42px; flex: 0 0 42px;
+    border-radius: 12px;
+    background: #f2f6f4;
+  }
+  .doc-list-folder-icon { background: #fef7e6; }
+  .doc-list-thumb-wrap {
+    width: 42px; height: 42px; flex: 0 0 42px;
+    border-radius: 10px;
+    border: 1px solid #e2e8e5;
+  }
+  .doc-entry-name {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: #0f172a;
+    line-height: 1.3;
+  }
+  .doc-entry-meta {
+    font-size: 0.75rem;
+    color: #6b7c74;
+    margin-top: 2px;
+  }
+
+  /* ── 4. Google Drive Signature FAB (+) ── */
+  .doc-mobile-fab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    right: 16px;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    z-index: 82;
+    width: 56px;
+    height: 56px;
+    border: none;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #0d7444 0%, #0a5b35 100%);
+    color: #ffffff;
+    box-shadow: 0 6px 20px rgba(10, 91, 53, 0.36), 0 2px 6px rgba(15, 23, 42, 0.14);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .doc-mobile-fab:active {
+    transform: scale(0.94);
+    box-shadow: 0 3px 12px rgba(10, 91, 53, 0.3);
+  }
+
+  /* ── 5. Material 3 Bottom Sheets (Drag handle + Tạo mới + Sắp xếp) ── */
+  .doc-sheet-handle {
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: #cbd5e1;
+    margin: 2px auto 10px;
+  }
+  .doc-create-sheet-title {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: #0f172a;
+    text-align: center;
+    margin-bottom: 14px;
+  }
+  .doc-create-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 0 8px 8px;
+  }
+  .doc-create-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 96px;
+    padding: 14px 10px;
+    border: 1px solid #e2e9e5;
+    border-radius: 16px;
+    background: #f8fbf9;
+    color: #0f172a;
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .doc-create-tile:active { background: #e7f4ec; border-color: #0a5b35; }
+  .doc-create-tile-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+  .doc-create-tile-icon.folder { background: #fef3c7; color: #b45309; }
+  .doc-create-tile-icon.upload { background: #dcfce7; color: #0a5b35; }
+  .doc-create-tile-icon.storage { background: #dbeafe; color: #1d4ed8; }
+
+  .doc-action-sheet .doc-context-menu-item.is-selected {
+    background: #e8f5ee;
+    color: #0a5b35;
+    font-weight: 700;
+  }
+}
+
+/* Chỉ mục Trợ lý AI — quản lý ngay trong module Tài liệu */
+.doc-ai-index{margin:12px;padding:16px;background:#fff;border:1px solid #dbe7df;border-radius:16px;box-shadow:0 8px 24px rgba(10,91,53,.08)}
+.doc-ai-index-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.doc-ai-index-head h3{margin:0 0 4px;color:#0a5b35;font-size:18px}
+.doc-ai-index-head p{margin:0;color:#5b6b61;max-width:760px;line-height:1.45}
+.doc-ai-index-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.doc-ai-index-msg{color:#0a5b35;font-weight:600}
+.doc-ai-index-table-wrap{overflow-x:auto;margin-top:12px}
+.doc-ai-index-table{width:100%;border-collapse:collapse;min-width:860px;font-size:14px}
+.doc-ai-index-table th{text-align:left;color:#5b6b61;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:8px;border-bottom:1px solid #e2ece5}
+.doc-ai-index-table td{padding:10px 8px;border-bottom:1px solid #eef3f0;vertical-align:top}
+.doc-ai-index-table td span{display:block;color:#718078;font-size:12px;margin-top:2px}
+.doc-ai-index-badge{display:inline-block!important;border:1px solid;border-radius:999px;padding:2px 9px;font-weight:700;font-size:12px!important}
+.doc-ai-index-error{color:#b45309!important;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-ai-index-link{display:block;border:0;background:none;color:#0a5b35;font-weight:700;cursor:pointer;padding:4px 0;min-height:32px}
+.doc-ai-index-switch{width:48px;height:28px;border-radius:999px;border:1px solid #cbd5cf;background:#e5ebe7;cursor:pointer;padding:2px}
+.doc-ai-index-switch span{display:block;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .18s;margin:0}
+.doc-ai-index-switch.on{background:#0a5b35;border-color:#0a5b35}
+.doc-ai-index-switch.on span{transform:translateX(20px)}
+@media(max-width:767px){.doc-ai-index{margin:8px;padding:12px}.doc-ai-index-head{flex-direction:column}.doc-ai-index-actions{width:100%}.doc-ai-index-actions .doc-btn-primary{flex:1;min-height:44px}}

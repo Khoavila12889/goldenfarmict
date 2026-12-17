@@ -5,7 +5,7 @@ import {
   MoreVertical, FileText, Archive, Image, Eye,
   FileSpreadsheet, FileCode, Music, Video, FileCog,
   Download, LayoutGrid, List, Search, X, Upload, Share2, UploadCloud, FolderPlus,
-  Settings, CheckCircle2
+  Settings, CheckCircle2, ArrowUpDown, Check
 } from 'lucide-react'
 import '../styles/shared.css'
 import './Documents.css'
@@ -16,8 +16,37 @@ import DrawioViewer from '../components/DrawioViewer'
 import PdfPagesViewer from '../components/PdfPagesViewer'
 import ShareDocument from '../components/ShareDocument'
 import ImageLightbox from '../components/ImageLightbox'
-import { getStorageConfigs, browseStorage, getStoragePermissions, createStoragePermission, deleteStoragePermission, createStorageConfig, updateStorageConfig, deleteStorageConfig, exportStorageConfig, testStorageConnection, testStorageConnectionDirect, getStorageDepartments, apiUrl } from '../services/api'
+import PhosphorDuotoneIcon from '../components/PhosphorDuotoneIcon'
+import { getStorageConfigs, browseStorage, getStoragePermissions, createStoragePermission, deleteStoragePermission, createStorageConfig, updateStorageConfig, deleteStorageConfig, exportStorageConfig, testStorageConnection, testStorageConnectionDirect, scanStorageShares, scanStorageFolders, getStorageDepartments, getDocAiIndexStatus, syncDocAiIndex, setDocAiIndexEnabled, apiUrl } from '../services/api'
 import { formatDate } from '../utils/date'
+
+// ─── SMB share typeahead helpers ────────────────────────────────
+function stripVi(str) {
+  return (str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
+}
+function looksLikeHost(part, currentHost) {
+  const p = (part || '').trim()
+  if (!p) return false
+  if (currentHost && p.toLowerCase() === currentHost.trim().toLowerCase()) return true
+  if (p.toLowerCase() === 'localhost') return true
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(p) || (p.includes('.') && !p.includes(' '))
+}
+function parseSmbInput(raw, currentHost = '') {
+  const text = String(raw || '').trim().replace(/^["']|["']$/g, '')
+  if (!text) return { host: '', share: '', sub: '' }
+  if (/^smb:\/\//i.test(text)) {
+    const parts = text.slice(6).replace(/\\/g, '/').split('/').filter(Boolean)
+    return { host: parts[0] || '', share: parts[1] || '', sub: parts.slice(2).join('/') }
+  }
+  const isUnc = text.startsWith('\\\\') || text.startsWith('//')
+  const parts = text.replace(/\\/g, '/').split('/').filter(Boolean)
+  if (!parts.length) return { host: '', share: '', sub: '' }
+  if (isUnc && parts.length >= 2 && looksLikeHost(parts[0], currentHost)) {
+    return { host: parts[0], share: parts[1], sub: parts.slice(2).join('/') }
+  }
+  return { host: '', share: parts[0], sub: parts.slice(1).join('/') }
+}
+
 const INITIAL_CONFIG = { name: '', type: 'smb', host: '', port: 445, username: '', password: '', remote_path: '', domain: '' }
 
 // ─── Image helpers ────────────────────────────────────────────────
@@ -93,6 +122,30 @@ function formatSize(bytes) {
   return (i === 0 ? size.toFixed(0) : size.toFixed(1)) + ' ' + units[i]
 }
 
+function shortDate(v) {
+  const d = formatDate(v)
+  return d ? d.split(' ')[0] : ''
+}
+
+function fileExtLabel(name = '') {
+  const parts = String(name).split('.')
+  if (parts.length < 2) return ''
+  const ext = parts.pop().toUpperCase()
+  return ext.length <= 5 ? ext : ext.slice(0, 5)
+}
+
+function entryMeta(entry) {
+  const date = shortDate(entry.modified)
+  if (entry.is_dir) return date
+  return [formatSize(entry.size), date].filter(Boolean).join(' · ')
+}
+
+function cardKey(handler) {
+  return (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler() }
+  }
+}
+
 function buildFileDownloadUrl(cfg, entry, currentPath, userCode, userRole, inline = false) {
   const isGdrive = cfg?.type === 'gdrive'
   const normalizedPath = currentPath === '/'
@@ -110,7 +163,7 @@ function SkeletonRows({ count = 5 }) {
     <div className="doc-grid-body">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="doc-grid-row doc-skeleton-row">
-          <div className="doc-col-name"><span className="skeleton skeleton-icon" /><span className="skeleton skeleton-text" style={{ width: `${40 + Math.random() * 40}%` }} /></div>
+          <div className="doc-col-name"><span className="skeleton skeleton-icon" /><span className="doc-entry-main"><span className="skeleton skeleton-text" style={{ width: `${40 + Math.random() * 40}%` }} /><span className="doc-entry-meta"><span className="skeleton" style={{ width: 70 }} /></span></span></div>
           <div className="doc-col-size"><span className="skeleton" style={{ width: 50 }} /></div>
           <div className="doc-col-date"><span className="skeleton" style={{ width: 70 }} /></div>
           <div className="doc-col-actions"><span className="skeleton skeleton-icon" /></div>
@@ -125,9 +178,15 @@ function SkeletonCards({ count = 8 }) {
     <div className="doc-card-grid">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="doc-card doc-card-skeleton">
-          <div className="skeleton" style={{ width: 48, height: 48, borderRadius: 12 }} />
-          <div className="skeleton" style={{ width: '70%', height: 14, marginTop: 8 }} />
-          <div className="skeleton" style={{ width: '40%', height: 11, marginTop: 4 }} />
+          <div className="doc-card-icon"><div className="skeleton" style={{ width: 48, height: 48, borderRadius: 12 }} /></div>
+          <div className="doc-card-foot">
+            <span className="doc-card-foot-icon"><span className="skeleton" style={{ width: 20, height: 20, borderRadius: 6 }} /></span>
+            <span className="doc-card-foot-main">
+              <span className="skeleton" style={{ width: '80%', height: 14 }} />
+              <span className="skeleton" style={{ width: '45%', height: 11, marginTop: 5 }} />
+            </span>
+            <span className="doc-card-more-spacer" />
+          </div>
         </div>
       ))}
     </div>
@@ -147,10 +206,98 @@ function truncateFileName(name, maxLen = 18) {
   return baseName.slice(0, keepLen) + '...' + ext
 }
 
+
+const AI_INDEX_STATUS = {
+  ready: ['Sẵn sàng', '#0a5b35'], partial: ['Một phần', '#b45309'],
+  syncing: ['Đang quét', '#2563eb'], queued: ['Đang chờ', '#2563eb'],
+  pending: ['Chưa quét', '#64748b'], error: ['Lỗi', '#dc2626'],
+}
+function DocAiIndexPanel({ onClose, onOpenPerms }) {
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [msg, setMsg] = useState('')
+  const load = useCallback(() => {
+    getDocAiIndexStatus()
+      .then(r => setRows(r.data?.data || []))
+      .catch(() => setMsg('Không tải được trạng thái chỉ mục.'))
+      .finally(() => setLoading(false))
+  }, [])
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    if (!rows.some(r => ['syncing', 'queued'].includes(r.status))) return
+    const t = setInterval(load, 4000)
+    return () => clearInterval(t)
+  }, [rows, load])
+  async function syncOne(id) {
+    setMsg('')
+    try { await syncDocAiIndex(id); setMsg('Đã đưa vào hàng đợi quét.'); load() }
+    catch (_) { setMsg('Không đưa được vào hàng đợi quét.') }
+  }
+  async function toggle(row) {
+    try { await setDocAiIndexEnabled(row.id, !row.enabled); load() }
+    catch (_) { setMsg('Không đổi được trạng thái ổ.') }
+  }
+  return (
+    <section className="doc-ai-index" aria-label="Chỉ mục Trợ lý AI">
+      <div className="doc-ai-index-head">
+        <div>
+          <h3>Chỉ mục Trợ lý AI</h3>
+          <p>Trợ lý tìm tài liệu trên chỉ mục này, chỉ trả mục người hỏi có quyền đọc. Ổ mới tự vào hàng đợi; quét lại tự động mỗi 6 giờ.</p>
+        </div>
+        <div className="doc-ai-index-actions">
+          <button className="doc-btn doc-btn-primary" onClick={() => syncOne(null)}>
+            <RefreshCw size={15} /> Đồng bộ tất cả
+          </button>
+          <button className="doc-btn doc-btn-ghost" onClick={onClose} aria-label="Đóng chỉ mục Trợ lý AI"><X size={16} /></button>
+        </div>
+      </div>
+      {msg && <p className="doc-ai-index-msg">{msg}</p>}
+      {loading ? <p>Đang tải…</p> : (
+        <div className="doc-ai-index-table-wrap">
+          <table className="doc-ai-index-table">
+            <thead><tr>
+              <th>Ổ đĩa</th><th>Trạng thái</th><th>Số mục</th><th>Nội dung</th>
+              <th>Quét cuối</th><th>Phân quyền</th><th>Trợ lý AI</th><th></th>
+            </tr></thead>
+            <tbody>
+              {rows.map(row => {
+                const [label, color] = AI_INDEX_STATUS[row.status] || [row.status, '#64748b']
+                return (
+                  <tr key={row.id}>
+                    <td><strong>{row.name}</strong><span>{String(row.type || '').toUpperCase()}{row.is_active ? '' : ' · đang tắt'}</span></td>
+                    <td><span className="doc-ai-index-badge" style={{ color, borderColor: color }}>{label}</span>
+                      {row.error ? <span className="doc-ai-index-error" title={row.error}>{row.error}</span> : null}
+                      {row.folder_errors ? <span className="doc-ai-index-error">{row.folder_errors} thư mục lỗi</span> : null}</td>
+                    <td>{Number(row.item_count || 0).toLocaleString('vi-VN')}<span>{row.file_count || 0} file · {row.dir_count || 0} thư mục</span></td>
+                    <td>{Number(row.content_count || 0).toLocaleString('vi-VN')} file</td>
+                    <td>{row.last_success_at ? String(row.last_success_at).slice(0, 16) : '—'}</td>
+                    <td>{row.perm_count ? `${row.perm_count} rule` : 'Admin/Head'}
+                      <button className="doc-ai-index-link" onClick={() => onOpenPerms(row)}>Phân quyền</button></td>
+                    <td>
+                      <button type="button" role="switch" aria-checked={!!row.enabled}
+                        className={`doc-ai-index-switch${row.enabled ? ' on' : ''}`}
+                        onClick={() => toggle(row)} aria-label={`${row.enabled ? 'Tắt' : 'Bật'} ${row.name} trong Trợ lý AI`}>
+                        <span />
+                      </button>
+                    </td>
+                    <td><button className="doc-btn doc-btn-secondary" disabled={!row.enabled || row.status === 'syncing'}
+                      onClick={() => syncOne(row.id)}>Quét lại</button></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
 export default function Documents() {
   const userRole = sessionStorage.getItem('user_role') || 'user'
   const userCode = sessionStorage.getItem('user_code') || ''
-  const isAdmin = userRole === 'admin' || userRole === 'head'
+  const mineScope = new URLSearchParams(window.location.search).get('scope') === 'mine'
+  const isAdmin = !mineScope && (userRole === 'admin' || userRole === 'head')
 
   const [configs, setConfigs] = useState([])
   const [activeConfig, setActiveConfig] = useState(null)
@@ -166,6 +313,15 @@ export default function Documents() {
   const [editingConfig, setEditingConfig] = useState(null)
   const [testMsg, setTestMsg] = useState('')
   const [testOk, setTestOk] = useState(false)
+  const [shareScan, setShareScan] = useState({ loading: false, shares: [], msg: '', ok: false, key: '' })
+  const [subFolders, setSubFolders] = useState({}) // share -> [folder]
+  const [suggestOpen, setSuggestOpen] = useState(false)
+  const [suggestIdx, setSuggestIdx] = useState(0)
+  const [remoteFocused, setRemoteFocused] = useState(false)
+  const [parseNote, setParseNote] = useState('')
+  const [typedPlaceholder, setTypedPlaceholder] = useState('')
+  const scanTimerRef = useRef(null)
+  const folderTimerRef = useRef(null)
   const [perms, setPerms] = useState([])
   const [showPerms, setShowPerms] = useState(false)
   const [departments, setDepartments] = useState([])
@@ -194,6 +350,7 @@ export default function Documents() {
   const [shareFile, setShareFile] = useState(null)
   const [shareOpen, setShareOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState({ visible: false, x: 0, y: 0, file: null })
+  const [configMenu, setConfigMenu] = useState(null)
 
   // Upload state
   const [showUpload, setShowUpload] = useState(false)
@@ -218,14 +375,65 @@ export default function Documents() {
   const fileInputRef = useRef(null)
 
   // View mode & search
-  const [viewMode, setViewMode] = useState('grid')
+  const [viewMode, setViewMode] = useState(() => {
+    try { return localStorage.getItem('documents_view_mode') === 'list' ? 'list' : 'grid' } catch (_) { return 'grid' }
+  })
+  function selectViewMode(mode) {
+    setViewMode(mode)
+    try { localStorage.setItem('documents_view_mode', mode) } catch (_) {}
+  }
   const [searchQuery, setSearchQuery] = useState('')
+  const [showAiIndex, setShowAiIndex] = useState(false)
+  const [sortBy, setSortBy] = useState('name_asc') // name_asc | name_desc | modified_desc | size_desc
+  const [showSortSheet, setShowSortSheet] = useState(false)
+  const [showCreateSheet, setShowCreateSheet] = useState(false)
+
+  const SORT_OPTIONS = [
+    { key: 'name_asc', label: 'Tên (A → Z)', short: 'Tên ↑' },
+    { key: 'name_desc', label: 'Tên (Z → A)', short: 'Tên ↓' },
+    { key: 'modified_desc', label: 'Sửa đổi gần nhất', short: 'Mới nhất ↓' },
+    { key: 'size_desc', label: 'Kích thước lớn nhất', short: 'Kích thước ↓' },
+  ]
+  const currentSort = SORT_OPTIONS.find(o => o.key === sortBy) || SORT_OPTIONS[0]
 
   const loadConfigs = useCallback(() => {
-    getStorageConfigs(userCode, userRole).then(r => setConfigs(r.data?.data || [])).catch(() => {})
-  }, [userCode, userRole])
+    getStorageConfigs(userCode, userRole, mineScope ? 'mine' : '').then(r => setConfigs(r.data?.data || [])).catch(() => {})
+  }, [userCode, userRole, mineScope])
 
   useEffect(() => { loadConfigs() }, [loadConfigs])
+
+  const deepLinkDoneRef = useRef(false)
+  useEffect(() => {
+    if (deepLinkDoneRef.current || !configs.length) return
+    const params = new URLSearchParams(window.location.search)
+    const configId = Number(params.get('config_id') || 0)
+    if (!configId) return
+    const cfg = configs.find(c => Number(c.id) === configId)
+    if (!cfg) return
+    deepLinkDoneRef.current = true
+    const path = params.get('path') || '/'
+    const label = params.get('label') || cfg.name
+    const search = params.get('search') || ''
+    setActiveConfig(cfg)
+    setBrowseError('')
+    const rootId = cfg.type === 'gdrive' ? (cfg.remote_path || 'root') : '/'
+    const crumbs = [{ id: 'ROOT', name: 'Home' }, { id: rootId, name: cfg.name }]
+    if (path && path !== rootId && path !== '/') {
+      if (cfg.type === 'gdrive') {
+        crumbs.push({ id: path, name: label })
+      } else {
+        let acc = ''
+        path.split('/').filter(Boolean).forEach(part => {
+          acc += '/' + part
+          crumbs.push({ id: acc, name: part })
+        })
+      }
+    }
+    setBreadcrumbs(crumbs)
+    setEntries([])
+    browseFolder(cfg.id, path)
+    if (search) window.setTimeout(() => setSearchQuery(search), 350)
+  }, [configs])
 
   useEffect(() => {
     getStorageDepartments().then(r => setDepartments(r.data?.data || [])).catch(() => {})
@@ -234,19 +442,40 @@ export default function Documents() {
   useEffect(() => () => clearTimeout(uploadCloseTimerRef.current), [])
 
   const filteredEntries = useMemo(() => {
-    if (!searchQuery.trim()) return entries
-    const q = searchQuery.toLowerCase()
-    return entries.filter(e => e.name.toLowerCase().includes(q))
-  }, [entries, searchQuery])
+    let list = entries
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase()
+      list = list.filter(e => e.name.toLowerCase().includes(q))
+    }
+    const sorted = [...list]
+    sorted.sort((a, b) => {
+      if (!!a.is_dir !== !!b.is_dir) return a.is_dir ? -1 : 1
+      if (sortBy === 'name_desc') return (b.name || '').localeCompare(a.name || '', 'vi', { numeric: true, sensitivity: 'base' })
+      if (sortBy === 'modified_desc') {
+        const ta = a.modified ? new Date(a.modified).getTime() : 0
+        const tb = b.modified ? new Date(b.modified).getTime() : 0
+        if (tb !== ta) return tb - ta
+      }
+      if (sortBy === 'size_desc') {
+        const sa = Number(a.size || 0)
+        const sb = Number(b.size || 0)
+        if (sb !== sa) return sb - sa
+      }
+      return (a.name || '').localeCompare(b.name || '', 'vi', { numeric: true, sensitivity: 'base' })
+    })
+    return sorted
+  }, [entries, searchQuery, sortBy])
 
   // Thư mục nhiều file: chỉ render 120 mục đầu, bấm "Hiện thêm" mới vẽ tiếp
   // (tránh DOM/thumbnail hàng trăm ảnh làm lag điện thoại).
   const [visibleCount, setVisibleCount] = useState(120)
-  useEffect(() => { setVisibleCount(120) }, [entries, searchQuery, viewMode])
+  useEffect(() => { setVisibleCount(120) }, [entries, searchQuery, viewMode, sortBy])
   const visibleEntries = useMemo(
     () => filteredEntries.slice(0, visibleCount),
     [filteredEntries, visibleCount]
   )
+  const visibleDirs = useMemo(() => visibleEntries.filter(e => e.is_dir), [visibleEntries])
+  const visibleFiles = useMemo(() => visibleEntries.filter(e => !e.is_dir), [visibleEntries])
 
   const imageEntries = useMemo(() => {
     return entries.filter(e => !e.is_dir && isImageFile(e.name))
@@ -293,7 +522,7 @@ export default function Documents() {
     setLoading(true)
     setBrowseError('')
     setSearchQuery('')
-    browseStorage(configId, folderId, userCode, userRole)
+    browseStorage(configId, folderId, userCode, userRole, mineScope ? 'mine' : '')
       .then(r => { 
         setEntries(r.data?.data || [])
         const canUpload = r.data?.can_upload ?? (isAdmin || false)
@@ -471,6 +700,21 @@ export default function Documents() {
     e.preventDefault()
     setContextMenu({ visible: true, x: e.clientX, y: e.clientY, file: entry })
   }
+
+  // Mobile: nut ⋮ tren the/dong mo action sheet duoi day (thay cum nut noi che icon)
+  function openEntryActions(e, entry) {
+    e.stopPropagation()
+    setContextMenu({ visible: true, sheet: true, x: 0, y: 0, file: entry })
+  }
+
+  useEffect(() => {
+    if (!contextMenu.visible && !configMenu) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') { setContextMenu({ visible: false }); setConfigMenu(null) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [contextMenu.visible, configMenu])
 
   async function handleDownloadFile(entry) {
     if (entry.is_dir) return
@@ -782,6 +1026,10 @@ export default function Documents() {
   function openConfigForm(cfg) {
     setTestMsg('')
     setTestOk(false)
+    setShareScan({ loading: false, shares: [], msg: '', ok: false, key: '' })
+    setSubFolders({})
+    setSuggestOpen(false)
+    setParseNote('')
     if (cfg) {
       setEditingConfig(cfg)
       setConfigForm({ name: cfg.name, type: cfg.type, host: cfg.host || '', port: cfg.port || 0, username: cfg.username || '', password: '', remote_path: cfg.remote_path || '', domain: cfg.domain || '' })
@@ -792,16 +1040,26 @@ export default function Documents() {
     setShowConfig(true)
   }
 
+  function normalizedConfigForm(form = configForm) {
+    if (form.type !== 'smb') return { ...form }
+    const parsed = parseSmbInput(form.remote_path, form.host)
+    const host = parsed.host || form.host.trim()
+    const remote_path = parsed.share ? parsed.share + (parsed.sub ? '/' + parsed.sub : '') : form.remote_path.trim()
+    return { ...form, host, remote_path }
+  }
+
   async function saveConfig() {
-    if (!configForm.name.trim()) { alert('Vui lòng nhập Tên'); return }
-    if (configForm.type !== 'gdrive' && !configForm.host.trim()) { alert('Vui lòng nhập Host'); return }
-    if (configForm.type === 'smb' && !configForm.remote_path.trim()) { alert('Vui lòng nhập Share name (VD: goldenfarm, shared, documents)'); return }
-    if (configForm.type === 'gdrive' && !configForm.remote_path.trim()) { alert('Vui lòng nhập Folder ID'); return }
+    const form = normalizedConfigForm()
+    if (form.host !== configForm.host || form.remote_path !== configForm.remote_path) setConfigForm(form)
+    if (!form.name.trim()) { alert('Vui lòng nhập Tên'); return }
+    if (form.type !== 'gdrive' && !form.host.trim()) { alert('Vui lòng nhập Host'); return }
+    if (form.type === 'smb' && !form.remote_path.trim()) { alert('Vui lòng nhập hoặc chọn Share (bấm Quét Share)'); return }
+    if (form.type === 'gdrive' && !form.remote_path.trim()) { alert('Vui lòng nhập Folder ID'); return }
     try {
-      const payload = { ...configForm }
-      if (configForm.type === 'ftp' && !payload.remote_path.trim()) payload.remote_path = '/'
+      const payload = { ...form }
+      if (form.type === 'ftp' && !payload.remote_path.trim()) payload.remote_path = '/'
       if (editingConfig) { await updateStorageConfig(editingConfig.id, payload) }
-      else { await createStorageConfig(configForm) }
+      else { await createStorageConfig(payload) }
       setShowConfig(false)
       loadConfigs()
     } catch (e) { alert('Lưu thất bại') }
@@ -820,14 +1078,155 @@ export default function Documents() {
   }
 
   async function testConn() {
-    setTestMsg(''); setTestOk(false)
+    setTestMsg('Đang kiểm tra…'); setTestOk(false)
     try {
-      const r = editingConfig ? await testStorageConnection(editingConfig.id) : await testStorageConnectionDirect(configForm)
+      const form = normalizedConfigForm()
+      setConfigForm(form)
+      const r = await testStorageConnectionDirect({ ...form, config_id: editingConfig?.id || undefined })
       const data = r.data || {}
       setTestMsg(data.message || (data.success ? 'OK' : 'Failed'))
       setTestOk(!!data.success)
-    } catch (e) { setTestMsg('Lỗi kết nối'); setTestOk(false) }
+    } catch (e) { setTestMsg(e.response?.data?.detail || 'Lỗi kết nối'); setTestOk(false) }
   }
+
+  // Quét share SMB trên NAS (debounce, cache theo host+username)
+  async function runShareScan(force = false) {
+    const form = configForm
+    if (form.type !== 'smb' || !form.host.trim() || !form.username.trim()) {
+      if (force) setShareScan({ loading: false, shares: [], ok: false, key: '', msg: 'Nhập Host + Username trước rồi quét' })
+      return
+    }
+    const key = [form.host.trim(), form.username.trim(), form.domain || '', editingConfig?.id || ''].join('|')
+    if (!force && shareScan.key === key && (shareScan.shares.length || shareScan.msg)) return
+    setShareScan(prev => ({ ...prev, loading: true, msg: 'Đang quét share…' }))
+    try {
+      const r = await scanStorageShares({ ...form, config_id: editingConfig?.id || undefined })
+      const data = r.data || {}
+      setShareScan({ loading: false, shares: data.shares || [], msg: data.message || '', ok: !!data.success, key })
+      if (data.success) setSuggestOpen(true)
+    } catch (e) {
+      setShareScan({ loading: false, shares: [], ok: false, key, msg: e.response?.data?.detail || 'Quét share thất bại' })
+    }
+  }
+
+  function scheduleShareScan() {
+    clearTimeout(scanTimerRef.current)
+    scanTimerRef.current = setTimeout(() => runShareScan(false), 600)
+  }
+
+  async function loadSubFolders(share) {
+    if (!share || subFolders[share]) return
+    try {
+      const r = await scanStorageFolders({ ...configForm, remote_path: share, config_id: editingConfig?.id || undefined })
+      const data = r.data || {}
+      if (data.success) setSubFolders(prev => ({ ...prev, [share]: data.folders || [] }))
+    } catch (_) { /* gợi ý thư mục con là phụ, im lặng khi lỗi */ }
+  }
+
+  function scheduleSubFolders(share) {
+    clearTimeout(folderTimerRef.current)
+    folderTimerRef.current = setTimeout(() => loadSubFolders(share), 400)
+  }
+
+  function applyRemoteValue(raw, fromPaste = false) {
+    const parsed = parseSmbInput(raw, configForm.host)
+    const isFullPath = /^smb:\/\//i.test(raw.trim()) || raw.trim().startsWith('\\\\') || raw.trim().startsWith('//')
+    if (isFullPath && parsed.share) {
+      const remote_path = parsed.share + (parsed.sub ? '/' + parsed.sub : '')
+      setConfigForm(prev => ({
+        ...prev,
+        host: parsed.host || prev.host,
+        remote_path,
+        name: prev.name.trim() ? prev.name : parsed.share,
+      }))
+      setParseNote(`Đã tách: Host ${parsed.host || configForm.host} · Share ${parsed.share}` + (parsed.sub ? ` · Thư mục ${parsed.sub}` : '') + ' — kiểm tra rồi bấm Lưu')
+      setSuggestOpen(false)
+      return
+    }
+    setConfigForm(prev => ({ ...prev, remote_path: raw }))
+    setParseNote('')
+    setSuggestOpen(true)
+    setSuggestIdx(0)
+    scheduleShareScan()
+    const slash = raw.replace(/\\/g, '/')
+    if (slash.includes('/')) scheduleSubFolders(slash.split('/').filter(Boolean)[0])
+  }
+
+  function pickSuggestion(value) {
+    setConfigForm(prev => ({ ...prev, remote_path: value, name: prev.name.trim() ? prev.name : value.split('/')[0] }))
+    setSuggestOpen(false)
+    setParseNote('')
+    if (!value.includes('/')) scheduleSubFolders(value)
+  }
+
+  const remoteSuggestions = (() => {
+    if (configForm.type !== 'smb') return []
+    const raw = (configForm.remote_path || '').replace(/\\/g, '/')
+    const parts = raw.split('/').filter(Boolean)
+    const hasSlash = raw.includes('/')
+    if (hasSlash && parts.length >= 1) {
+      const share = parts[0]
+      const subQuery = stripVi(parts.slice(1).join('/'))
+      const folders = subFolders[share] || []
+      return folders
+        .filter(f => !subQuery || stripVi(f).includes(subQuery))
+        .slice(0, 8)
+        .map(f => ({ value: `${share}/${f}`, label: f, kind: 'Thư mục' }))
+    }
+    const q = stripVi(raw.trim())
+    return shareScan.shares
+      .filter(sh => !q || stripVi(sh).includes(q))
+      .slice(0, 8)
+      .map(sh => ({ value: sh, label: sh, kind: 'Share' }))
+  })()
+
+  function onRemoteKeyDown(e) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSuggestOpen(true)
+      setSuggestIdx(i => {
+        const n = remoteSuggestions.length
+        if (!n) return 0
+        return e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n
+      })
+    } else if (e.key === 'Enter' && suggestOpen && remoteSuggestions.length) {
+      e.preventDefault()
+      pickSuggestion(remoteSuggestions[Math.min(suggestIdx, remoteSuggestions.length - 1)].value)
+    } else if (e.key === 'Escape') {
+      setSuggestOpen(false)
+    }
+  }
+
+  // Placeholder hiệu ứng gõ ví dụ đường dẫn (dừng khi focus/gõ, tôn trọng reduced-motion)
+  useEffect(() => {
+    if (!showConfig || configForm.type !== 'smb' || configForm.remote_path || remoteFocused) {
+      setTypedPlaceholder('')
+      return
+    }
+    const host = configForm.host.trim() || '10.0.0.90'
+    const examples = ['HOSO', `\\\\${host}\\HOSO`, `smb://${host}/HOSO`]
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTypedPlaceholder('VD: HOSO hoặc ' + examples[1])
+      return
+    }
+    let ex = 0, ch = 0, deleting = false, timer
+    const tick = () => {
+      const full = examples[ex]
+      if (!deleting) {
+        ch += 1
+        setTypedPlaceholder(full.slice(0, ch))
+        if (ch >= full.length) { deleting = true; timer = setTimeout(tick, 1400); return }
+        timer = setTimeout(tick, 70)
+      } else {
+        ch -= 1
+        setTypedPlaceholder(full.slice(0, Math.max(ch, 0)))
+        if (ch <= 0) { deleting = false; ex = (ex + 1) % examples.length; timer = setTimeout(tick, 350); return }
+        timer = setTimeout(tick, 35)
+      }
+    }
+    timer = setTimeout(tick, 300)
+    return () => clearTimeout(timer)
+  }, [showConfig, configForm.type, configForm.remote_path, configForm.host, remoteFocused])
 
   function loadPerms(storageId) {
     setLoadingFolders(true)
@@ -915,20 +1314,21 @@ export default function Documents() {
 
   const breadcrumbEl = (
     <>
-      <span className="doc-breadcrumb-home" onClick={() => browseBreadcrumb(0)} title="Home">
-        <Home size={14} />
-      </span>
+      <button type="button" className="doc-breadcrumb-home" onClick={() => browseBreadcrumb(0)} title="Home" aria-label="Về trang chủ tài liệu">
+        <Home size={16} />
+      </button>
       {breadcrumbs.map((b, i) => {
         if (i === 0) return null
         return (
           <React.Fragment key={b.id + i}>
             <ChevronRight size={11} className="doc-bc-sep" />
-            <span
+            <button type="button"
               className={`doc-bc-item${i === breadcrumbs.length - 1 ? ' active' : ''}`}
               onClick={() => browseBreadcrumb(i)}
+              aria-current={i === breadcrumbs.length - 1 ? 'page' : undefined}
             >
               {b.name}
-            </span>
+            </button>
           </React.Fragment>
         )
       })}
@@ -944,14 +1344,19 @@ export default function Documents() {
       <div className="doc-header">
         <div className="doc-header-left">
           <Folder size={22} className="doc-title-icon" />
-          <h2>Tài liệu</h2>
+          <h2>{mineScope ? 'Tài liệu của tôi' : 'Tài liệu'}</h2>
           <div className="doc-breadcrumb doc-breadcrumb-inline">{breadcrumbEl}</div>
         </div>
         <div className="doc-header-right">
           {isAdmin && (
-            <button className="doc-btn doc-btn-secondary" onClick={() => openConfigForm(null)}>
-              <Plus size={15} /> <span>Thêm Storage (Ổ đĩa)</span>
-            </button>
+            <>
+              <button className="doc-btn doc-btn-secondary" onClick={() => setShowAiIndex(v => !v)} aria-expanded={showAiIndex}>
+                <Search size={15} /> <span>Chỉ mục Trợ lý AI</span>
+              </button>
+              <button className="doc-btn doc-btn-secondary" onClick={() => openConfigForm(null)} aria-label="Thêm ổ đĩa storage" title="Thêm ổ đĩa storage">
+                <Plus size={15} /> <span>Thêm Storage (Ổ đĩa)</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -966,21 +1371,21 @@ export default function Documents() {
             <>
               <div className="doc-search-wrap-mini">
                 <Search size={13} className="doc-search-mini-icon" />
-                <input type="text" className="doc-search-mini-input"
+                <input type="text" className="doc-search-mini-input" aria-label="Tìm file trong thư mục"
                   placeholder="Tìm file..."
                   value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
                 {searchQuery && (
-                  <button className="doc-search-mini-clear" onClick={() => setSearchQuery('')}>
+                  <button type="button" className="doc-search-mini-clear" onClick={() => setSearchQuery('')} aria-label="Xóa tìm kiếm">
                     <X size={13} />
                   </button>
                 )}
               </div>
               {(isAdmin || canUploadCurrent) && (
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button className="doc-btn doc-btn-primary" onClick={() => setShowUpload(true)} title="Upload file">
+                <div className="doc-upload-actions-inline" style={{ display: 'flex', gap: '0.5rem' }}>
+                  <button className="doc-btn doc-btn-primary" onClick={() => setShowUpload(true)} title="Tải file lên" aria-label="Tải file lên">
                     <UploadCloud size={15} /> <span>Upload</span>
                   </button>
-                  <button className="doc-btn doc-btn-secondary" onClick={() => setShowCreateFolder(true)} title="Tạo thư mục">
+                  <button className="doc-btn doc-btn-secondary" onClick={() => setShowCreateFolder(true)} title="Tạo thư mục" aria-label="Tạo thư mục">
                     <FolderPlus size={15} /> <span>Thư mục</span>
                   </button>
                 </div>
@@ -994,12 +1399,12 @@ export default function Documents() {
           )}
           
           <div className="doc-view-toggle">
-            <button className={`doc-view-btn${viewMode === 'list' ? ' active' : ''}`}
-              onClick={() => setViewMode('list')} title="Xem dạng danh sách">
+            <button type="button" className={`doc-view-btn${viewMode === 'list' ? ' active' : ''}`}
+              onClick={() => selectViewMode('list')} title="Xem dạng danh sách" aria-label="Xem dạng danh sách" aria-pressed={viewMode === 'list'}>
               <List size={15} />
             </button>
-            <button className={`doc-view-btn${viewMode === 'grid' ? ' active' : ''}`}
-              onClick={() => setViewMode('grid')} title="Xem dạng lưới">
+            <button type="button" className={`doc-view-btn${viewMode === 'grid' ? ' active' : ''}`}
+              onClick={() => selectViewMode('grid')} title="Xem dạng lưới" aria-label="Xem dạng lưới" aria-pressed={viewMode === 'grid'}>
               <LayoutGrid size={15} />
             </button>
           </div>
@@ -1021,7 +1426,7 @@ export default function Documents() {
             <RefreshCw size={15} />
           </button>
           <div className="doc-more-wrap">
-            <button className="doc-btn doc-btn-ghost doc-btn-icon" onClick={() => setShowMoreMenu(v => !v)} title="Thêm">
+            <button type="button" className="doc-btn doc-btn-ghost doc-btn-icon" onClick={() => setShowMoreMenu(v => !v)} title="Thêm" aria-label="Thêm tùy chọn" aria-haspopup="menu" aria-expanded={showMoreMenu}>
               <MoreVertical size={16} />
             </button>
             {showMoreMenu && (
@@ -1040,6 +1445,18 @@ export default function Documents() {
                   }}>
                     <RefreshCw size={15} /> Làm mới
                   </button>
+                  {activeConfig && !isImageFolder && (
+                    <div className="doc-more-engine-group">
+                      <div className="doc-more-divider" />
+                      <div className="doc-more-section-label">Trình xem tài liệu</div>
+                      <button onClick={() => { selectPreviewEngine(false); setShowMoreMenu(false) }}>
+                        <Eye size={15} /> OnlyOffice {!craftMode && <Check size={14} className="doc-more-check" />}
+                      </button>
+                      <button onClick={() => { selectPreviewEngine(true); setShowMoreMenu(false) }}>
+                        <FileCog size={15} /> Craft (beta) {craftMode && <Check size={14} className="doc-more-check" />}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1047,7 +1464,34 @@ export default function Documents() {
         </div>
       </div>
 
+      {/* ─── Mobile Drive sub-bar: Sắp xếp + số mục + 1-tap đổi kiểu xem ─── */}
+      {activeConfig && (
+        <div className="doc-mobile-subbar">
+          <button type="button" className="doc-mobile-sort-btn" onClick={() => setShowSortSheet(true)} aria-label="Sắp xếp tài liệu">
+            <ArrowUpDown size={14} />
+            <span>{currentSort.short}</span>
+            {!loading && filteredEntries.length > 0 && (
+              <span className="doc-mobile-count">· {filteredEntries.length}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="doc-mobile-view-btn"
+            onClick={() => selectViewMode(viewMode === 'grid' ? 'list' : 'grid')}
+            aria-label={viewMode === 'grid' ? 'Chuyển sang dạng danh sách' : 'Chuyển sang dạng lưới'}
+            title={viewMode === 'grid' ? 'Dạng danh sách' : 'Dạng lưới'}
+          >
+            {viewMode === 'grid' ? <List size={19} /> : <LayoutGrid size={19} />}
+          </button>
+        </div>
+      )}
+
       </div>{/* /doc-sticky-top */}
+
+      {isAdmin && showAiIndex && (
+        <DocAiIndexPanel onClose={() => setShowAiIndex(false)}
+          onOpenPerms={(row) => loadPerms(row.id)} />
+      )}
 
       {/* ─── ROOT VIEW: Xem danh sách Storage như thư mục gốc ───── */}
       {!activeConfig && (
@@ -1062,13 +1506,23 @@ export default function Documents() {
               {configs.map(cfg => {
                 const IconComp = cfg.type === 'gdrive' ? Cloud : (cfg.type === 'smb' ? Server : Wifi)
                 return (
-                  <div key={cfg.id} className="doc-card doc-card-dir" onClick={() => selectConfig(cfg)}>
+                  <div key={cfg.id} className="doc-card doc-card-dir" role="button" tabIndex={0}
+                    onClick={() => selectConfig(cfg)} onKeyDown={cardKey(() => selectConfig(cfg))} aria-label={`Mở ổ đĩa ${cfg.name}`}>
                     <div className="doc-card-icon">
                       <IconComp size={40} color="#3b82f6" />
                     </div>
-                    <div className="doc-card-name" title={cfg.name}>{truncateFileName(cfg.name, 18)}</div>
-                    <div className="doc-card-meta">
-                      {cfg.type.toUpperCase()} Storage
+                    <div className="doc-card-foot">
+                      <span className="doc-card-foot-icon" style={{ color: '#0a5b35' }}><IconComp size={20} /></span>
+                      <span className="doc-card-foot-main">
+                        <span className="doc-card-name" title={cfg.name}>{cfg.name}</span>
+                        <span className="doc-card-meta">{cfg.type.toUpperCase()}</span>
+                      </span>
+                      {isAdmin ? (
+                        <button type="button" className="doc-card-more" aria-label={`Tùy chọn ổ đĩa ${cfg.name}`} aria-haspopup="menu"
+                          onClick={(e) => { e.stopPropagation(); setConfigMenu(cfg) }}>
+                          <MoreVertical size={20} />
+                        </button>
+                      ) : <span className="doc-card-more-spacer" />}
                     </div>
                     {isAdmin && (
                       <>
@@ -1100,12 +1554,21 @@ export default function Documents() {
                   return (
                     <div key={cfg.id} className="doc-grid-row" onClick={() => selectConfig(cfg)} style={{ cursor: 'pointer' }}>
                       <div className="doc-col-name">
-                        <IconComp size={18} style={{ color: '#3b82f6', flexShrink: 0 }} />
-                        <span className="doc-entry-name" style={{ fontWeight: 600 }}>{cfg.name}</span>
+                        <span className="doc-list-icon-slot"><IconComp size={26} style={{ color: '#0a5b35', flexShrink: 0 }} /></span>
+                        <span className="doc-entry-main">
+                          <span className="doc-entry-name" style={{ fontWeight: 600 }}>{cfg.name}</span>
+                          <span className="doc-entry-meta">{cfg.type.toUpperCase()}</span>
+                        </span>
                       </div>
                       <div className="doc-col-size">{cfg.type.toUpperCase()}</div>
                       <div className="doc-col-date"></div>
                       <div className="doc-col-actions">
+                        {isAdmin && (
+                          <button type="button" className="doc-row-more" aria-label={`Tùy chọn ổ đĩa ${cfg.name}`} aria-haspopup="menu"
+                            onClick={(e) => { e.stopPropagation(); setConfigMenu(cfg) }}>
+                            <MoreVertical size={20} />
+                          </button>
+                        )}
                         {isAdmin && (
                           <>
                             <button className="doc-row-action" title="Cài đặt" onClick={(e) => { e.stopPropagation(); openConfigForm(cfg) }}>
@@ -1159,69 +1622,120 @@ export default function Documents() {
           )}
 
           {/* Grid View */}
-          {!loading && !browseError && viewMode === 'grid' && filteredEntries.length > 0 && (
-            <div className="doc-card-grid">
-              {breadcrumbs.length > 2 && (
-                <div className="doc-card doc-card-back" onClick={goBack}>
-                  <div className="doc-card-icon"><FolderOpen size={32} color="#94a3b8" /></div>
-                  <div className="doc-card-name">.. / Quay lại</div>
-                </div>
-              )}
-              {visibleEntries.map((e, i) => {
-                const { icon: IconComp, color: iconColor } = getFileIcon(e.name, e.is_dir)
-                const currentPath = breadcrumbs.at(-1).id
-                const isImg = !e.is_dir && isImageFile(e.name)
-                const thumbUrl = isImg ? buildThumbnailUrl(activeConfig, e, currentPath, userCode, userRole) : null
-                return (
-                  <div key={i} className={`doc-card${e.is_dir ? ' doc-card-dir' : ''}${isImg ? ' doc-card-image' : ''}`}
-                    onClick={() => e.is_dir ? openFolder(e) : handlePreviewFile(e)}
-                    onContextMenu={(ev) => handleContextMenu(ev, e)}
-                    title={e.name}>
-                    <div className="doc-card-icon">
-                      {isImg && thumbUrl ? (
-                        <img src={thumbUrl} alt={e.name} loading="lazy" decoding="async" className="doc-card-thumb" referrerPolicy="no-referrer"
-                          onError={(ev) => {
-                            ev.currentTarget.style.display = 'none'
-                            ev.currentTarget.nextSibling.style.display = 'flex'
-                          }}
-                        />
-                      ) : null}
-                      <span className="doc-card-icon-fallback" style={{ display: isImg && thumbUrl ? 'none' : 'flex' }}>
-                        <IconComp size={36} style={{ color: iconColor }} />
-                      </span>
-                    </div>
-
-                    {!isImg && <div className="doc-card-name">{e.is_dir ? e.name : truncateFileName(e.name, 18)}</div>}
-                    {!isImg && <div className="doc-card-meta">{e.is_dir ? '' : formatSize(e.size)}</div>}
-
-                    {!e.is_dir && canPreviewFile(e.name) && (
-                      <button className="doc-card-preview" onClick={(ev) => { ev.stopPropagation(); handlePreviewFile(e) }} title="Xem trước">
-                        <Eye size={14} />
-                      </button>
-                    )}
-                    {!e.is_dir && isCraftOpenable(e.name) && (
-                      <button className="doc-card-preview" style={{ right: '6.4rem' }} onClick={(ev) => { ev.stopPropagation(); openWithCraft(e, currentPath) }} title="Mở bằng Craft (Word/Grid/Pdf, không cần OnlyOffice)">
-                        <FileCog size={14} />
-                      </button>
-                    )}
-                    <button className="doc-card-share" onClick={(ev) => { ev.stopPropagation(); handleShareEntry(e) }} title={e.is_dir ? 'Chia sẻ thư mục' : 'Chia sẻ'}>
-                      <Share2 size={14} />
-                    </button>
-                    {!e.is_dir && (
-                      <button className="doc-card-download" onClick={(ev) => { ev.stopPropagation(); handleDownloadFile(e) }} title="Tải xuống">
-                        <Download size={14} />
-                      </button>
-                    )}
-                    {canDeleteCurrent && (
-                      <button className="doc-card-delete" onClick={(ev) => { ev.stopPropagation(); handleDeleteEntry(e) }} title="Xóa">
-                        <Trash2 size={14} />
-                      </button>
-                    )}
+          {!loading && !browseError && viewMode === 'grid' && filteredEntries.length > 0 && (() => {
+            const renderGridCard = (e, i) => {
+              const { icon: IconComp, color: iconColor } = getFileIcon(e.name, e.is_dir)
+              const currentPath = breadcrumbs.at(-1).id
+              const isImg = !e.is_dir && isImageFile(e.name)
+              const thumbUrl = isImg ? buildThumbnailUrl(activeConfig, e, currentPath, userCode, userRole) : null
+              const extBadge = !e.is_dir && !isImg ? fileExtLabel(e.name) : ''
+              return (
+                <div key={`${e.is_dir ? 'd' : 'f'}-${e.id || e.name}-${i}`} className={`doc-card${e.is_dir ? ' doc-card-dir' : ' doc-card-file'}${isImg ? ' doc-card-image' : ''}`}
+                  role="button" tabIndex={0}
+                  onClick={() => e.is_dir ? openFolder(e) : handlePreviewFile(e)}
+                  onKeyDown={cardKey(() => e.is_dir ? openFolder(e) : handlePreviewFile(e))}
+                  onContextMenu={(ev) => handleContextMenu(ev, e)}
+                  aria-label={`${e.is_dir ? 'Mở thư mục' : 'Mở'} ${e.name}`}
+                  title={e.name}>
+                  <div className="doc-card-icon">
+                    {isImg && thumbUrl ? (
+                      <img src={thumbUrl} alt={e.name} loading="lazy" decoding="async" className="doc-card-thumb" referrerPolicy="no-referrer"
+                        onError={(ev) => {
+                          ev.currentTarget.style.display = 'none'
+                          ev.currentTarget.nextSibling.style.display = 'flex'
+                        }}
+                      />
+                    ) : null}
+                    <span className="doc-card-icon-fallback" style={{ display: isImg && thumbUrl ? 'none' : 'flex', color: iconColor }}>
+                      {e.is_dir
+                        ? <PhosphorDuotoneIcon name="documents" size={48} />
+                        : <IconComp size={44} style={{ color: iconColor }} />}
+                    </span>
+                    {extBadge && <span className="doc-card-ext-badge" style={{ color: iconColor }}>{extBadge}</span>}
                   </div>
-                )
-              })}
-            </div>
-          )}
+
+                  <div className="doc-card-foot">
+                    <span className="doc-card-foot-icon" style={{ color: iconColor }}>
+                      {e.is_dir ? <PhosphorDuotoneIcon name="documents" size={22} /> : <IconComp size={18} />}
+                    </span>
+                    <span className="doc-card-foot-main">
+                      <span className="doc-card-name">{e.name}</span>
+                      <span className="doc-card-meta">{entryMeta(e)}</span>
+                    </span>
+                    <button type="button" className="doc-card-more" aria-label={`Tùy chọn ${e.name}`} aria-haspopup="menu"
+                      onClick={(ev) => openEntryActions(ev, e)}>
+                      <MoreVertical size={18} />
+                    </button>
+                  </div>
+
+                  {!e.is_dir && canPreviewFile(e.name) && (
+                    <button className="doc-card-preview" onClick={(ev) => { ev.stopPropagation(); handlePreviewFile(e) }} title="Xem trước">
+                      <Eye size={14} />
+                    </button>
+                  )}
+                  {!e.is_dir && isCraftOpenable(e.name) && (
+                    <button className="doc-card-preview" style={{ right: '6.4rem' }} onClick={(ev) => { ev.stopPropagation(); openWithCraft(e, currentPath) }} title="Mở bằng Craft (Word/Grid/Pdf, không cần OnlyOffice)">
+                      <FileCog size={14} />
+                    </button>
+                  )}
+                  <button className="doc-card-share" onClick={(ev) => { ev.stopPropagation(); handleShareEntry(e) }} title={e.is_dir ? 'Chia sẻ thư mục' : 'Chia sẻ'}>
+                    <Share2 size={14} />
+                  </button>
+                  {!e.is_dir && (
+                    <button className="doc-card-download" onClick={(ev) => { ev.stopPropagation(); handleDownloadFile(e) }} title="Tải xuống">
+                      <Download size={14} />
+                    </button>
+                  )}
+                  {canDeleteCurrent && (
+                    <button className="doc-card-delete" onClick={(ev) => { ev.stopPropagation(); handleDeleteEntry(e) }} title="Xóa">
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              )
+            }
+            const hasBoth = visibleDirs.length > 0 && visibleFiles.length > 0
+            return (
+              <div className="doc-drive-sections">
+                {visibleDirs.length > 0 && (
+                  <>
+                    {hasBoth && <div className="doc-section-label">Thư mục ({visibleDirs.length})</div>}
+                    <div className="doc-card-grid doc-card-grid-dirs">
+                      {breadcrumbs.length > 2 && (
+                        <div className="doc-card doc-card-dir doc-card-back" role="button" tabIndex={0} onClick={goBack} onKeyDown={cardKey(goBack)} aria-label="Quay lại thư mục trước">
+                          <div className="doc-card-icon"><FolderOpen size={40} color="#94a3b8" /></div>
+                          <div className="doc-card-foot">
+                            <span className="doc-card-foot-icon" style={{ color: '#64748b' }}><FolderOpen size={20} /></span>
+                            <span className="doc-card-foot-main"><span className="doc-card-name">.. / Quay lại</span></span>
+                            <span className="doc-card-more-spacer" />
+                          </div>
+                        </div>
+                      )}
+                      {visibleDirs.map((e, i) => renderGridCard(e, i))}
+                    </div>
+                  </>
+                )}
+                {visibleFiles.length > 0 && (
+                  <>
+                    {hasBoth && <div className="doc-section-label">Tệp ({visibleFiles.length})</div>}
+                    <div className="doc-card-grid doc-card-grid-files">
+                      {visibleDirs.length === 0 && breadcrumbs.length > 2 && (
+                        <div className="doc-card doc-card-dir doc-card-back" role="button" tabIndex={0} onClick={goBack} onKeyDown={cardKey(goBack)} aria-label="Quay lại thư mục trước">
+                          <div className="doc-card-icon"><FolderOpen size={40} color="#94a3b8" /></div>
+                          <div className="doc-card-foot">
+                            <span className="doc-card-foot-icon" style={{ color: '#64748b' }}><FolderOpen size={20} /></span>
+                            <span className="doc-card-foot-main"><span className="doc-card-name">.. / Quay lại</span></span>
+                            <span className="doc-card-more-spacer" />
+                          </div>
+                        </div>
+                      )}
+                      {visibleFiles.map((e, i) => renderGridCard(e, i))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )
+          })()}
 
           {/* List View */}
           {!loading && !browseError && viewMode === 'list' && filteredEntries.length > 0 && (
@@ -1235,7 +1749,7 @@ export default function Documents() {
               <div className="doc-grid-body">
                 {breadcrumbs.length > 2 && (
                   <div className="doc-grid-row doc-back-row" onClick={goBack} style={{ cursor: 'pointer' }}>
-                    <div className="doc-col-name"><span className="doc-back-link">.. / Quay lại</span></div>
+                    <div className="doc-col-name"><span className="doc-list-icon-slot"><FolderOpen size={26} color="#64748b" /></span><span className="doc-entry-main"><span className="doc-back-link">.. / Quay lại</span></span></div>
                     <div className="doc-col-size" />
                     <div className="doc-col-date" />
                     <div className="doc-col-actions" />
@@ -1248,9 +1762,9 @@ export default function Documents() {
                   const thumbUrl = isImg ? buildThumbnailUrl(activeConfig, e, currentPath, userCode, userRole) : null
                   return (
                     <div key={i} className="doc-grid-row"
-                      onClick={() => e.is_dir ? openFolder(e) : (isImg ? handlePreviewFile(e) : undefined)}
+                      onClick={() => e.is_dir ? openFolder(e) : handlePreviewFile(e)}
                       onContextMenu={(ev) => handleContextMenu(ev, e)}
-                      style={{ cursor: (e.is_dir || isImg) ? 'pointer' : 'default' }}>
+                      style={{ cursor: 'pointer' }}>
                       <div className="doc-col-name">
                         {isImg && thumbUrl ? (
                           <div className="doc-list-thumb-wrap">
@@ -1263,17 +1777,26 @@ export default function Documents() {
                               }}
                             />
                           </div>
+                        ) : e.is_dir ? (
+                          <span className="doc-list-icon-slot doc-list-folder-icon" style={{ color: iconColor }}><PhosphorDuotoneIcon name="documents" size={30} /></span>
                         ) : (
-                          <IconComp size={18} style={{ color: iconColor, flexShrink: 0 }} />
+                          <span className="doc-list-icon-slot"><IconComp size={26} style={{ color: iconColor, flexShrink: 0 }} /></span>
                         )}
                         {isImg && thumbUrl && (
                           <IconComp size={18} className="doc-list-icon-fallback" style={{ color: iconColor, flexShrink: 0, display: 'none' }} />
                         )}
-                        <span className="doc-entry-name">{e.name}</span>
+                        <span className="doc-entry-main">
+                          <span className="doc-entry-name">{e.name}</span>
+                          <span className="doc-entry-meta">{entryMeta(e)}</span>
+                        </span>
                       </div>
                       <div className="doc-col-size">{e.is_dir ? '' : formatSize(e.size)}</div>
                       <div className="doc-col-date">{formatDate(e.modified)}</div>
                       <div className="doc-col-actions">
+                        <button type="button" className="doc-row-more" aria-label={`Tùy chọn ${e.name}`} aria-haspopup="menu"
+                          onClick={(ev) => openEntryActions(ev, e)}>
+                          <MoreVertical size={20} />
+                        </button>
                         {!e.is_dir && canPreviewFile(e.name) && (
                           <button className="doc-row-action" title="Xem trước" onClick={(ev) => { ev.stopPropagation(); handlePreviewFile(e); }}>
                             <Eye size={14} />
@@ -1364,11 +1887,50 @@ export default function Documents() {
                 </div>
                 <div className="form-group">
                   <label className="doc-label">Password</label>
-                  <input className="salary-pwd-input" type="password" value={configForm.password} onChange={e => setConfigForm({ ...configForm, password: e.target.value })} placeholder="********" />
+                  <input className="salary-pwd-input" type="password" value={configForm.password} onChange={e => setConfigForm({ ...configForm, password: e.target.value })} placeholder={editingConfig ? "Để trống = dùng mật khẩu đã lưu" : "********"} />
                 </div>
                 <div className="form-group">
                   <label className="doc-label">Remote Path / Share</label>
-                  <input className="salary-pwd-input" value={configForm.remote_path} onChange={e => setConfigForm({ ...configForm, remote_path: e.target.value })} placeholder={configForm.type === 'smb' ? 'Tên Share (VD: goldenfarm)' : '/'} />
+                  {configForm.type === 'smb' ? (
+                    <div className="doc-share-field">
+                      <div className="doc-share-row">
+                        <input className="salary-pwd-input" value={configForm.remote_path}
+                          onChange={e => applyRemoteValue(e.target.value)}
+                          onPaste={e => { const t = e.clipboardData.getData('text'); if (t && (/^smb:\/\//i.test(t.trim()) || t.trim().startsWith('\\\\') || t.trim().startsWith('//'))) { e.preventDefault(); applyRemoteValue(t, true) } }}
+                          onFocus={() => { setRemoteFocused(true); setSuggestOpen(true); scheduleShareScan() }}
+                          onBlur={() => { setRemoteFocused(false); setTimeout(() => setSuggestOpen(false), 180) }}
+                          onKeyDown={onRemoteKeyDown}
+                          placeholder={typedPlaceholder || 'Gõ để tìm share, VD: HOSO'}
+                          autoComplete="off" role="combobox" aria-expanded={suggestOpen} aria-label="Remote Path / Share" />
+                        <button type="button" className="salary-btn salary-btn-secondary doc-scan-btn" onClick={() => runShareScan(true)} disabled={shareScan.loading}>
+                          {shareScan.loading ? 'Đang quét…' : 'Quét Share'}
+                        </button>
+                      </div>
+                      {suggestOpen && (shareScan.loading || remoteSuggestions.length > 0 || shareScan.msg) && (
+                        <div className="doc-suggest" role="listbox">
+                          {shareScan.loading && <div className="doc-suggest-status">Đang quét share trên {configForm.host || 'NAS'}…</div>}
+                          {!shareScan.loading && remoteSuggestions.map((it, i) => (
+                            <button type="button" key={it.value} role="option" aria-selected={i === suggestIdx}
+                              className={`doc-suggest-item${i === suggestIdx ? ' active' : ''}`}
+                              onMouseDown={e => { e.preventDefault(); pickSuggestion(it.value) }}
+                              onMouseEnter={() => setSuggestIdx(i)}>
+                              <span>{it.label}</span><small>{it.kind}</small>
+                            </button>
+                          ))}
+                          {!shareScan.loading && remoteSuggestions.length === 0 && (
+                            <div className="doc-suggest-status">{shareScan.msg || 'Không có gợi ý khớp — kiểm tra Host/Username/Password rồi Quét Share'}</div>
+                          )}
+                        </div>
+                      )}
+                      {parseNote && <div className="doc-parse-note">{parseNote}</div>}
+                      {!parseNote && shareScan.msg && !suggestOpen && (
+                        <div className={`doc-scan-msg ${shareScan.ok ? 'ok' : 'err'}`}>{shareScan.msg}</div>
+                      )}
+                      <div className="doc-field-hint">Gõ “ho” để hiện HOSO, hoặc dán \\10.0.0.90\HOSO — tự tách Host/Share.</div>
+                    </div>
+                  ) : (
+                    <input className="salary-pwd-input" value={configForm.remote_path} onChange={e => setConfigForm({ ...configForm, remote_path: e.target.value })} placeholder="/" />
+                  )}
                 </div>
                 {configForm.type === 'smb' && (
                   <div className="form-group">
@@ -1474,36 +2036,156 @@ export default function Documents() {
         </div>
       )}
 
-      {/* Context Menu */}
+      {/* Context Menu / mobile action sheet */}
+      {contextMenu.visible && contextMenu.sheet && (
+        <div className="doc-sheet-backdrop" onClick={() => setContextMenu({ visible: false })} />
+      )}
       {contextMenu.visible && (
-        <div className="doc-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
-          {!contextMenu.file.is_dir && (
-            <div className="doc-context-menu-item" onClick={() => { handlePreviewFile(contextMenu.file); setContextMenu({ visible: false }) }}>
-              <Eye size={15} /> Xem trước
+        <div className={`doc-context-menu${contextMenu.sheet ? ' doc-action-sheet' : ''}`}
+          style={contextMenu.sheet ? undefined : { left: contextMenu.x, top: contextMenu.y }}
+          role="menu" aria-label={`Tùy chọn ${contextMenu.file?.name || ''}`}>
+          {contextMenu.sheet && (
+            <>
+              <div className="doc-sheet-handle" aria-hidden="true" />
+              <div className="doc-sheet-head">
+              <span className="doc-sheet-icon">
+                {contextMenu.file?.is_dir
+                  ? <PhosphorDuotoneIcon name="documents" size={28} />
+                  : (() => { const { icon: SheetIcon, color } = getFileIcon(contextMenu.file?.name || '', false); return <SheetIcon size={26} style={{ color }} /> })()}
+              </span>
+              <span className="doc-sheet-head-main">
+                <span className="doc-sheet-title">{contextMenu.file?.name}</span>
+                <span className="doc-sheet-meta">{contextMenu.file ? entryMeta(contextMenu.file) : ''}</span>
+              </span>
+              <button type="button" className="doc-sheet-close" aria-label="Đóng tùy chọn"
+                onClick={() => setContextMenu({ visible: false })}>
+                <X size={20} />
+              </button>
             </div>
+            </>
+          )}
+          {!contextMenu.file.is_dir && (
+            <button type="button" className="doc-context-menu-item" onClick={() => { handlePreviewFile(contextMenu.file); setContextMenu({ visible: false }) }}>
+              <Eye size={15} /> Xem trước
+            </button>
           )}
           {!contextMenu.file.is_dir && isCraftOpenable(contextMenu.file.name) && (
-            <div className="doc-context-menu-item" onClick={() => {
+            <button type="button" className="doc-context-menu-item" onClick={() => {
               openWithCraft(contextMenu.file, breadcrumbs.at(-1).id)
               setContextMenu({ visible: false })
             }}>
               <FileCog size={15} /> Mở bằng Craft
-            </div>
+            </button>
           )}
-          <div className="doc-context-menu-item" onClick={() => { handleShareEntry(contextMenu.file); setContextMenu({ visible: false }) }}>
+          <button type="button" className="doc-context-menu-item" onClick={() => { handleShareEntry(contextMenu.file); setContextMenu({ visible: false }) }}>
             <Share2 size={15} /> {contextMenu.file.is_dir ? 'Chia sẻ thư mục' : 'Chia sẻ'}
-          </div>
+          </button>
           {!contextMenu.file.is_dir && (
-            <div className="doc-context-menu-item" onClick={() => handleDownloadFile(contextMenu.file)}>
+            <button type="button" className="doc-context-menu-item" onClick={() => handleDownloadFile(contextMenu.file)}>
               <Download size={15} /> Tải xuống
-            </div>
+            </button>
           )}
           {canDeleteCurrent && (
-            <div className="doc-context-menu-item doc-context-menu-danger" onClick={() => { handleDeleteEntry(contextMenu.file); setContextMenu({ visible: false }) }}>
+            <button type="button" className="doc-context-menu-item doc-context-menu-danger" onClick={() => { handleDeleteEntry(contextMenu.file); setContextMenu({ visible: false }) }}>
               <Trash2 size={15} /> Xóa
-            </div>
+            </button>
           )}
         </div>
+      )}
+
+      {configMenu && (
+        <>
+          <div className="doc-sheet-backdrop" onClick={() => setConfigMenu(null)} />
+          <div className="doc-context-menu doc-action-sheet" role="menu" aria-label={`Tùy chọn ổ đĩa ${configMenu.name}`}>
+            <div className="doc-sheet-handle" aria-hidden="true" />
+            <div className="doc-sheet-head">
+              <span className="doc-sheet-icon" style={{ color: '#0a5b35' }}>
+                {configMenu.type === 'gdrive' ? <Cloud size={26} /> : (configMenu.type === 'smb' ? <Server size={26} /> : <Wifi size={26} />)}
+              </span>
+              <span className="doc-sheet-head-main">
+                <span className="doc-sheet-title">{configMenu.name}</span>
+                <span className="doc-sheet-meta">{configMenu.type.toUpperCase()}</span>
+              </span>
+              <button type="button" className="doc-sheet-close" aria-label="Đóng tùy chọn"
+                onClick={() => setConfigMenu(null)}>
+                <X size={20} />
+              </button>
+            </div>
+            <button type="button" className="doc-context-menu-item" onClick={() => { const cfg = configMenu; setConfigMenu(null); openConfigForm(cfg) }}>
+              <Settings size={18} /> Cài đặt ổ đĩa
+            </button>
+            <button type="button" className="doc-context-menu-item doc-context-menu-danger" onClick={() => { const cfg = configMenu; setConfigMenu(null); removeConfig(cfg.id) }}>
+              <Trash2 size={18} /> Xóa ổ đĩa
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Mobile Google Drive FAB (+) — Tạo thư mục / Tải tệp lên / Thêm ổ đĩa */}
+      {((activeConfig && (isAdmin || canUploadCurrent)) || (!activeConfig && isAdmin)) && (
+        <button
+          type="button"
+          className="doc-mobile-fab"
+          onClick={() => setShowCreateSheet(true)}
+          aria-label="Tạo mới hoặc tải lên"
+          title="Tạo mới"
+        >
+          <Plus size={26} strokeWidth={2.4} />
+        </button>
+      )}
+
+      {/* Mobile Bottom Sheet: Tạo mới (Google Drive style) */}
+      {showCreateSheet && (
+        <>
+          <div className="doc-sheet-backdrop" onClick={() => setShowCreateSheet(false)} />
+          <div className="doc-context-menu doc-action-sheet doc-create-sheet" role="dialog" aria-label="Tạo mới">
+            <div className="doc-sheet-handle" aria-hidden="true" />
+            <div className="doc-create-sheet-title">Tạo mới</div>
+            <div className="doc-create-grid">
+              {activeConfig && (isAdmin || canUploadCurrent) && (
+                <>
+                  <button type="button" className="doc-create-tile" onClick={() => { setShowCreateSheet(false); setShowCreateFolder(true) }}>
+                    <span className="doc-create-tile-icon folder"><FolderPlus size={24} /></span>
+                    <span>Thư mục mới</span>
+                  </button>
+                  <button type="button" className="doc-create-tile" onClick={() => { setShowCreateSheet(false); setShowUpload(true) }}>
+                    <span className="doc-create-tile-icon upload"><UploadCloud size={24} /></span>
+                    <span>Tải tệp lên</span>
+                  </button>
+                </>
+              )}
+              {!activeConfig && isAdmin && (
+                <button type="button" className="doc-create-tile" onClick={() => { setShowCreateSheet(false); openConfigForm(null) }}>
+                  <span className="doc-create-tile-icon storage"><Plus size={24} /></span>
+                  <span>Thêm ổ đĩa</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Mobile Bottom Sheet: Sắp xếp (Google Drive style) */}
+      {showSortSheet && (
+        <>
+          <div className="doc-sheet-backdrop" onClick={() => setShowSortSheet(false)} />
+          <div className="doc-context-menu doc-action-sheet" role="menu" aria-label="Sắp xếp theo">
+            <div className="doc-sheet-handle" aria-hidden="true" />
+            <div className="doc-create-sheet-title">Sắp xếp theo</div>
+            {SORT_OPTIONS.map(opt => (
+              <button
+                key={opt.key}
+                type="button"
+                className={`doc-context-menu-item${sortBy === opt.key ? ' is-selected' : ''}`}
+                onClick={() => { setSortBy(opt.key); setShowSortSheet(false) }}
+              >
+                <ArrowUpDown size={16} />
+                <span style={{ flex: 1 }}>{opt.label}</span>
+                {sortBy === opt.key && <Check size={18} color="#0a5b35" />}
+              </button>
+            ))}
+          </div>
+        </>
       )}
 
       {/* Upload Modal & Tối ưu Thanh Tiến Trình (Progress Bar) */}

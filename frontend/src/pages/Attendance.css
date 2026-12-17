@@ -221,3 +221,95 @@
 }
 
 @media (max-width: 768px) { .at-page { padding: 0.5rem; } }
+
+/* ── Bộ lọc chuẩn 2026-12-16: Nguồn GPS|Zalo|WhatsApp tách riêng →
+   Phòng ban → User → Group → Ngày → Loại → Địa điểm. Nút/chip ≥44px. ── */
+.at-filter-box { margin-bottom: 16px; }
+.at-source-seg { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.at-source-seg button {
+  min-height: 44px; padding: 10px 22px; border: 1px solid #cbd5e1;
+  border-radius: 999px; background: #fff; cursor: pointer;
+  font-size: 14px; font-weight: 700; color: #44546a;
+}
+.at-source-seg button:hover:not(.at-seg-on) { background: #f1f5f9; }
+.at-source-seg button.at-seg-on { color: #fff; border-color: transparent; }
+.at-source-seg button.at-seg-on.at-src-gps { background: #0a5b35; }
+.at-source-seg button.at-seg-on.at-src-zalo { background: #0068ff; }
+.at-source-seg button.at-seg-on.at-src-whatsapp { background: #128c4a; }
+.at-source-seg .at-seg-link {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+  font-weight: 600; color: #0a5b35; border-color: #b7d8c4; background: #f2f8f4;
+}
+.at-filters { margin-bottom: 0; }
+.at-filters select { min-height: 44px; max-width: 100%; }
+.at-filters .at-date input { min-height: 44px; box-sizing: border-box; }
+.at-filters .at-search { min-height: 44px; box-sizing: border-box; }
+.at-place-search { flex: 0 1 180px; min-width: 140px; }
+.at-reset-btn { min-height: 44px; font-weight: 600; }
+.at-src-chip {
+  display: inline-block; padding: 2px 10px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; white-space: nowrap; vertical-align: middle;
+}
+.at-src-chip.at-src-gps { background: #dcf2e4; color: #0a5b35; }
+.at-src-chip.at-src-zalo { background: #dbeafe; color: #0057d9; }
+.at-src-chip.at-src-whatsapp { background: #dcf5e5; color: #0d6e39; }
+.at-kpi-row {
+  display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px;
+  font-size: 13px; color: #44546a;
+}
+.at-kpi-row strong { color: #1f4e79; font-size: 15px; }
+@media (max-width: 768px) {
+  .at-source-seg { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  .at-source-seg button { padding: 10px 6px; }
+  .at-source-seg .at-seg-link { grid-column: 1 / -1; margin-left: 0; justify-content: center; }
+  .at-filters > select { grid-column: 1 / -1; }
+  .at-filters .at-place-search { grid-column: 1 / -1; }
+  .at-reset-btn { grid-column: 1 / -1; justify-content: center; }
+  .at-kpi-row { gap: 6px 14px; }
+}
+
+/* ── Bảng công / Phân ca / Cài đặt chấm công ── */
+.at-wk-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.at-wk-toolbar select, .at-wk-toolbar input[type="date"] {
+  min-height: 44px; padding: 7px 10px; border: 1px solid #cbd5e1;
+  border-radius: 8px; font-size: 13px; background: #fff;
+}
+.at-wk-toolbar .at-btn { min-height: 44px; }
+.at-wk-wrap { margin-top: 10px; }
+.at-wk-table td { white-space: nowrap; }
+.at-wk-name { font-weight: 600; color: #0f2c4c; }
+.at-wk-late { color: #b45309; font-weight: 600; }
+.at-wk-place { max-width: 220px; white-space: normal; }
+.at-wk-status {
+  display: inline-block; padding: 2px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.at-wk-ok { background: #dcf2e4; color: #0a5b35; }
+.at-wk-warn { background: #fef3c7; color: #92400e; }
+.at-wk-bad { background: #fee2e2; color: #991b1b; }
+.at-wk-off { background: #e2e8f0; color: #475569; }
+.at-wk-section {
+  background: #fff; border: 1px solid #e3e8ee; border-radius: 12px;
+  padding: 16px; margin-bottom: 16px;
+}
+.at-wk-section h3 { margin: 0 0 12px; color: #0a5b35; font-size: 16px; }
+.at-wk-section h4 { margin: 16px 0 8px; color: #1f4e79; }
+.at-wk-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.at-wk-form-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px; align-items: end;
+}
+.at-wk-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #44546a; font-weight: 600; }
+.at-wk-form input, .at-wk-form select {
+  min-height: 44px; padding: 7px 10px; border: 1px solid #cbd5e1;
+  border-radius: 8px; font-size: 13.5px; background: #fff; box-sizing: border-box;
+}
+.at-wk-form select[multiple] { min-height: 110px; }
+.at-wk-check { flex-direction: row !important; align-items: center; gap: 8px !important; min-height: 44px; }
+.at-wk-check input { min-height: auto; width: 18px; height: 18px; }
+.at-wk-weekdays { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.at-wk-weekdays .at-wk-check { min-height: 32px; }
+@media (max-width: 768px) {
+  .at-wk-toolbar .at-btn, .at-wk-toolbar select { flex: 1 1 100%; justify-content: center; }
+  .at-wk-form-grid { grid-template-columns: 1fr; }
+}

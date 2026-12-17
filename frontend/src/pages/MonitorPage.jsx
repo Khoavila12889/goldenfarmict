@@ -30,8 +30,8 @@ function fmtUptime(value) {
 }
 
 function fmtTime(value) {
-  if (value === null || value === undefined || value === '' || (typeof value !== 'string' && typeof value !== 'number')) return '--'
-  const date = new Date(value)
+  if (value === null || value === undefined || value === '') return '--'
+  const date = value instanceof Date ? value : new Date(value)
   return Number.isNaN(date.getTime()) ? '--' : date.toLocaleString('vi-VN')
 }
 
@@ -87,15 +87,15 @@ function safeErrorMessage(error, timedOut) {
 }
 
 const MODULE_CARDS = [
-  { key: 'tickets', label: 'Tickets', icon: Ticket, color: '#fbbf24' },
-  { key: 'tickets_pending', label: 'Tickets chờ xử lý', icon: AlertTriangle, color: '#f87171' },
-  { key: 'todos', label: 'Todos', icon: CheckSquare, color: '#60a5fa' },
-  { key: 'todos_in_progress', label: 'Todos đang làm', icon: RefreshCw, color: '#38bdf8' },
-  { key: 'bookings_active', label: 'Booking đang mở', icon: Calendar, color: '#a78bfa' },
-  { key: 'approvals_pending', label: 'Duyệt chờ xử lý', icon: ShieldCheck, color: '#4ade80' },
-  { key: 'equipment', label: 'Thiết bị', icon: MonitorIcon, color: '#f472b6' },
-  { key: 'licenses', label: 'License', icon: KeyIcon, color: '#34d399' },
-  { key: 'online_users', label: 'Người đang online', icon: UserCheck, color: '#22c55e' },
+  { key: 'tickets', label: 'Tickets', icon: Ticket, color: '#d97706', route: '/tickets' },
+  { key: 'tickets_pending', label: 'Tickets chờ xử lý', icon: AlertTriangle, color: '#dc2626', route: '/tickets', alert: true },
+  { key: 'todos', label: 'Todos', icon: CheckSquare, color: '#2563eb', route: '/todos' },
+  { key: 'todos_in_progress', label: 'Todos đang làm', icon: RefreshCw, color: '#0284c7', route: '/todos' },
+  { key: 'bookings_active', label: 'Booking đang mở', icon: Calendar, color: '#7c3aed', route: '/bookings' },
+  { key: 'approvals_pending', label: 'Duyệt chờ xử lý', icon: ShieldCheck, color: '#0a5b35', route: '/approvals', alert: true },
+  { key: 'equipment', label: 'Thiết bị', icon: MonitorIcon, color: '#db2777', route: '/equipment' },
+  { key: 'licenses', label: 'License', icon: KeyIcon, color: '#059669', route: '/licenses' },
+  { key: 'online_users', label: 'Người đang online', icon: UserCheck, color: '#16a34a', route: '/chat' },
 ]
 
 const ACTIVITY_COLORS = {
@@ -114,6 +114,9 @@ export default function MonitorPage() {
   const [loading, setLoading] = useState(true)
   const [authStopped, setAuthStopped] = useState(false)
   const [log, setLog] = useState([])
+  const [latencyHistory, setLatencyHistory] = useState([])
+  const [onlineQuery, setOnlineQuery] = useState('')
+  const [logCopied, setLogCopied] = useState(false)
 
   const mountedRef = useRef(false)
   const requestRef = useRef(null)
@@ -161,6 +164,7 @@ export default function MonitorPage() {
       setRequestFailed(false)
       setLastRefresh(new Date())
       setLatencyMs(elapsed)
+      setLatencyHistory(prev => [...prev, Math.round(elapsed)].slice(-24))
       failuresRef.current = 0
       const apiStatus = nextStats.api.status ?? '--'
       const dbStatus = nextStats.db.status ?? '--'
@@ -261,9 +265,33 @@ export default function MonitorPage() {
     ? metric(onlineCount)
     : metric(modules[key])
 
-  const serverVersion = displayText(stats?.db?.version)
+  const serverVersionRaw = displayText(stats?.db?.version)
+  const serverVersion = serverVersionRaw === '--' ? '--' : serverVersionRaw.split(' on ')[0]
   const apiHost = displayText(stats?.api?.host)
   const serviceStatus = displayText(stats?.api?.service_status)
+  const hasHost = apiHost !== '--'
+  const hasService = serviceStatus !== '--'
+  const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
+  const pendingTotal = num(modules.tickets_pending) + num(modules.approvals_pending)
+  const health = requestFailed
+    ? { label: 'Mất kết nối', cls: 'bad', note: 'Không lấy được dữ liệu mới từ backend' }
+    : !stats
+      ? { label: 'Đang kiểm tra', cls: 'pending', note: 'Đang lấy dữ liệu lần đầu' }
+      : apiOk && dbOk
+        ? { label: 'Hệ thống ổn định', cls: 'good', note: pendingTotal > 0 ? `${pendingTotal.toLocaleString('vi-VN')} việc đang chờ xử lý` : 'Không có việc tồn chờ xử lý' }
+        : { label: 'Cần chú ý', cls: 'warn', note: `API ${apiStatus} · DB ${dbStatus}` }
+  const latencyLabel = latencyMs === null ? '--' : latencyMs < 300 ? 'Tốt' : latencyMs < 800 ? 'Khá' : latencyMs < 2000 ? 'Chậm' : 'Rất chậm'
+  const sparkMax = Math.max(100, ...latencyHistory)
+  const sparkPoints = latencyHistory.map((v, i) => `${latencyHistory.length > 1 ? (i / (latencyHistory.length - 1)) * 100 : 50},${26 - (v / sparkMax) * 22}`).join(' ')
+  const q = onlineQuery.trim().toLowerCase()
+  const visibleOnline = onlineUsers === null ? null : onlineUsers.filter(u => !q || [u.full_name, u.employee_code, u.department, u.position].some(x => String(x || '').toLowerCase().includes(q)))
+  const copyLog = async () => {
+    try {
+      await navigator.clipboard.writeText(log.map(e => e.text).join('\n'))
+      setLogCopied(true)
+      window.setTimeout(() => setLogCopied(false), 2000)
+    } catch { setLogCopied(false) }
+  }
 
   return (
     <div className="monitor-page">
@@ -307,6 +335,39 @@ export default function MonitorPage() {
         {latencyMs !== null && <span>Thời gian phản hồi từ trình duyệt: {Math.round(latencyMs)} ms</span>}
       </div>
 
+      <div className={`monitor-health ${health.cls}`}>
+        <div className="monitor-health-main">
+          <span className="monitor-health-dot" />
+          <div>
+            <div className="monitor-health-label">{health.label}</div>
+            <div className="monitor-health-note">{health.note}</div>
+          </div>
+        </div>
+        <div className="monitor-health-stats">
+          <div className="monitor-hstat">
+            <span className="monitor-hstat-val">{latencyMs === null ? '--' : `${Math.round(latencyMs)} ms`}</span>
+            <span className="monitor-hstat-lbl">Phản hồi · {latencyLabel}</span>
+            {latencyHistory.length > 1 && (
+              <svg className="monitor-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+                <polyline points={sparkPoints} fill="none" stroke="#0a5b35" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+              </svg>
+            )}
+          </div>
+          <div className="monitor-hstat">
+            <span className="monitor-hstat-val">{uptime}</span>
+            <span className="monitor-hstat-lbl">Uptime API</span>
+          </div>
+          <div className="monitor-hstat">
+            <span className="monitor-hstat-val">{onlineCount === null ? '--' : onlineCount.toLocaleString('vi-VN')}</span>
+            <span className="monitor-hstat-lbl">Đang online</span>
+          </div>
+          <button type="button" className="monitor-hstat monitor-hstat-btn" onClick={() => navigate('/tickets')}>
+            <span className={`monitor-hstat-val ${pendingTotal > 0 ? 'warn' : ''}`}>{stats ? pendingTotal.toLocaleString('vi-VN') : '--'}</span>
+            <span className="monitor-hstat-lbl">Chờ xử lý ›</span>
+          </button>
+        </div>
+      </div>
+
       {error && (
         <div className="monitor-error">
           <AlertTriangle size={15} /> {error}
@@ -322,11 +383,11 @@ export default function MonitorPage() {
           <span className="monitor-term-title">user@ops-station:~$ monitor --live</span>
         </div>
         <div className="monitor-term-body">
-          {(apiHost || serviceStatus) && (
+          {(hasHost || hasService) && (
             <div className="monitor-line">
               <span className="monitor-tag-yellow">[SYS]</span>
               <span className="monitor-prompt">ops@monitor:~$</span>
-              <span className="monitor-text">{apiHost || '--'}{serviceStatus ? ` · ${serviceStatus}` : ''}</span>
+              <span className="monitor-text">{[hasHost ? apiHost : null, hasService ? serviceStatus : null].filter(Boolean).join(' · ')}</span>
             </div>
           )}
           <div className="monitor-line">
@@ -353,7 +414,7 @@ export default function MonitorPage() {
           <div className="monitor-line">
             <span className="monitor-tag-yellow">[LATENCY]</span>
             <span className="monitor-text">{latencyMs === null ? '--' : `${Math.round(latencyMs)} ms (trình duyệt)`}</span>
-            {apiHost && <><span className="monitor-sep">|</span><span className="monitor-tag-yellow">[HOST]</span><span className="monitor-text">{apiHost}</span></>}
+            {hasHost && <><span className="monitor-sep">|</span><span className="monitor-tag-yellow">[HOST]</span><span className="monitor-text">{apiHost}</span></>}
           </div>
         </div>
       </div>
@@ -361,16 +422,18 @@ export default function MonitorPage() {
       <div className="monitor-grid">
         {MODULE_CARDS.map(card => {
           const IconComp = card.icon
+          const raw = card.key === 'online_users' ? onlineCount : modules[card.key]
+          const isAlert = card.alert && Number(raw) > 0
           return (
-            <div key={card.key} className="monitor-card">
+            <button type="button" key={card.key} className={`monitor-card ${isAlert ? 'alert' : ''}`} onClick={() => navigate(card.route)} title={`Mở ${card.label}`}>
               <div className="monitor-card-icon" style={{ color: card.color, background: `${card.color}18` }}>
                 <IconComp size={18} />
               </div>
               <div className="monitor-card-info">
-                <div className="monitor-card-val">{getModuleValue(card.key)}</div>
+                <div className="monitor-card-val">{getModuleValue(card.key)}{isAlert && <span className="monitor-card-badge">chờ</span>}</div>
                 <div className="monitor-card-lbl">{card.label}</div>
               </div>
-            </div>
+            </button>
           )
         })}
       </div>
@@ -388,10 +451,16 @@ export default function MonitorPage() {
           </span>
         </div>
         <div className="monitor-online-hint">Đếm user có kết nối Chat đang hoạt động; danh sách bên dưới là toàn bộ user online.</div>
+        {onlineUsers?.length > 6 && (
+          <div className="monitor-online-search">
+            <input value={onlineQuery} onChange={e => setOnlineQuery(e.target.value)} placeholder="Tìm tên / mã NV / phòng ban…" aria-label="Tìm người đang online" />
+          </div>
+        )}
         <div className="monitor-online-body">
           {onlineUsers === null && <div className="monitor-log-empty">Danh sách online chưa có dữ liệu.</div>}
           {onlineUsers?.length === 0 && !requestFailed && <div className="monitor-log-empty">Không có ai đang trực tuyến.</div>}
-          {onlineUsers?.map(user => {
+          {visibleOnline?.length === 0 && onlineUsers?.length > 0 && <div className="monitor-log-empty">Không khớp người nào với từ tìm.</div>}
+          {visibleOnline?.map(user => {
             const code = user.employee_code
             const key = code
             return (
@@ -416,6 +485,7 @@ export default function MonitorPage() {
           <Layers size={15} />
           <span>Nhật ký thăm dò (Poll Log)</span>
           <span className="monitor-log-updated">{lastRefresh ? `cập nhật ${fmtTime(lastRefresh)}` : ''}</span>
+          <button type="button" className="monitor-copy-log" onClick={copyLog} disabled={log.length === 0}>{logCopied ? 'Đã chép ✓' : 'Sao chép log'}</button>
         </div>
         <div className="monitor-log-body">
           {log.length === 0 && <div className="monitor-log-empty">Đang chờ dữ liệu...</div>}
@@ -453,28 +523,6 @@ export default function MonitorPage() {
         </div>
       )}
 
-      <div className="monitor-cli-footer">
-        <div className="cli-status-bar">
-          <span className="cli-tag-yellow">[PROMPT]</span>
-          <span className="cli-user">user@ops-station:~$</span>
-          <span className="cli-tag-blue">[INFO]</span>
-          <span className="cli-text">api.status="{apiStatus}"</span>
-          <span className="cli-tag-yellow">[HOST]</span>
-          <span className="cli-text">{apiHost || '--'}</span>
-          <span className="cli-sep">|</span>
-          <span className="cli-tag-yellow">[LATENCY]</span>
-          <span className="cli-text">{latencyMs === null ? '--' : `${Math.round(latencyMs)} ms (browser)`}</span>
-          <span className="cli-sep">|</span>
-          <span className="cli-tag-yellow">[DB]</span>
-          <span className="cli-text">{dbStatus}</span>
-          <span className="cli-sep">|</span>
-          <span className="cli-tag-yellow">[UPTIME]</span>
-          <span className="cli-text">{uptime}</span>
-          <span className="cli-sep">|</span>
-          <span className="cli-tag-yellow">[CLOCK]</span>
-          <span className="cli-text">{lastRefresh ? fmtTime(lastRefresh) : '--'}</span>
-        </div>
-      </div>
     </div>
   )
 }

@@ -303,8 +303,10 @@ async def download_template():
         'Chức vụ', 'Phòng Ban', 'Ngày vào làm',
         'Mức lương', 'Mức trợ cấp tiền ăn', 'Mức trợ cấp tiền điện thoại',
         'Mức trợ cấp xăng xe', 'Mức hiệu quả tuân thủ', 'Mức trợ cấp Phụ cấp khác',
-        'Ngày công chuẩn trong tháng', 'Ngày công hưởng lương', 'Ngày công ca đêm ',
-        'Giờ chờ Di chuyển', 'Giờ tăng ca ngày thường', 'Giờ tăng ca ngày nghỉ ',
+        'Ngày công chuẩn trong tháng', 'Ngày công hưởng lương', 'Giờ công ca đêm',
+        'Giờ chờ Di chuyển (1.0)', 'Giờ tăng ca ngày thường (1.5)', 'Giờ tăng ca ngày nghỉ (2.0)',
+        'Giờ tăng ca ngày Lễ, Tết (3.0)', 'Giờ tăng ca đêm ngày thường (2.1)',
+        'Giờ tăng ca đêm ngày nghỉ (2.7)', 'Giờ tăng ca đêm ngày Lễ, Tết (3.9)',
         'Tỷ lệ đánh giá HQ TT', 'Tiền lương',
         'Trợ cấp tiền ăn', 'Trợ cấp điện thoại', 'Trợ cấp xăng xe',
         'Hiệu quả và tuân thủ', 'Trợ cấp Phụ cấp khác', 'Trợ cấp ca đêm',
@@ -319,8 +321,10 @@ async def download_template():
         'Chức vụ': 'Nhân viên', 'Phòng Ban': 'Kỹ thuật', 'Ngày vào làm': '2020-01-15',
         'Mức lương': 10000000, 'Mức trợ cấp tiền ăn': 500000, 'Mức trợ cấp tiền điện thoại': 200000,
         'Mức trợ cấp xăng xe': 300000, 'Mức hiệu quả tuân thủ': 1000000, 'Mức trợ cấp Phụ cấp khác': 0,
-        'Ngày công chuẩn trong tháng': 26, 'Ngày công hưởng lương': 26, 'Ngày công ca đêm ': 0,
-        'Giờ chờ Di chuyển': 0, 'Giờ tăng ca ngày thường': 10, 'Giờ tăng ca ngày nghỉ ': 0,
+        'Ngày công chuẩn trong tháng': 26, 'Ngày công hưởng lương': 26, 'Giờ công ca đêm': 0,
+        'Giờ chờ Di chuyển (1.0)': 0, 'Giờ tăng ca ngày thường (1.5)': 10, 'Giờ tăng ca ngày nghỉ (2.0)': 0,
+        'Giờ tăng ca ngày Lễ, Tết (3.0)': 0, 'Giờ tăng ca đêm ngày thường (2.1)': 0,
+        'Giờ tăng ca đêm ngày nghỉ (2.7)': 0, 'Giờ tăng ca đêm ngày Lễ, Tết (3.9)': 0,
         'Tỷ lệ đánh giá HQ TT': 0.95, 'Tiền lương': 10000000,
         'Trợ cấp tiền ăn': 500000, 'Trợ cấp điện thoại': 200000, 'Trợ cấp xăng xe': 300000,
         'Hiệu quả và tuân thủ': 1000000, 'Trợ cấp Phụ cấp khác': 0, 'Trợ cấp ca đêm': 0,
@@ -463,7 +467,10 @@ async def upload_salaries_excel(
           "uploaded_by": admin_code,
           "uploaded_by_name": uploader_name['full_name'] if uploader_name else admin_code, "record_count": success})
 
-    return {"success": True, "month": month_str, "imported": success, "errors": errors}
+    if errors:
+        logger.error("Salary import %s file=%s imported=%s errors=%s",
+                     month_str, excel_file.filename, success, errors)
+    return {"success": success > 0, "month": month_str, "imported": success, "errors": errors}
 
 
 # ─── Admin: List upload history ──────────────────────────────────────────

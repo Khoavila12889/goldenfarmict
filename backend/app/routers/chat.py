@@ -9,6 +9,7 @@ Hoạt động ĐỘC LẬP với hệ thống SSE (`core/events.py`).
 Message path: validate → bounded batch commit → acknowledgement/fan-out.
 """
 import asyncio
+import json
 import os
 import time
 from datetime import datetime
@@ -30,7 +31,7 @@ from app.core.chat_files import signed_file_url, validate_attachment, verify_fil
 from app.core.chat_redis import ChatRedisBridge
 from app.core.chat_ws import ConnectionManager
 from app.core.session import SessionLocal
-from app.models import ChatRoom, ChatRoomMember, ChatMessage, Employee, User
+from app.models import ChatRoom, ChatRoomMember, ChatRoomUserState, ChatMessage, Employee, User
 from app.services.upload_service import save_chat_upload, CHAT_UPLOAD_BASE
 from app.services.chat_archive_service import (
     CHAT_ARCHIVE_BASE,
@@ -67,6 +68,19 @@ class ChatArchiveRequest(BaseModel):
 
 class ChatRestoreRequest(BaseModel):
     filename: str
+
+
+class ReactionRequest(BaseModel):
+    emoji: str
+
+
+class ForwardRequest(BaseModel):
+    message_ids: List[str]
+    room_id: str
+
+
+class PresenceOfflineRequest(BaseModel):
+    client_id: str = ""
 
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -146,7 +160,14 @@ def _department_member_codes(db, department: str) -> List[str]:
         .filter(Employee.department == department)
         .all()
     )
-    return [r[0] for r in rows]
+    codes = [r[0] for r in rows]
+    # Admin can view every department room but may have no Employee row
+    # in that department; include admins so their own messages get ack.
+    admin_rows = db.query(User.employee_code).filter(User.role == "admin").all()
+    for r in admin_rows:
+        if r[0] not in codes:
+            codes.append(r[0])
+    return codes
 
 
 def _is_room_member(db, room: Optional[ChatRoom], employee_code: str) -> bool:
@@ -168,6 +189,47 @@ def _is_room_member(db, room: Optional[ChatRoom], employee_code: str) -> bool:
         .count()
         > 0
     )
+
+
+def _ensure_chat_user_state_table(db) -> None:
+    db.execute(text("""
+        CREATE TABLE IF NOT EXISTS chat_room_user_states (
+            id SERIAL PRIMARY KEY,
+            room_id VARCHAR(36) NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+            employee_code VARCHAR NOT NULL REFERENCES users(employee_code) ON DELETE CASCADE,
+            hidden_at TIMESTAMP NULL,
+            deleted_at TIMESTAMP NULL,
+            updated_at TIMESTAMP NULL,
+            CONSTRAINT uq_chat_room_user_state UNIQUE (room_id, employee_code)
+        )
+    """))
+    db.execute(text("CREATE INDEX IF NOT EXISTS idx_chat_room_user_states_user ON chat_room_user_states (employee_code)"))
+    db.commit()
+
+
+def _room_user_state(db, room_id: str, employee_code: str):
+    _ensure_chat_user_state_table(db)
+    return (db.query(ChatRoomUserState)
+            .filter(ChatRoomUserState.room_id == room_id,
+                    ChatRoomUserState.employee_code == employee_code).first())
+
+
+def _set_room_user_state(db, room_id: str, employee_code: str, *, hide=False, delete=False, unhide=False):
+    state = _room_user_state(db, room_id, employee_code)
+    if not state:
+        state = ChatRoomUserState(room_id=room_id, employee_code=employee_code)
+        db.add(state)
+    now = datetime.utcnow()
+    if hide:
+        state.hidden_at = now
+    if delete:
+        state.deleted_at = now
+        state.hidden_at = now
+    if unhide:
+        state.hidden_at = None
+    state.updated_at = now
+    db.commit()
+    return state
 
 
 def _ensure_department_room(db, department: str) -> Optional[ChatRoom]:
@@ -209,29 +271,46 @@ def _can_manage_room(user: dict, room: Optional[ChatRoom]) -> bool:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+def _json_field(value, fallback):
+    try:
+        parsed = json.loads(value) if value else fallback
+        return parsed if isinstance(parsed, type(fallback)) else fallback
+    except Exception:
+        return fallback
+
+
 def _serialize_message(msg: ChatMessage, sender_name: str = "") -> dict:
+    recalled = bool(getattr(msg, "recalled_at", None))
     return {
         "id": msg.id,
         "room_id": msg.room_id,
         "sender_id": msg.sender_id,
         "sender_name": sender_name,
-        "content": msg.content,
-        "attachment_url": signed_file_url(msg.attachment_url),
+        "content": "" if recalled else msg.content,
+        "attachment_url": None if recalled else signed_file_url(msg.attachment_url),
         "attachment_name": msg.attachment_name,
         "attachment_type": msg.attachment_type,
         "attachment_size": msg.attachment_size,
         "is_pinned": bool(msg.is_pinned),
         "pinned_by": msg.pinned_by,
         "pinned_at": msg.pinned_at.isoformat() if msg.pinned_at else None,
+        "reply_to_id": getattr(msg, "reply_to_id", None),
+        "reply_preview": _json_field(getattr(msg, "reply_preview", None), {}),
+        "recalled_at": msg.recalled_at.isoformat() if getattr(msg, "recalled_at", None) else None,
+        "forwarded_from": getattr(msg, "forwarded_from", None),
+        "reactions": _json_field(getattr(msg, "reactions", None), {}),
+        "read_by": _json_field(getattr(msg, "read_by", None), []),
         "created_at": msg.created_at.isoformat() if msg.created_at else None,
     }
 
 
-def _pinned_messages(db, room_id: str) -> List[dict]:
+def _pinned_messages(db, room_id: str, deleted_after=None) -> List[dict]:
     """Tin nhắn đang ghim của phòng (mới ghim trước)."""
-    rows = (
-        db.query(ChatMessage)
-        .filter(ChatMessage.room_id == room_id, ChatMessage.is_pinned == 1)
+    query = (db.query(ChatMessage)
+        .filter(ChatMessage.room_id == room_id, ChatMessage.is_pinned == 1))
+    if deleted_after:
+        query = query.filter(ChatMessage.created_at > deleted_after)
+    rows = (query
         .order_by(ChatMessage.pinned_at.desc())
         .limit(50)
         .all()
@@ -292,22 +371,85 @@ def _cached_is_member(room_id: str, employee_code: str) -> bool:
 
 
 def _online_codes() -> set:
-    """Tập employee_code đang có WebSocket kết nối (đang online)."""
-    return set(manager.active_connections())
+    """
+    Employee_code đang online hoặc vừa mới hoạt động trong grace.
+
+    Giữ tên hàm cũ cho contacts/rooms/members; trạng thái chi tiết nằm trong
+    presence_snapshot để client phân biệt online/recent/offline.
+    """
+    return set(manager.visible_presence_codes())
 
 
-async def _broadcast_presence(changed_code: str, status: bool) -> None:
-    """Gửi sự kiện presence (kèm toàn bộ danh sách online) tới mọi user đang online."""
-    online = manager.active_connections()
-    await manager.broadcast_to_room(
-        {
-            "event": "presence",
-            "online": online,
-            "changed": changed_code,
-            "status": bool(status),
-        },
-        online,
-    )
+def _presence_payload(changed_code: Optional[str] = None) -> dict:
+    snapshot = manager.presence_snapshot()
+    visible = [
+        code for code, item in snapshot.items()
+        if item["status"] in ("online", "recent")
+    ]
+    changed = snapshot.get(changed_code or "", {})
+    return {
+        "event": "presence",
+        # online giữ tương thích client cũ: gồm online thật + recent trong grace.
+        "online": visible,
+        "connected": manager.active_connections(),
+        "presence": snapshot,
+        "changed": changed_code,
+        "status": changed.get("status"),
+        "last_seen_at": changed.get("last_seen_at"),
+        "grace_seconds": changed.get("grace_seconds"),
+    }
+
+
+
+def _chat_push_body(message: dict) -> str:
+    """Nội dung hiển thị trên thông báo đẩy cho 1 tin nhắn chat."""
+    content = (message.get("content") or "").strip()
+    if content:
+        return content[:140]
+    name = (message.get("attachment_name") or "").strip()
+    kind = (message.get("attachment_type") or "").lower()
+    if kind.startswith("image"):
+        return "[Hình ảnh]"
+    if kind.startswith("audio"):
+        return "[Tin nhắn thoại]"
+    if kind.startswith("video"):
+        return "[Video]"
+    return f"[Tệp đính kèm] {name}".strip()
+
+
+def _push_chat_message(message: dict, members: List[str], sender_code: str,
+                       body: Optional[str] = None) -> None:
+    """Đẩy thông báo cho MỌI thành viên phòng trừ người gửi — luôn luôn,
+    kể cả khi đang online/mở app (giống Zalo). notify_user tự chạy thread
+    nền cho từng user (FCM APK + Web Push PWA), lỗi push không chặn chat.
+    Chỉ user đã đăng ký nhận đẩy (push_subscriptions) mới nhận được."""
+    try:
+        from app.core.push import notify_user
+        title = (message.get("sender_name") or "").strip() or "GoldenFarm"
+        text = body or _chat_push_body(message)
+        seen = set()
+        for code in members or []:
+            if not code or code == sender_code or code in seen:
+                continue
+            seen.add(code)
+            notify_user(code, title, text, "/chat")
+    except Exception as exc:  # push hỏng không được làm hỏng luồng chat
+        print(f"Chat push error: {exc}")
+
+async def _broadcast_presence(changed_code: Optional[str] = None) -> None:
+    """Broadcast snapshot presence tới mọi socket đang kết nối."""
+    payload = _presence_payload(changed_code)
+    connected = manager.active_connections()
+    if connected:
+        await manager.broadcast_to_room(payload, connected)
+    manager.mark_presence_announced(payload["presence"])
+
+
+async def _presence_transition_hook(changed_codes: List[str]) -> None:
+    await _broadcast_presence(changed_codes[0] if changed_codes else None)
+
+
+manager.set_presence_hook(_presence_transition_hook)
 
 
 def _resolve_ws_user(employee_code: str, token: str) -> Optional[dict]:
@@ -341,7 +483,8 @@ async def _handle_incoming_message(user: dict, data: dict) -> Optional[dict]:
 
     for field, maximum in {"room_id": 36, "content": 10000, "attachment_url": 512,
                            "attachment_name": 255, "attachment_type": 50,
-                           "client_temp_id": 100}.items():
+                           "client_temp_id": 100, "reply_to_id": 36,
+                           "forwarded_from": 255}.items():
         value = data.get(field)
         if value is not None and (not isinstance(value, str) or len(value) > maximum):
             raise ValueError(f"Trường {field} không hợp lệ hoặc quá dài")
@@ -356,6 +499,26 @@ async def _handle_incoming_message(user: dict, data: dict) -> Optional[dict]:
     attachment_type = (data.get("attachment_type") or "").strip() or None
     attachment_size = data.get("attachment_size")
     client_temp_id = (data.get("client_temp_id") or "").strip() or None
+    reply_to_id = (data.get("reply_to_id") or "").strip() or None
+    forwarded_from = (data.get("forwarded_from") or "").strip() or None
+    reply_preview = None
+    if reply_to_id:
+        def _load_reply():
+            db = SessionLocal()
+            try:
+                orig = db.get(ChatMessage, reply_to_id)
+                if not orig or orig.room_id != room_id or getattr(orig, "recalled_at", None):
+                    return None
+                return json.dumps({
+                    "sender_name": _sender_name(db, orig.sender_id),
+                    "content": (orig.content or "")[:300],
+                    "attachment_name": orig.attachment_name,
+                }, ensure_ascii=False)
+            finally:
+                db.close()
+        reply_preview = await asyncio.get_running_loop().run_in_executor(None, _load_reply)
+        if not reply_preview:
+            raise ValueError("Tin nhắn trả lời không còn tồn tại")
 
     if not room_id or (not content and not attachment_url):
         raise ValueError("Tin nhắn hoặc phòng chat trống")
@@ -383,6 +546,9 @@ async def _handle_incoming_message(user: dict, data: dict) -> Optional[dict]:
         attachment_name=attachment_name,
         attachment_type=attachment_type,
         attachment_size=attachment_size,
+        reply_to_id=reply_to_id,
+        reply_preview=reply_preview,
+        forwarded_from=forwarded_from,
         created_at=created_at,
     )
 
@@ -400,6 +566,9 @@ async def _handle_incoming_message(user: dict, data: dict) -> Optional[dict]:
         attachment_size=attachment_size,
         created_at=created_at,
         client_temp_id=client_temp_id,
+        reply_to_id=reply_to_id,
+        reply_preview=_json_field(reply_preview, {}),
+        forwarded_from=forwarded_from,
     )
 
 
@@ -411,6 +580,7 @@ async def chat_ws(
     websocket: WebSocket,
     token: str = Query(default=""),
     employee_code: str = Query(default=""),
+    client_id: str = Query(default="", max_length=80),
 ):
     # Auth sync — chỉ 1 lần lúc connect; chạy executor để không block loop.
     loop = asyncio.get_running_loop()
@@ -425,10 +595,10 @@ async def chat_ws(
             pass
         return
 
-    await manager.connect(websocket, user["employee_code"])
     code = user["employee_code"]
+    await manager.connect(websocket, code, client_id=client_id.strip())
     try:
-        await _broadcast_presence(code, True)
+        await _broadcast_presence(code)
         while True:
             try:
                 data = await websocket.receive_json()
@@ -446,6 +616,22 @@ async def chat_ws(
                         break
                 continue
 
+            if isinstance(data, dict) and data.get("event") == "presence_offline":
+                # Logout tường minh: chỉ bỏ client này, thiết bị khác vẫn giữ presence.
+                await manager.mark_client_offline(code, client_id.strip())
+                await _broadcast_presence(code)
+                break
+
+            if isinstance(data, dict) and data.get("event") == "typing":
+                room_id = str(data.get("room_id") or "")[:36]
+                if room_id and await loop.run_in_executor(None, _cached_is_member, room_id, code):
+                    members = await loop.run_in_executor(None, _room_member_codes, room_id)
+                    await manager.broadcast_to_room(
+                        {"event": "typing", "room_id": room_id, "employee_code": code,
+                         "full_name": user.get("full_name") or code},
+                        [m for m in members if m != code],
+                    )
+                continue
             try:
                 message = await _handle_incoming_message(user, data)
             except (ValueError, RuntimeError) as exc:
@@ -460,16 +646,20 @@ async def chat_ws(
                     None, _room_member_codes, message["room_id"]
                 )
                 # Fan-out song song — không block event loop theo từng user.
+                if code not in members:
+                    members = [*members, code]
                 await manager.broadcast_to_room(message, members)
+                _push_chat_message(message, members, code)
     except WebSocketDisconnect:
         pass
     except Exception as e:
         print(f"Chat WS error ({code}): {e}")
     finally:
-        # Chỉ disconnect *socket này* — multi-tab an toàn.
-        fully_offline = await manager.disconnect(websocket, code)
-        if fully_offline:
-            await _broadcast_presence(code, False)
+        # Chỉ disconnect *socket này* — multi-tab/thiết bị an toàn. Mất socket
+        # cuối cùng chỉ chuyển sang recent trong grace, không offline ngay.
+        fully_disconnected = await manager.disconnect(websocket, code)
+        if fully_disconnected:
+            await _broadcast_presence(code)
 
 
 @router.get("/perf-stats")
@@ -492,6 +682,26 @@ def chat_perf_stats(
             "room_cache_entries": len(_room_member_cache),
         },
     }
+
+
+@router.post("/presence/offline")
+async def mark_presence_offline(
+    data: PresenceOfflineRequest,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Logout tường minh: offline nhanh cho đúng client, không kéo thiết bị khác."""
+    user = _normalize_user(verify_session(x_user_code, x_user_role, x_user_dept, x_user_token))
+    changed = await manager.mark_client_offline(
+        user["employee_code"],
+        (data.client_id or "").strip(),
+    )
+    if changed:
+        await _broadcast_presence(user["employee_code"])
+    snapshot = manager.presence_snapshot([user["employee_code"]])
+    return {"status": "success", "data": snapshot.get(user["employee_code"], {})}
 
 
 # ---------------------------------------------------------------------------
@@ -652,7 +862,7 @@ def chat_contacts(
                 | (Employee.department.ilike(like))
             )
         rows = query.order_by(Employee.full_name).limit(500).all()
-        online = _online_codes()
+        presence = manager.presence_snapshot([r.employee_code for r in rows])
         return {
             "status": "success",
             "data": [
@@ -662,7 +872,9 @@ def chat_contacts(
                     "department": r.department,
                     "position": r.position,
                     "status": r.status or "active",
-                    "online": r.employee_code in online,
+                    "online": presence.get(r.employee_code, {}).get("online", False),
+                    "presence_status": presence.get(r.employee_code, {}).get("status", "offline"),
+                    "last_seen_at": presence.get(r.employee_code, {}).get("last_seen_at"),
                 }
                 for r in rows
             ],
@@ -678,11 +890,12 @@ def get_online_users(
     x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ):
-    """Danh sách nhân viên đang online (có WebSocket chat kết nối)."""
+    """Snapshot presence: online, recent trong grace và offline còn last_seen."""
     user = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
     user = _normalize_user(user)
 
-    codes = manager.active_connections()
+    snapshot = manager.presence_snapshot()
+    codes = list(snapshot.keys())
     if not codes:
         return {"status": "success", "data": []}
 
@@ -697,12 +910,17 @@ def get_online_users(
         data = []
         for code in codes:
             r = info.get(code)
+            presence = snapshot[code]
             data.append({
                 "employee_code": code,
                 "full_name": r.full_name if r else code,
                 "department": r.department if r else "",
                 "position": r.position if r else "",
-                "online": True,
+                "online": presence["online"],
+                "connected": presence["connected"],
+                "presence_status": presence["status"],
+                "last_seen_at": presence["last_seen_at"],
+                "grace_seconds": presence["grace_seconds"],
             })
         return {"status": "success", "data": data}
     finally:
@@ -733,6 +951,22 @@ def get_rooms(
                      .limit(1).correlate(ChatRoom).scalar_subquery())
         rows = (db.query(ChatRoom, ChatMessage).outerjoin(ChatMessage, ChatMessage.id == latest_id)
                 .filter(or_(ChatRoom.id.in_(membership), department_filter)).all())
+        _ensure_chat_user_state_table(db)
+        states = {st.room_id: st for st in db.query(ChatRoomUserState).filter(
+            ChatRoomUserState.employee_code == user["employee_code"]).all()}
+        visible_rows = []
+        room_cutoffs = {}
+        for room, last_msg in rows:
+            st = states.get(room.id)
+            cutoff = None
+            if st:
+                cutoff = max([t for t in (st.hidden_at, st.deleted_at) if t], default=None)
+            if cutoff and (not last_msg or not last_msg.created_at or last_msg.created_at <= cutoff):
+                continue
+            if cutoff:
+                room_cutoffs[room.id] = cutoff
+            visible_rows.append((room, last_msg))
+        rows = visible_rows
         room_ids = [room.id for room, _ in rows]
         members = {}
         for room_id, code in db.query(ChatRoomMember.room_id, ChatRoomMember.employee_code).filter(ChatRoomMember.room_id.in_(room_ids)).all():
@@ -742,12 +976,61 @@ def get_rooms(
         departments = {}
         for code, _, dept in employees:
             departments.setdefault((dept or "").strip().lower(), []).append(code)
+
+        # Unread thật theo read_by, tôn trọng mốc ẩn/xóa phía từng user.
+        unread_counts = {room_id: 0 for room_id in room_ids}
+        if room_ids:
+            escaped_code = (
+                user["employee_code"]
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            unread_filter = [
+                ChatMessage.room_id.in_(room_ids),
+                ChatMessage.sender_id != user["employee_code"],
+                ChatMessage.recalled_at.is_(None),
+                or_(
+                    ChatMessage.read_by.is_(None),
+                    ~ChatMessage.read_by.like(f'%"{escaped_code}"%', escape="\\"),
+                ),
+            ]
+            if room_cutoffs:
+                cutoff_conditions = [
+                    and_(
+                        ChatMessage.room_id == room_id,
+                        ChatMessage.created_at > cutoff,
+                    )
+                    for room_id, cutoff in room_cutoffs.items()
+                ]
+                plain_room_ids = [room_id for room_id in room_ids if room_id not in room_cutoffs]
+                if plain_room_ids:
+                    cutoff_conditions.append(ChatMessage.room_id.in_(plain_room_ids))
+                unread_filter.append(or_(*cutoff_conditions))
+            for room_id, count in (
+                db.query(ChatMessage.room_id, func.count(ChatMessage.id))
+                .filter(*unread_filter)
+                .group_by(ChatMessage.room_id)
+                .all()
+            ):
+                unread_counts[room_id] = int(count or 0)
+
         rooms = []
-        online = _online_codes()
+        presence = manager.presence_snapshot()
+        online = {
+            code for code, item in presence.items()
+            if item["status"] in ("online", "recent")
+        }
+        connected = set(manager.active_connections())
         for room, last_msg in rows:
             member_codes = (departments.get((room.department or "").strip().lower(), [])
                             if room.type == "department" else members.get(room.id, []))
             online_codes = [c for c in member_codes if c in online]
+            connected_codes = [c for c in member_codes if c in connected]
+            member_presence = (
+                {c: presence[c] for c in member_codes if c in presence}
+                if room.type in ("direct", "group") else {}
+            )
             rooms.append({
                 "id": room.id,
                 "type": room.type,
@@ -757,7 +1040,10 @@ def get_rooms(
                 "member_codes": member_codes,
                 "member_count": len(member_codes),
                 "online_codes": online_codes,
-                "online_count": len(online_codes),
+                "online_count": len(connected_codes),
+                "recent_count": len(online_codes) - len(connected_codes),
+                "member_presence": member_presence,
+                "unread_count": unread_counts.get(room.id, 0),
                 "can_manage": _can_manage_room(user, room),
                 "last_message": (
                     _serialize_message(last_msg, names.get(last_msg.sender_id, last_msg.sender_id))
@@ -765,7 +1051,16 @@ def get_rooms(
                 ),
                 "created_at": room.created_at.isoformat() if room.created_at else None,
             })
-        rooms.sort(key=lambda r: (r["last_message"] or {}).get("created_at") or r["created_at"] or "", reverse=True)
+        # Một danh sách hợp nhất: hoạt động mới nhất trước, phòng chưa có tin cuối.
+        rooms.sort(
+            key=lambda r: (
+                0 if r["last_message"] else 1,
+                -datetime.fromisoformat(r["last_message"]["created_at"]).timestamp()
+                if r["last_message"] and r["last_message"].get("created_at") else 0,
+                (r["name"] or "").lower(),
+                r["id"],
+            )
+        )
         return {"status": "success", "data": rooms}
     finally:
         db.close()
@@ -795,6 +1090,9 @@ def get_messages(
             raise HTTPException(status_code=403, detail="Bạn không phải thành viên của phòng chat này")
 
         query = db.query(ChatMessage).filter(ChatMessage.room_id == room_id)
+        state = _room_user_state(db, room_id, user["employee_code"])
+        if state and state.deleted_at:
+            query = query.filter(ChatMessage.created_at > state.deleted_at)
         if before:
             try:
                 timestamp, message_id = before.rsplit("|", 1)
@@ -857,6 +1155,7 @@ def create_room(
                 .first()
             )
             if existing:
+                _set_room_user_state(db, existing.id, user["employee_code"], unhide=True)
                 return {
                     "status": "success",
                     "data": {
@@ -910,6 +1209,7 @@ def create_room(
                 .having(func.count().filter(ChatRoomMember.employee_code.in_(codes)) == 2))
             existing = db.query(ChatRoom).filter(ChatRoom.type == "direct", ChatRoom.id.in_(candidates)).first()
             if existing:
+                _set_room_user_state(db, existing.id, user["employee_code"], unhide=True)
                 return {"status": "success", "data": {
                     "id": existing.id, "type": existing.type, "name": existing.name,
                     "member_codes": codes, "owner_code": existing.owner_code,
@@ -972,7 +1272,7 @@ def room_members(
         codes = _room_member_codes(room_id)
         members = []
         if codes:
-            online = _online_codes()
+            presence = manager.presence_snapshot(codes)
             rows = (
                 db.query(Employee.employee_code, Employee.full_name, Employee.department, Employee.position)
                 .filter(Employee.employee_code.in_(codes))
@@ -981,13 +1281,16 @@ def room_members(
             info = {r.employee_code: r for r in rows}
             for code in codes:
                 r = info.get(code)
+                item = presence.get(code, {})
                 members.append({
                     "employee_code": code,
                     "full_name": r.full_name if r else code,
                     "department": r.department if r else "",
                     "position": r.position if r else "",
                     "is_owner": room.owner_code == code,
-                    "online": code in online,
+                    "online": item.get("online", False),
+                    "presence_status": item.get("status", "offline"),
+                    "last_seen_at": item.get("last_seen_at"),
                 })
         return {"status": "success", "data": members}
     finally:
@@ -1025,6 +1328,57 @@ def rename_room(
             room.department = name
         db.commit()
         return {"status": "success", "message": "Đã đổi tên phòng", "name": name}
+    finally:
+        db.close()
+
+
+@router.post("/rooms/{room_id}/hide")
+def hide_room_for_me(
+    room_id: str,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Ẩn cuộc trò chuyện khỏi danh sách của riêng người gọi.
+
+    Phòng tự hiện lại khi có tin nhắn mới hơn thời điểm ẩn.
+    """
+    user = _normalize_user(verify_session(x_user_code, x_user_role, x_user_dept, x_user_token))
+    db = SessionLocal()
+    try:
+        room = db.get(ChatRoom, room_id)
+        if not room:
+            raise HTTPException(status_code=404, detail="Không tìm thấy phòng chat")
+        if not _is_room_member(db, room, user["employee_code"]):
+            raise HTTPException(status_code=403, detail="Bạn không phải thành viên của phòng chat này")
+        _set_room_user_state(db, room_id, user["employee_code"], hide=True)
+        return {"status": "success", "message": "Đã ẩn cuộc trò chuyện"}
+    finally:
+        db.close()
+
+
+@router.delete("/rooms/{room_id}/conversation")
+def delete_conversation_for_me(
+    room_id: str,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Xóa lịch sử phía người gọi; không xóa phòng/tin của người khác."""
+    user = _normalize_user(verify_session(x_user_code, x_user_role, x_user_dept, x_user_token))
+    db = SessionLocal()
+    try:
+        room = db.get(ChatRoom, room_id)
+        if not room:
+            raise HTTPException(status_code=404, detail="Không tìm thấy phòng chat")
+        if room.type == "department":
+            raise HTTPException(status_code=400, detail="Phòng phòng ban chỉ có thể ẩn, không xóa cuộc trò chuyện")
+        if not _is_room_member(db, room, user["employee_code"]):
+            raise HTTPException(status_code=403, detail="Bạn không phải thành viên của phòng chat này")
+        _set_room_user_state(db, room_id, user["employee_code"], delete=True)
+        return {"status": "success", "message": "Đã xóa cuộc trò chuyện phía bạn"}
     finally:
         db.close()
 
@@ -1178,7 +1532,8 @@ def get_pinned_messages(
             raise HTTPException(status_code=404, detail="Không tìm thấy phòng chat")
         if not _is_room_member(db, room, user["employee_code"]):
             raise HTTPException(status_code=403, detail="Bạn không phải thành viên của phòng chat này")
-        return {"status": "success", "data": _pinned_messages(db, room_id)}
+        state = _room_user_state(db, room_id, user["employee_code"])
+        return {"status": "success", "data": _pinned_messages(db, room_id, state.deleted_at if state else None)}
     finally:
         db.close()
 
@@ -1245,6 +1600,203 @@ async def unpin_message(
         payload = {"event": "pin_updated", "room_id": msg.room_id, "pinned": _pinned_messages(db, msg.room_id)}
         await manager.broadcast_to_room(payload, _room_member_codes(msg.room_id))
         return {"status": "success", "data": payload["pinned"], "message": "Đã bỏ ghim tin nhắn"}
+    finally:
+        db.close()
+
+
+
+# ---------------------------------------------------------------------------
+# Zalo-like: recall / reaction / forward / search / read receipts
+# ---------------------------------------------------------------------------
+def _auth_user(headers):
+    return _normalize_user(verify_session(*headers))
+
+
+async def _broadcast_message_update(msg, db):
+    payload = {"event": "message_updated", "room_id": msg.room_id,
+               "message": _serialize_message(msg, _sender_name(db, msg.sender_id))}
+    members = _room_member_codes(msg.room_id)
+    if msg.sender_id and msg.sender_id not in members:
+        members = [*members, msg.sender_id]
+    await manager.broadcast_to_room(payload, members)
+    return payload["message"]
+
+
+@router.post("/messages/{message_id}/recall")
+async def recall_message(message_id: str,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token")):
+    user = _auth_user((x_user_code, x_user_role, x_user_dept, x_user_token))
+    db = SessionLocal()
+    try:
+        msg = db.get(ChatMessage, message_id)
+        if not msg:
+            raise HTTPException(status_code=404, detail="Không tìm thấy tin nhắn")
+        room = db.get(ChatRoom, msg.room_id)
+        if not _is_room_member(db, room, user["employee_code"]):
+            raise HTTPException(status_code=403, detail="Bạn không phải thành viên phòng chat")
+        if msg.sender_id != user["employee_code"] and user["role"] != "admin":
+            raise HTTPException(status_code=403, detail="Chỉ thu hồi được tin nhắn của mình")
+        msg.recalled_at = datetime.utcnow()
+        msg.content = ""
+        msg.attachment_url = None
+        msg.attachment_name = None
+        msg.attachment_type = None
+        msg.attachment_size = None
+        msg.is_pinned = 0
+        msg.pinned_by = None
+        msg.pinned_at = None
+        db.commit()
+        data = await _broadcast_message_update(msg, db)
+        return {"status": "success", "data": data, "message": "Đã thu hồi tin nhắn"}
+    finally:
+        db.close()
+
+
+@router.put("/messages/{message_id}/reaction")
+async def react_message(message_id: str, body: ReactionRequest,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token")):
+    user = _auth_user((x_user_code, x_user_role, x_user_dept, x_user_token))
+    emoji = (body.emoji or "").strip()
+    if emoji not in {"❤️", "👍", "😆", "😮", "😢", "😡"}:
+        raise HTTPException(status_code=400, detail="Cảm xúc không hợp lệ")
+    db = SessionLocal()
+    try:
+        msg = db.get(ChatMessage, message_id)
+        if not msg or getattr(msg, "recalled_at", None):
+            raise HTTPException(status_code=404, detail="Không tìm thấy tin nhắn")
+        room = db.get(ChatRoom, msg.room_id)
+        if not _is_room_member(db, room, user["employee_code"]):
+            raise HTTPException(status_code=403, detail="Bạn không phải thành viên phòng chat")
+        reactions = _json_field(msg.reactions, {})
+        if reactions.get(user["employee_code"]) == emoji:
+            reactions.pop(user["employee_code"], None)
+        else:
+            reactions[user["employee_code"]] = emoji
+        msg.reactions = json.dumps(reactions, ensure_ascii=False)
+        db.commit()
+        data = await _broadcast_message_update(msg, db)
+        return {"status": "success", "data": data}
+    finally:
+        db.close()
+
+
+@router.post("/messages/forward")
+async def forward_messages(body: ForwardRequest,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token")):
+    user = _auth_user((x_user_code, x_user_role, x_user_dept, x_user_token))
+    ids = list(dict.fromkeys(body.message_ids or []))[:20]
+    if not ids:
+        raise HTTPException(status_code=400, detail="Chưa chọn tin nhắn")
+    db = SessionLocal()
+    try:
+        target = db.get(ChatRoom, body.room_id)
+        if not target or not _is_room_member(db, target, user["employee_code"]):
+            raise HTTPException(status_code=403, detail="Không có quyền gửi vào phòng đích")
+        created = []
+        for mid in ids:
+            orig = db.get(ChatMessage, mid)
+            if not orig or getattr(orig, "recalled_at", None):
+                continue
+            source_room = db.get(ChatRoom, orig.room_id)
+            if not _is_room_member(db, source_room, user["employee_code"]):
+                continue
+            msg = ChatMessage(
+                room_id=body.room_id, sender_id=user["employee_code"],
+                content=orig.content or "", attachment_url=orig.attachment_url,
+                attachment_name=orig.attachment_name, attachment_type=orig.attachment_type,
+                attachment_size=orig.attachment_size,
+                forwarded_from=_sender_name(db, orig.sender_id),
+            )
+            db.add(msg)
+            db.flush()
+            created.append(msg)
+        if not created:
+            raise HTTPException(status_code=400, detail="Không có tin nhắn hợp lệ để chuyển tiếp")
+        db.commit()
+        payloads = [_serialize_message(m, user.get("full_name") or user["employee_code"]) for m in created]
+        members = _room_member_codes(body.room_id)
+        if user["employee_code"] not in members:
+            members = [*members, user["employee_code"]]
+        for payload in payloads:
+            await manager.broadcast_to_room(payload, members)
+        _fwd_body = _chat_push_body(payloads[0])
+        if len(payloads) > 1:
+            _fwd_body = f"Đã chuyển tiếp {len(payloads)} tin nhắn"
+        _push_chat_message(payloads[0], members, user["employee_code"], body=_fwd_body)
+        return {"status": "success", "data": payloads, "message": f"Đã chuyển tiếp {len(payloads)} tin nhắn"}
+    finally:
+        db.close()
+
+
+@router.get("/rooms/{room_id}/search")
+def search_messages(room_id: str, q: str = Query("", max_length=200),
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token")):
+    user = _auth_user((x_user_code, x_user_role, x_user_dept, x_user_token))
+    db = SessionLocal()
+    try:
+        room = db.get(ChatRoom, room_id)
+        if not room or not _is_room_member(db, room, user["employee_code"]):
+            raise HTTPException(status_code=403, detail="Bạn không phải thành viên phòng chat")
+        needle = q.strip()
+        if not needle:
+            return {"status": "success", "data": []}
+        state = _room_user_state(db, room_id, user["employee_code"])
+        query = (db.query(ChatMessage)
+                .filter(ChatMessage.room_id == room_id, ChatMessage.recalled_at.is_(None),
+                        ChatMessage.content.ilike(f"%{needle}%")))
+        if state and state.deleted_at:
+            query = query.filter(ChatMessage.created_at > state.deleted_at)
+        rows = (query
+                .order_by(ChatMessage.created_at.desc()).limit(50).all())
+        names = dict(db.query(Employee.employee_code, Employee.full_name).filter(
+            Employee.employee_code.in_({m.sender_id for m in rows})).all()) if rows else {}
+        return {"status": "success", "data": [_serialize_message(m, names.get(m.sender_id, m.sender_id)) for m in rows]}
+    finally:
+        db.close()
+
+
+@router.post("/rooms/{room_id}/read")
+async def mark_room_read(room_id: str,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token")):
+    user = _auth_user((x_user_code, x_user_role, x_user_dept, x_user_token))
+    db = SessionLocal()
+    try:
+        room = db.get(ChatRoom, room_id)
+        if not room or not _is_room_member(db, room, user["employee_code"]):
+            raise HTTPException(status_code=403, detail="Bạn không phải thành viên phòng chat")
+        rows = (db.query(ChatMessage)
+                .filter(ChatMessage.room_id == room_id,
+                        ChatMessage.sender_id != user["employee_code"])
+                .order_by(ChatMessage.created_at.desc()).limit(200).all())
+        changed = []
+        for msg in rows:
+            read_by = _json_field(msg.read_by, [])
+            if user["employee_code"] not in read_by:
+                read_by.append(user["employee_code"])
+                msg.read_by = json.dumps(read_by)
+                changed.append(msg.id)
+        db.commit()
+        if changed:
+            await manager.broadcast_to_room(
+                {"event": "read_updated", "room_id": room_id,
+                 "reader": user["employee_code"], "message_ids": changed},
+                _room_member_codes(room_id))
+        return {"status": "success", "data": {"read": len(changed)}}
     finally:
         db.close()
 

@@ -2,7 +2,7 @@
 // - API (/api/) luôn qua mạng, không cache.
 // - Điều hướng (mở app/chuyển trang) ưu tiên mạng, rớt mạng mới dùng bản cache.
 // - Chỉ cache-first với file tĩnh có hash trong tên (JS/CSS của Vite) và icon.
-const CACHE = 'gf-shell-v1'
+const CACHE = 'gf-shell-v2'
 const SHELL = [
   '/',
   '/index.html',

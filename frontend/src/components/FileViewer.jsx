@@ -108,6 +108,8 @@ export default function FileViewer({ file, isOpen, onClose }) {
 
   if (!isOpen || !file) return null
 
+  const dlUrl = file.downloadUrl || file.url
+
   if (file.error) {
     return (
       <div className="fv-overlay" onClick={onClose}>
@@ -117,7 +119,7 @@ export default function FileViewer({ file, isOpen, onClose }) {
               <span className="fv-file-name">{file.name}</span>
             </div>
             <div className="fv-header-right">
-              <a href={file.url} target="_blank" rel="noopener noreferrer" className="fv-icon-btn" title="Tải xuống">
+              <a href={dlUrl} download={file.name} rel="noopener noreferrer" className="fv-icon-btn" title="Tải xuống">
                 <Download size={18} />
               </a>
               <button onClick={onClose} className="fv-icon-btn fv-close-btn" title="Đóng">
@@ -128,7 +130,7 @@ export default function FileViewer({ file, isOpen, onClose }) {
           <div className="fv-content">
             <div className="fv-error">
               <p>❌ {file.error}</p>
-              <a href={file.url} target="_blank" className="fv-btn fv-btn-primary" rel="noopener noreferrer">
+              <a href={dlUrl} download={file.name} className="fv-btn fv-btn-primary" rel="noopener noreferrer">
                 <Download size={16} /> Thử tải xuống
               </a>
             </div>
@@ -162,11 +164,11 @@ export default function FileViewer({ file, isOpen, onClose }) {
           </div>
           <div className="fv-header-right">
             <a
-              href={file.url}
-              target="_blank"
+              href={dlUrl}
+              download={file.name}
               rel="noopener noreferrer"
               className="fv-icon-btn"
-              title="Tải xuống / Mở tab mới"
+              title="Tải xuống"
             >
               <Download size={18} />
             </a>
@@ -184,7 +186,7 @@ export default function FileViewer({ file, isOpen, onClose }) {
               {imgError && (
                 <div className="fv-error">
                   <p>❌ Không thể tải hình ảnh. {imgError}</p>
-                  <a href={file.url} target="_blank" className="fv-btn fv-btn-primary" rel="noopener noreferrer">
+                  <a href={dlUrl} download={file.name} className="fv-btn fv-btn-primary" rel="noopener noreferrer">
                     <Download size={16} /> Tải về
                   </a>
                 </div>
@@ -214,7 +216,7 @@ export default function FileViewer({ file, isOpen, onClose }) {
                 <a className="fv-btn fv-btn-secondary" href={file.url} target="_blank" rel="noopener noreferrer">
                   Mở trong tab mới
                 </a>
-                <a className="fv-btn fv-btn-primary" href={file.url} download>
+                <a className="fv-btn fv-btn-primary" href={dlUrl} download={file.name}>
                   Tải xuống
                 </a>
               </div>
@@ -229,7 +231,7 @@ export default function FileViewer({ file, isOpen, onClose }) {
                 <a className="fv-btn fv-btn-primary" href={file.url} target="_blank" rel="noopener noreferrer">
                   Mở trong tab mới
                 </a>
-                <a className="fv-btn fv-btn-secondary" href={file.url} download>
+                <a className="fv-btn fv-btn-secondary" href={dlUrl} download={file.name}>
                   Tải xuống
                 </a>
               </div>
@@ -242,7 +244,7 @@ export default function FileViewer({ file, isOpen, onClose }) {
               {textError && (
                 <div className="fv-error">
                   <p>❌ Lỗi tải nội dung: {textError}</p>
-                  <a href={file.url} target="_blank" className="fv-btn fv-btn-primary" rel="noopener noreferrer">
+                  <a href={dlUrl} download={file.name} className="fv-btn fv-btn-primary" rel="noopener noreferrer">
                     <Download size={16} /> Tải về
                   </a>
                 </div>
@@ -290,7 +292,7 @@ export default function FileViewer({ file, isOpen, onClose }) {
               <div className="fv-unknown-icon">📎</div>
               <p className="fv-unknown-title">{file.name}</p>
               <p className="fv-unknown-desc">Không thể xem trước loại tệp này. Vui lòng tải xuống.</p>
-              <a href={file.url} target="_blank" className="fv-btn fv-btn-primary" rel="noopener noreferrer">
+              <a href={dlUrl} download={file.name} className="fv-btn fv-btn-primary" rel="noopener noreferrer">
                 <Download size={16} /> Tải xuống
               </a>
             </div>

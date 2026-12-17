@@ -444,6 +444,18 @@ def split_multi_recipes(fallback_name, full_text):
     return results if len(results) > 1 else single
 
 
+def _order_dishes(recipes):
+    """Món trong đơn đã là món lẻ (kho dish-level) — dùng nguyên văn,
+    KHÔNG tách lại bằng split_multi_recipes.
+    Lý do (11/12/2026): split_multi_recipes nhận diện mốc Cost /
+    Nguyên liệu để tách file nhiều món. Một món lẻ có 2 dòng Cost
+    (vd Cost món + Cost công thức con) hoặc 2 dòng Nguyên liệu
+    (bánh nhiều mục con) sẽ bị tách vụn thành "(Món 1)/(Món 2)",
+    cách làm rơi sang chunk sai hoặc mất hẳn. split_multi_recipes
+    vẫn giữ nguyên cho /split (dán file nhiều món)."""
+    return [(r.get("name") or "", r.get("text") or "") for r in (recipes or [])]
+
+
 # ---------------------------------------------------------------------------
 # 3. Tách nguyên liệu KT/TM (PORT_SPEC mục 3)
 # ---------------------------------------------------------------------------
@@ -600,16 +612,21 @@ MENU_TEMPLATES = [
     {
         "id": "chuan",
         "name": "Mẫu Chuẩn",
-        "desc": "Mẫu gốc theo 'MENU mau.docx' — Letter, tên món IN HOA đậm, không logo.",
+        # Mẫu khóa Chuẩn công ty (khóa 10/12/2026, bản Rust) — Letter,
+        # lề 0.25 inch (0.635cm) 4 phía, tiêu đề 16pt đậm, đầu trang logo
+        # + thông tin công ty (không dòng GOLDEN FARM • MAMA ROSA),
+        # món đánh số 1., gạch đầu dòng '-'.
+        "desc": "Mẫu khóa Chuẩn công ty — Letter, lề 0.25 inch, tiêu đề 16pt đậm, có logo.",
         "page_width_cm": 21.59, "page_height_cm": 27.94,
-        "margin_top_cm": 2.06, "margin_bottom_cm": 0.64,
-        "margin_left_cm": 2.54, "margin_right_cm": 2.54,
-        "title_font": "Times New Roman", "title_size_pt": 14,
+        "margin_top_cm": 0.635, "margin_bottom_cm": 0.635,
+        "margin_left_cm": 0.635, "margin_right_cm": 0.635,
+        "title_font": "Times New Roman", "title_size_pt": 16,
         "title_color": "000000", "title_align": "left",
         "body_font": "Times New Roman", "body_size_pt": 12,
         "header_color": "000000", "accent_color": "000000",
-        "bullet_indent_cm": 1.27, "use_dash_bullet": False,
-        "show_logo": False, "brand_line": False,
+        "bullet_indent_cm": 1.27, "use_dash_bullet": True,
+        "show_logo": True, "brand_line": False,
+        "dish_numbering": True,
     },
     {
         "id": "xanh-la",
@@ -681,13 +698,11 @@ def get_menu_template(template_id):
 def suggest_menu_template(recipes, khach):
     """Gợi ý mẫu Menu — PORT_SPEC mục 6.3. Trả (template_id, reason)."""
     parts = [khach or ""]
-    n_dishes = 0
     for r in recipes:
         parts.append(r.get("name") or "")
         parts.append(r.get("text") or "")
-        n_dishes += len(
-            split_multi_recipes(r.get("name") or "", r.get("text") or "")
-        )
+    # Món trong đơn đã là món lẻ — đếm thẳng số món, không tách lại.
+    n_dishes = len(recipes or [])
     blob = " ".join(parts).lower()
 
     if "hội chợ" in blob or "hoi cho" in blob or n_dishes >= 8:
@@ -756,17 +771,33 @@ def build_preview(recipes, template_id, muc_dich, ngay_can,
     Kèm khóa "structured": dữ liệu có cấu trúc để frontend dựng bản xem
     trước dạng tờ giấy A4 đúng mẫu phiếu (menu/phiếu mua/phiếu xuất)."""
     tpl = get_menu_template(template_id)
+    dash = bool(tpl.get("use_dash_bullet"))
+    numbering = bool(tpl.get("dish_numbering"))
     menu = "MENU — {} ({})\n\n".format(tpl["name"], tpl["id"])
-    for recipe in recipes:
-        for title, text in split_multi_recipes(
-            recipe.get("name") or "", recipe.get("text") or ""
-        ):
-            raw = _trimmed_lines(text)
-            title_text, start_idx = extract_title_and_start(title, raw)
-            menu += title_text + "\n"
-            for line in raw[start_idx:]:
-                menu += line + "\n"
-            menu += "\n"
+    for dish_no, (title, text) in enumerate(_order_dishes(recipes), 1):
+        raw = _trimmed_lines(text)
+        title_text, start_idx = extract_title_and_start(title, raw)
+        if numbering:
+            title_text = "{}. {}".format(dish_no, title_text)
+        menu += title_text + "\n"
+        bullet = False
+        for clean in raw[start_idx:]:
+            low = clean.lower()
+            if low.startswith("cost"):
+                menu += clean.lstrip("-•* ") + "\n"
+                # Sau Cost là nguyên liệu (món không có nhãn "Nguyên liệu:")
+                # -> các dòng tiếp theo vẫn gạch '-'.
+                bullet = True
+            elif MENU_LABEL_RX.match(clean):
+                menu += clean + "\n"
+                bullet = True
+            elif low.startswith("lưu ý"):
+                menu += clean + "\n"
+                bullet = False
+            else:
+                t = clean.lstrip("-•*+ ")
+                menu += ("- " + t if dash and bullet else clean) + "\n"
+        menu += "\n"
 
     kt, tm = split_ingredients(recipes, kw_cty_raw, synonyms_raw)
 
@@ -792,40 +823,42 @@ def build_preview(recipes, template_id, muc_dich, ngay_can,
 
     # --- Dữ liệu có cấu trúc cho bản xem trước dạng tờ giấy (đúng mẫu) ---
     dishes = []
-    for recipe in recipes:
-        for title, text in split_multi_recipes(
-            recipe.get("name") or "", recipe.get("text") or ""
-        ):
-            raw = _trimmed_lines(text)
-            title_text, start_idx = extract_title_and_start(title, raw)
-            lines = []
-            bullet = False
-            for clean in raw[start_idx:]:
-                low = clean.lower()
-                if low.startswith("cost"):
-                    lines.append({"kind": "cost",
-                                  "text": clean.lstrip("-•* ")})
-                    bullet = False
-                elif MENU_LABEL_RX.match(clean):
-                    t = clean[:-1] if clean.endswith(":") else clean
-                    lines.append({"kind": "label", "text": t + ":"})
-                    bullet = True
-                elif low.startswith("lưu ý"):
-                    lines.append({"kind": "note", "text": clean})
-                    bullet = False
-                else:
-                    lines.append({"kind": "line",
-                                  "text": clean.lstrip("-•*+ "),
-                                  "indent": bullet})
-            dishes.append({"title": title_text, "lines": lines})
+    for dish_no, (title, text) in enumerate(_order_dishes(recipes), 1):
+        raw = _trimmed_lines(text)
+        title_text, start_idx = extract_title_and_start(title, raw)
+        if numbering:
+            title_text = "{}. {}".format(dish_no, title_text)
+        lines = []
+        bullet = False
+        for clean in raw[start_idx:]:
+            low = clean.lower()
+            if low.startswith("cost"):
+                lines.append({"kind": "cost",
+                              "text": clean.lstrip("-•* ")})
+                # Sau Cost là nguyên liệu (xem ghi chú ở vòng menu text).
+                bullet = True
+            elif MENU_LABEL_RX.match(clean):
+                t = clean[:-1] if clean.endswith(":") else clean
+                lines.append({"kind": "label", "text": t + ":"})
+                bullet = True
+            elif low.startswith("lưu ý"):
+                lines.append({"kind": "note", "text": clean})
+                bullet = False
+            else:
+                t = clean.lstrip("-•*+ ")
+                lines.append({"kind": "line",
+                              "text": ("- " + t if dash and bullet else t),
+                              "indent": bullet})
+        dishes.append({"title": title_text, "lines": lines})
 
     tpl_out = {
-        k: tpl[k]
+        k: tpl.get(k)
         for k in (
             "id", "name", "title_font", "title_size_pt", "title_color",
             "title_align", "body_font", "body_size_pt", "header_color",
             "accent_color", "show_logo", "brand_line",
             "page_width_cm", "page_height_cm",
+            "use_dash_bullet", "dish_numbering",
         )
     }
     structured = {
@@ -968,6 +1001,60 @@ def _set_table_widths(table, widths_cm):
             cell.width = Cm(w)
 
 
+def tach_dinh_luong(dong):
+    """Tách (tên, định lượng) — port từ chuan_hoa::tach_dinh_luong (Rust).
+
+    "Xốt Bơ 50ml" -> ("Xốt Bơ", "50ml"); "Tên: 40ml" -> ("Tên", "40ml");
+    không có định lượng -> (tên, "").
+    """
+    def sach_ten(ten):
+        return " ".join(ten.split()).rstrip(".… :-|").strip()
+
+    s = dong.lstrip("-•*+ \t").strip()
+    if ":" in s:
+        left, right = s.split(":", 1)
+        right = right.strip().lstrip(".… \t|").strip()
+        low = right.lower()
+        if (QTY_UNIT_RX.match(right) or low.startswith("vừa đủ")
+                or low.startswith("tùy thích") or low.startswith("1 ít")
+                or low.startswith("một ít")):
+            return sach_ten(left), right
+    m = QTY_UNIT_RX.search(s)
+    if m:
+        # Định lượng kèm phần đuôi ngắn (vd "30ml\t3500", "1 trái (200g)")
+        # giữ cả đuôi, chỉ gộp khoảng trắng; đuôi dài kiểu câu văn thì bỏ.
+        tail = " ".join(s[m.start():].split())
+        qty = tail if len(tail) <= len(m.group(0)) + 12 else m.group(0)
+        if m.start() == 0:
+            return sach_ten(s[m.end():].strip().lstrip(":-").strip()), qty
+        return sach_ten(s[:m.start()].strip().rstrip(":-").strip()), qty
+    for suffix in ("tùy thích", "vừa đủ", "một ít", "1 ít"):
+        if s.lower().endswith(suffix) and len(s) > len(suffix):
+            return sach_ten(s[: -len(suffix)]), suffix
+    return sach_ten(s), ""
+
+
+def _menu_ingredient_table(doc, rows, tpl):
+    """Bảng nguyên liệu 2 cột không viền (tên 68% | định lượng 32%),
+    giống bản offline — cột định lượng thẳng hàng, không dùng tab."""
+    from docx.shared import Cm
+
+    content_w = (tpl["page_width_cm"] - tpl["margin_left_cm"]
+                 - tpl["margin_right_cm"])
+    table = doc.add_table(rows=len(rows), cols=2)
+    _table_no_borders(table)
+    _set_table_widths(table, [content_w * 0.68, content_w * 0.32])
+    dash = "- " if tpl.get("use_dash_bullet") else ""
+    for i, (ten, dinh_luong) in enumerate(rows):
+        p0 = table.cell(i, 0).paragraphs[0]
+        p0.paragraph_format.left_indent = Cm(tpl["bullet_indent_cm"])
+        _docx_run(p0, dash + ten, tpl["body_font"], tpl["body_size_pt"],
+                  color="000000")
+        p1 = table.cell(i, 1).paragraphs[0]
+        _docx_run(p1, dinh_luong, tpl["body_font"], tpl["body_size_pt"],
+                  color="000000")
+
+
 # --- 5.1 + 5.2: Menu .docx ---------------------------------------------------
 
 
@@ -994,18 +1081,43 @@ def _menu_header(doc, tpl, logo_png):
                   color="1B5E20")
     for i, line in enumerate(COMPANY_LINES):
         p = c1.paragraphs[0] if i == 0 else c1.add_paragraph()
+        if tpl.get("id") == "chuan":
+            from docx.shared import Pt
+
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.line_spacing = 1.0
         p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         _docx_run(p, line, "Times New Roman", 9, color="37474F")
     return section
 
 
-def _menu_dish_block(doc, title, text, tpl):
+def _menu_para(doc, tpl, indent=False):
+    """Đoạn Menu mẫu Chuẩn: giãn dòng đơn, không khoảng cách trước/sau
+    (style Normal mặc định của python-docx có space-after gây giãn đôi),
+    bullet thụt đúng bullet_indent_cm như bản xem trước."""
+    from docx.shared import Cm, Pt
+
+    p = doc.add_paragraph()
+    if tpl.get("id") == "chuan":
+        pf = p.paragraph_format
+        pf.space_before = Pt(0)
+        pf.space_after = Pt(0)
+        pf.line_spacing = 1.0
+        if indent:
+            pf.left_indent = Cm(tpl["bullet_indent_cm"])
+    return p
+
+
+def _menu_dish_block(doc, title, text, tpl, number=None):
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm
 
     raw = _trimmed_lines(text)
     title_text, start_idx = extract_title_and_start(title, raw)
-    p = doc.add_paragraph()
+    if number is not None:
+        title_text = "{}. {}".format(number, title_text)
+    p = _menu_para(doc, tpl)
     p.paragraph_format.keep_with_next = True
     p.alignment = (
         WD_ALIGN_PARAGRAPH.CENTER
@@ -1018,26 +1130,53 @@ def _menu_dish_block(doc, title, text, tpl):
     body_font, body_size = tpl["body_font"], tpl["body_size_pt"]
     header_color = tpl["header_color"]
     bullet = False
+    # Nguyên liệu gom thành bảng 2 cột để cột định lượng thẳng hàng
+    # (như bản offline); cách làm vẫn là đoạn gạch "-".
+    in_ingredients = False
+    ing_rows = []
+
+    def flush_ingredients():
+        if not ing_rows:
+            return
+        if tpl.get("id") == "chuan":
+            # MẪU VÀNG (mẫu khóa 10/12/2026): nguyên liệu là dòng bullet
+            # "- Tên: định lượng" một dòng như bản xem trước, KHÔNG bảng
+            # 2 cột tên | định lượng.
+            for ten, dinh_luong in ing_rows:
+                p = _menu_para(doc, tpl, indent=True)
+                text = "- " + ten + (": " + dinh_luong if dinh_luong else "")
+                _docx_run(p, text, body_font, body_size, color="000000")
+        else:
+            _menu_ingredient_table(doc, ing_rows, tpl)
+        ing_rows.clear()
+
     for clean in raw[start_idx:]:
         low = clean.lower()
         if low.startswith("cost"):
+            flush_ingredients()
             # Dòng Cost: đậm + nghiêng, màu header, cắt ký tự '-•* ' ở đầu
-            p = doc.add_paragraph()
+            p = _menu_para(doc, tpl)
             p.paragraph_format.keep_with_next = True
             _docx_run(p, clean.lstrip("-•* "), body_font, body_size,
                       bold=True, italic=True, color=header_color)
-            bullet = False
+            # Sau Cost là nguyên liệu (xem ghi chú ở build_preview).
+            bullet = True
+            in_ingredients = True
         elif MENU_LABEL_RX.match(clean):
+            flush_ingredients()
             # Dòng nhãn mục: luôn kết thúc bằng đúng 1 dấu ':'
-            p = doc.add_paragraph()
+            p = _menu_para(doc, tpl)
             p.paragraph_format.keep_with_next = True
             t = clean[:-1] if clean.endswith(":") else clean
             _docx_run(p, t + ":", body_font, body_size,
                       bold=True, italic=True, color=header_color)
             bullet = True
+            in_ingredients = low.startswith(("nguyên liệu", "thành phần"))
         elif low.startswith("lưu ý"):
+            flush_ingredients()
             bullet = False
-            p = doc.add_paragraph()
+            in_ingredients = False
+            p = _menu_para(doc, tpl)
             if ":" in clean:
                 idx = clean.index(":")
                 _docx_run(p, clean[: idx + 1], body_font, body_size,
@@ -1051,13 +1190,26 @@ def _menu_dish_block(doc, title, text, tpl):
             else:
                 _docx_run(p, clean, body_font, body_size,
                           bold=True, italic=True, color=header_color)
+        elif in_ingredients or (
+            "\t" in clean
+            and tach_dinh_luong(clean)[1]
+            and len(tach_dinh_luong(clean)[0].split()) <= 6
+        ):
+            # Dòng nguyên liệu ngăn bằng tab nằm ngoài mục Nguyên liệu
+            # (công thức con, món không có dòng Cost/nhãn) cũng vào bảng.
+            ten, dinh_luong = tach_dinh_luong(clean)
+            if ten:
+                ing_rows.append((ten, dinh_luong))
         else:
-            p = doc.add_paragraph()
-            if bullet:
+            flush_ingredients()
+            p = _menu_para(doc, tpl, indent=bullet)
+            if bullet and tpl.get("id") != "chuan":
                 p.paragraph_format.left_indent = Cm(tpl["bullet_indent_cm"])
-            _docx_run(p, clean.lstrip("-•*+ "), body_font, body_size,
-                      color="000000")
-    doc.add_paragraph()  # 1 đoạn trống sau mỗi món
+            t = clean.lstrip("-•*+ ")
+            _docx_run(p, ("- " + t if tpl.get("use_dash_bullet") and bullet else t),
+                      body_font, body_size, color="000000")
+    flush_ingredients()
+    _menu_para(doc, tpl)  # 1 đoạn trống sau mỗi món
 
 
 def build_menu_docx(recipes, tpl, logo_png=None):
@@ -1073,14 +1225,14 @@ def build_menu_docx(recipes, tpl, logo_png=None):
     section.bottom_margin = Cm(tpl["margin_bottom_cm"])
     section.left_margin = Cm(tpl["margin_left_cm"])
     section.right_margin = Cm(tpl["margin_right_cm"])
-    section.header_distance = Cm(1.27)  # 720 twip
+    # Mẫu khóa: đầu trang 180 twip (0.32cm), cuối trang 720 twip (1.27cm)
+    section.header_distance = Cm(0.32)
     section.footer_distance = Cm(1.27)
     _menu_header(doc, tpl, logo_png)
-    for recipe in recipes:
-        for title, text in split_multi_recipes(
-            recipe.get("name") or "", recipe.get("text") or ""
-        ):
-            _menu_dish_block(doc, title, text, tpl)
+    numbering = bool(tpl.get("dish_numbering"))
+    for dish_no, (title, text) in enumerate(_order_dishes(recipes), 1):
+        _menu_dish_block(doc, title, text, tpl,
+                         number=dish_no if numbering else None)
     buf = BytesIO()
     doc.save(buf)
     return buf.getvalue()
@@ -1482,6 +1634,69 @@ def build_warehouse_xlsx(kt, nguoi, bo_phan, dia_diem, muc_dich, ngay_can,
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# --- Sao chép công thức dạng chữ sạch (dán Zalo/WhatsApp không vỡ) ---------
+
+
+def format_recipe_copy_text(name, text):
+    """Định dạng 1 món thành chữ thuần sạch để sao chép dán vào ứng dụng
+    nhắn tin: bỏ tab canh cột (thủ phạm lệch chữ trên Zalo), gộp khoảng
+    trắng, chuẩn hóa Unicode NFC (dấu tiếng Việt không vỡ font), nguyên
+    liệu dạng "- Tên: định lượng", cách làm dạng "- bước", cách đoạn
+    bằng 1 dòng trống. Phân loại dòng giống hệt _menu_dish_block để nội
+    dung sao chép khớp với Menu xuất ra."""
+    raw = _trimmed_lines(text or "")
+    title_text, start_idx = extract_title_and_start(name or "", raw)
+
+    def clean_line(s):
+        return " ".join((s or "").replace("\t", " ").split())
+
+    out = [clean_line(title_text)]
+    bullet = False
+    in_ingredients = False
+    for clean in raw[start_idx:]:
+        low = clean.lower()
+        if low.startswith("cost"):
+            out.append(clean_line(clean.lstrip("-•* ")))
+            bullet = True
+            in_ingredients = True
+        elif MENU_LABEL_RX.match(clean):
+            t = clean[:-1] if clean.endswith(":") else clean
+            out.append("")
+            out.append(clean_line(t) + ":")
+            bullet = True
+            in_ingredients = low.startswith(("nguyên liệu", "thành phần"))
+        elif low.startswith("lưu ý"):
+            out.append(clean_line(clean))
+            bullet = False
+            in_ingredients = False
+        elif in_ingredients or (
+            "\t" in clean
+            and tach_dinh_luong(clean)[1]
+            and len(tach_dinh_luong(clean)[0].split()) <= 6
+        ):
+            ten, dinh_luong = tach_dinh_luong(clean)
+            if ten:
+                out.append(
+                    "- {}: {}".format(clean_line(ten), clean_line(dinh_luong))
+                    if dinh_luong
+                    else "- " + clean_line(ten)
+                )
+        else:
+            t = clean_line(clean.lstrip("-•*+ "))
+            if t:
+                out.append(("- " + t) if bullet else t)
+
+    # Gộp dòng trống liên tiếp, bỏ trống đầu/cuối, chuẩn NFC toàn bài.
+    lines = []
+    for line in out:
+        if line == "" and (not lines or lines[-1] == ""):
+            continue
+        lines.append(line)
+    while lines and lines[-1] == "":
+        lines.pop()
+    return unicodedata.normalize("NFC", "\n".join(lines))
 
 
 # --- 5.0: export_files — áp quy tắc lấy giá trị -------------------------------

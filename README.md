@@ -2005,3 +2005,20 @@ viện biểu đồ), style riêng ở `frontend/src/pages/Reports.css`.
 - Cột mới: `departments.deputy_id` (migration `backend/migrations/20261112_departments_deputy_id.sql`). API Phòng ban trả thêm `deputy_name`/`deputy_code`; form Phòng ban có ô chọn Phó phòng cạnh Trưởng phòng.
 - `resolve_effective_identity` cũng suy ra vai trò từ hai cột này (head_id → head, deputy_id → deputy) nên báo cáo/công việc áp dụng ngay cả trước khi role trong DB kịp đồng bộ.
 - Dọn dữ liệu 2026-11-12: toàn bộ `head_id` cũ trỏ vào nhân viên không còn tồn tại đã xoá về NULL; nối đúng trưởng phòng cho IT (Huỳnh Anh Khoa), Kỹ Thuật (Lê Hải Lưu), Thu Mua (Đặng Thị Phương); tạo phòng **Quản lý chất lượng** và gán Võ Hoàng Thắng — cùng Hoàng Thị Hoài Nam (KD - Siêu thị) là 2 trường hợp "có chức vụ Trưởng phòng nhưng role nhân viên" nay đã thành trưởng phòng thật, xem/duyệt được báo cáo và công việc phòng mình. Các phòng còn lại chưa có trưởng/phó phòng — admin bổ nhiệm dần tại trang Phòng ban.
+
+---
+
+## Trợ lý AI (LLM) — GoldenFarm Gateway (2026-12-15)
+
+LLM đã bật qua **GoldenFarm Gateway (9Router)**, model `ag/gemini-3-flash`.
+Nơi quản trị duy nhất: **Cài đặt → Trợ lý AI (LLM)** (provider/model/base
+URL/key che/test connection/timeout/hạn mức). Bot truy hồi dữ liệu thật
+ITG/website/NCUD/tài liệu theo quyền trước, LLM chỉ diễn đạt tự nhiên trên
+dữ liệu đó; lỗi/tắt LLM tự trả bản truy hồi. Chi tiết vận hành, đổi model
+và xử lý sự cố: `docs/AI-LLM.md`.
+
+**Giới hạn phạm vi công ty (2026-12-16, mặc định BẬT):** câu hỏi cá nhân/
+không liên quan sản phẩm hoặc công việc Golden Farm bị chặn xác định tại
+server trước truy hồi và trước LLM, không tốn token; câu mơ hồ được hỏi
+làm rõ, follow-up công ty vẫn được phép. Admin bật/tắt và sửa nội dung
+từ chối tại **Cài đặt → Trợ lý AI (LLM)**.

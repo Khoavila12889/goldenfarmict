@@ -112,7 +112,7 @@ export default function AppUpdateButton() {
           background: #e7f2ec; color: #0a5b35; font-size: 11px; font-weight: 700;
           letter-spacing: 0.04em; padding: 4px 10px; border-radius: 999px;
         }
-        .ota-title { font-size: 18px; font-weight: 700; color: #0f172a; margin: 0 0 6px; }
+        .ota-title { font-size: 18px; font-weight: 700; color: #0f172a; margin: 0 0 16px; }
         .ota-notes { font-size: 13.5px; color: #64748b; line-height: 1.5; margin: 0 0 16px; }
         .ota-btn {
           width: 100%; height: 44px; border: none; border-radius: 10px;
@@ -145,9 +145,6 @@ export default function AppUpdateButton() {
           <span className="ota-pill">PHIÊN BẢN MỚI • v{offer.version}</span>
         </div>
         <h3 className="ota-title">Có bản cập nhật mới!</h3>
-        <p className="ota-notes">
-          {offer.notes || `GoldenFarm ${offer.version} đã sẵn sàng. Cập nhật để dùng bản mới nhất.`}
-        </p>
         {busy && (
           <>
             <div className="ota-progress">

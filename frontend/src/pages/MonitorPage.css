@@ -469,3 +469,66 @@
   /* Fixed CLI status bar: clear the gesture bar */
   .monitor-cli-footer .cli-status-bar { padding: 10px 12px; padding-bottom: max(env(safe-area-inset-bottom, 0px), 10px); }
 }
+
+/* ── Nâng cấp giám sát 2026-12-15 (OTA 1.0.85) ──
+   Tổng quan sức khỏe + sparkline độ trễ, thẻ bấm mở module,
+   cảnh báo việc chờ, tìm người online, bỏ CLI footer trùng lặp. */
+.monitor-page { padding-bottom: 24px; }
+.monitor-health {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px; padding: 14px 16px;
+  background: #fff; border: 1px solid var(--bk-border, #e2e8f0);
+  border-left: 4px solid #0a5b35; border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15,23,42,.05);
+}
+.monitor-health.warn { border-left-color: #d97706; }
+.monitor-health.bad { border-left-color: #dc2626; }
+.monitor-health.pending { border-left-color: #94a3b8; }
+.monitor-health-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.monitor-health-dot { width: 12px; height: 12px; border-radius: 50%; background: #16a34a; flex-shrink: 0; box-shadow: 0 0 0 4px rgba(22,163,74,.15); }
+.monitor-health.warn .monitor-health-dot { background: #d97706; box-shadow: 0 0 0 4px rgba(217,119,6,.15); }
+.monitor-health.bad .monitor-health-dot { background: #dc2626; box-shadow: 0 0 0 4px rgba(220,38,38,.15); }
+.monitor-health.pending .monitor-health-dot { background: #94a3b8; box-shadow: 0 0 0 4px rgba(148,163,184,.15); }
+.monitor-health-label { font-size: 1rem; font-weight: 700; color: var(--bk-text, #0f172a); }
+.monitor-health-note { font-size: .78rem; color: var(--bk-text-secondary, #64748b); margin-top: 1px; }
+.monitor-health-stats { display: flex; gap: 8px; flex-wrap: wrap; }
+.monitor-hstat {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  min-width: 92px; padding: 8px 12px; border-radius: 10px;
+  background: #f8fafc; border: 1px solid #eef2f7; font-family: inherit; text-align: left;
+}
+button.monitor-hstat-btn { cursor: pointer; }
+button.monitor-hstat-btn:hover { background: #f0fdf4; border-color: #bbf7d0; }
+.monitor-hstat-val { font-size: 1.05rem; font-weight: 700; color: var(--bk-text, #0f172a); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.monitor-hstat-val.warn { color: #b45309; }
+.monitor-hstat-lbl { font-size: .68rem; color: var(--bk-text-secondary, #64748b); white-space: nowrap; }
+.monitor-spark { width: 100%; height: 22px; margin-top: 3px; }
+button.monitor-card { font-family: inherit; text-align: left; cursor: pointer; width: 100%; }
+button.monitor-card:hover { border-color: #86efac; box-shadow: 0 2px 8px rgba(10,91,53,.10); }
+button.monitor-card:focus-visible, .monitor-copy-log:focus-visible, .monitor-online-search input:focus-visible { outline: 2px solid #7ed957; outline-offset: 2px; }
+.monitor-card.alert { border-color: #fca5a5; background: #fff7f7; }
+.monitor-card-val { display: flex; align-items: center; gap: 6px; }
+.monitor-card-badge { font-size: .6rem; font-weight: 700; color: #991b1b; background: #fee2e2; border-radius: 999px; padding: 1px 6px; text-transform: uppercase; letter-spacing: .03em; }
+.monitor-online-search { padding: 8px 12px; border-bottom: 1px solid #f1f5f9; }
+.monitor-online-search input {
+  width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 12px;
+  border: 1px solid var(--bk-border, #e2e8f0); border-radius: 9px;
+  font-size: 16px; font-family: inherit; color: var(--bk-text, #0f172a); background: #fff;
+}
+.monitor-copy-log {
+  margin-left: 8px; min-height: 32px; padding: 4px 10px; border-radius: 8px;
+  border: 1px solid var(--bk-border, #e2e8f0); background: #fff; cursor: pointer;
+  font-size: .72rem; font-weight: 600; color: #0a5b35; font-family: inherit;
+}
+.monitor-copy-log:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 768px) {
+  .monitor-page { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .monitor-health { padding: 12px; }
+  .monitor-health-stats { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .monitor-hstat { min-width: 0; min-height: 52px; box-sizing: border-box; }
+  button.monitor-card { min-height: 60px; }
+  .monitor-copy-log { min-height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitor-spin, .monitor-online-dot { animation: none; }
+}

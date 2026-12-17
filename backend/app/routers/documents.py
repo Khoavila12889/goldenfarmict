@@ -1,12 +1,17 @@
+import asyncio
 import ftplib
 import hashlib
 import logging
+import mimetypes
 import os
+import queue
 import re
 import json
 from datetime import datetime
-from urllib.parse import unquote
+from typing import Optional
+from urllib.parse import quote, unquote
 from fastapi import APIRouter, Query, HTTPException, Body, Request
+from fastapi.responses import Response, StreamingResponse, FileResponse
 from pydantic import BaseModel
 from ..core.db import fetchall, fetchone, execute, insert
 from ..core.auth import verify_token
@@ -61,6 +66,192 @@ _BROWSE_CACHE_TTL = 45
 _DRIVE_ID_CACHE = {}
 _CACHE_LOCK = _threading.Lock()
 _THUMB_CACHE_DIR = os.environ.get('THUMB_CACHE_DIR', '/app/storage/thumb_cache')
+_THUMB_CACHE_MAX_BYTES = int(os.environ.get('THUMB_CACHE_MAX_BYTES', str(500 * 1024 * 1024)))
+_THUMB_CACHE_MAX_AGE_DAYS = int(os.environ.get('THUMB_CACHE_MAX_AGE_DAYS', '30'))
+_DOC_PAGES_CACHE_MAX_BYTES = int(os.environ.get('DOC_PAGES_CACHE_MAX_BYTES', str(500 * 1024 * 1024)))
+_DOC_PAGES_CACHE_MAX_AGE_DAYS = int(os.environ.get('DOC_PAGES_CACHE_MAX_AGE_DAYS', '30'))
+_CACHE_PRUNE_INTERVAL = 3600
+_LAST_CACHE_PRUNE = 0.0
+_CACHE_PRUNE_LOCK = _threading.Lock()
+
+
+def _prune_dir_files(directory: str, max_bytes: int, max_age_days: int, tmp_max_age_sec: int = 3600) -> int:
+    """Dọn file tạm (.tmp*) và file cache quá hạn/vượt dung lượng trong 1 thư mục phẳng."""
+    if not directory or not os.path.isdir(directory):
+        return 0
+    now = _time.time()
+    max_age_sec = max(1, int(max_age_days)) * 86400
+    removed = 0
+    kept = []
+    for fn in os.listdir(directory):
+        p = os.path.join(directory, fn)
+        try:
+            if not os.path.isfile(p):
+                continue
+            st = os.stat(p)
+            if '.tmp' in fn:
+                if (now - st.st_mtime) > tmp_max_age_sec:
+                    os.remove(p)
+                    removed += 1
+                continue
+            if (now - st.st_mtime) > max_age_sec:
+                os.remove(p)
+                removed += 1
+            else:
+                kept.append((st.st_mtime, st.st_size, p))
+        except OSError:
+            pass
+
+    total_bytes = sum(item[1] for item in kept)
+    if total_bytes > max_bytes:
+        kept.sort(key=lambda x: x[0])
+        for _, sz, p in kept:
+            if total_bytes <= max_bytes:
+                break
+            try:
+                os.remove(p)
+                total_bytes -= sz
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def _maybe_prune_caches():
+    """Chạy dọn cache nền tối đa 1 lần/giờ để không làm chậm request chính."""
+    global _LAST_CACHE_PRUNE
+    now = _time.time()
+    with _CACHE_PRUNE_LOCK:
+        if now - _LAST_CACHE_PRUNE < _CACHE_PRUNE_INTERVAL:
+            return
+        _LAST_CACHE_PRUNE = now
+
+    def _run():
+        try:
+            _prune_dir_files(_THUMB_CACHE_DIR, _THUMB_CACHE_MAX_BYTES, _THUMB_CACHE_MAX_AGE_DAYS)
+            pdf_pages.prune_doc_pages_cache(
+                pdf_pages.DOC_PAGES_BASE,
+                max_bytes=_DOC_PAGES_CACHE_MAX_BYTES,
+                max_age_days=_DOC_PAGES_CACHE_MAX_AGE_DAYS,
+            )
+        except Exception as exc:
+            logging.warning(f"[CACHE PRUNE] {exc}")
+
+    _threading.Thread(target=_run, daemon=True).start()
+
+# Cache credentials + discovery + pooled HTTP session cho Google Drive
+_GDRIVE_CREDS_CACHE = {}
+_GDRIVE_CREDS_LOCK = _threading.Lock()
+_GDRIVE_DISCOVERY_DOC = None
+_GDRIVE_DISCOVERY_LOCK = _threading.Lock()
+_GDRIVE_HTTP_SESSION = None
+_GDRIVE_HTTP_LOCK = _threading.Lock()
+
+# Singleflight lock cho thumbnail theo cache_key để tránh N request resize cùng 1 ảnh
+_THUMB_INFLIGHT = {}
+_THUMB_INFLIGHT_LOCK = _threading.Lock()
+
+
+def _get_gdrive_http_session():
+    global _GDRIVE_HTTP_SESSION
+    with _GDRIVE_HTTP_LOCK:
+        if _GDRIVE_HTTP_SESSION is None:
+            import requests
+            from requests.adapters import HTTPAdapter
+            sess = requests.Session()
+            adapter = HTTPAdapter(pool_connections=32, pool_maxsize=64)
+            sess.mount('https://', adapter)
+            sess.mount('http://', adapter)
+            _GDRIVE_HTTP_SESSION = sess
+        return _GDRIVE_HTTP_SESSION
+
+
+def _gdrive_creds_cache_key(cfg):
+    raw_pw = (cfg.get('password') or '').encode('utf-8')
+    pw_hash = hashlib.sha256(raw_pw).hexdigest()[:16]
+    return (cfg.get('id'), pw_hash)
+
+
+def _gdrive_creds_cache_clear(config_id=None):
+    with _GDRIVE_CREDS_LOCK:
+        if config_id is None:
+            _GDRIVE_CREDS_CACHE.clear()
+        else:
+            for k in [k for k in _GDRIVE_CREDS_CACHE if k[0] == config_id]:
+                del _GDRIVE_CREDS_CACHE[k]
+
+
+def _get_gdrive_creds(cfg, scopes=None):
+    """Lấy (hoặc tạo + cache) Credentials cho Google Drive và refresh nếu sắp hết hạn."""
+    if not _GOOGLE_AVAILABLE:
+        raise HTTPException(502, "Google libraries not installed (pip install google-api-python-client google-auth)")
+    key = _gdrive_creds_cache_key(cfg)
+    with _GDRIVE_CREDS_LOCK:
+        creds = _GDRIVE_CREDS_CACHE.get(key)
+    if creds is None:
+        try:
+            creds = _build_gdrive_creds(cfg, scopes=scopes)
+        except json.JSONDecodeError:
+            raise HTTPException(502, "Service Account JSON không hợp lệ")
+        except Exception as e:
+            raise HTTPException(502, f"Google Drive auth error: {str(e)}")
+        with _GDRIVE_CREDS_LOCK:
+            if len(_GDRIVE_CREDS_CACHE) > 200:
+                _GDRIVE_CREDS_CACHE.clear()
+            _GDRIVE_CREDS_CACHE[key] = creds
+
+    # Kiểm tra token hợp lệ hoặc sắp hết hạn (< 120s)
+    needs_refresh = not getattr(creds, 'valid', False) or not getattr(creds, 'token', None)
+    if not needs_refresh and getattr(creds, 'expiry', None) is not None:
+        try:
+            import datetime as _dt
+            exp = creds.expiry
+            now = _dt.datetime.utcnow() if exp.tzinfo is None else _dt.datetime.now(exp.tzinfo)
+            if (exp - now).total_seconds() < 120:
+                needs_refresh = True
+        except Exception:
+            pass
+
+    if needs_refresh:
+        with _GDRIVE_CREDS_LOCK:
+            still_needs = not getattr(creds, 'valid', False) or not getattr(creds, 'token', None)
+            if not still_needs and getattr(creds, 'expiry', None) is not None:
+                try:
+                    import datetime as _dt
+                    exp = creds.expiry
+                    now = _dt.datetime.utcnow() if exp.tzinfo is None else _dt.datetime.now(exp.tzinfo)
+                    if (exp - now).total_seconds() < 120:
+                        still_needs = True
+                except Exception:
+                    pass
+            if still_needs:
+                from google.auth.transport.requests import Request as _GoogleAuthRequest
+                creds.refresh(_GoogleAuthRequest(session=_get_gdrive_http_session()))
+    return creds
+
+
+def _get_gdrive_token(cfg) -> str:
+    creds = _get_gdrive_creds(cfg)
+    return creds.token
+
+
+def _acquire_thumb_lock(cache_key: str):
+    with _THUMB_INFLIGHT_LOCK:
+        entry = _THUMB_INFLIGHT.get(cache_key)
+        if entry is None:
+            entry = [_threading.Lock(), 0]
+            _THUMB_INFLIGHT[cache_key] = entry
+        entry[1] += 1
+        return entry[0]
+
+
+def _release_thumb_lock(cache_key: str):
+    with _THUMB_INFLIGHT_LOCK:
+        entry = _THUMB_INFLIGHT.get(cache_key)
+        if entry is not None:
+            entry[1] -= 1
+            if entry[1] <= 0:
+                _THUMB_INFLIGHT.pop(cache_key, None)
 
 def _browse_cache_get(key):
     with _CACHE_LOCK:
@@ -87,8 +278,9 @@ def _browse_cache_clear(config_id=None):
 # ─── Storage Config CRUD (admin) ────────────────────────────────
 
 @router.get("/config")
-def list_configs(user_code: str = Query(''), user_role: str = Query('')):
-    if user_role in ('admin', 'head'):
+def list_configs(user_code: str = Query(''), user_role: str = Query(''), scope: str = Query('')):
+    # scope=mine: cloud của chính user theo storage_permissions, admin/head cũng không thấy toàn bộ
+    if user_role in ('admin', 'head') and scope != 'mine':
         rows = fetchall("SELECT * FROM storage_config ORDER BY name")
     else:
         emp = fetchone("SELECT department FROM employees WHERE employee_code=:code", {"code": user_code})
@@ -162,6 +354,7 @@ def create_config(
     role: str = Query('')
 ):
     _require_auth(admin_code, token, role)
+    body = _resolve_smb_password(body)
     new_id = insert("""
         INSERT INTO storage_config (name, type, host, port, username, password, remote_path, domain, is_active)
         VALUES (:name, :type, :host, :port, :username, :password, :remote_path, :domain, TRUE)
@@ -187,6 +380,7 @@ def update_config(
     role: str = Query('')
 ):
     _require_auth(admin_code, token, role)
+    body = _normalize_smb_body(body)
     existing = fetchone("SELECT * FROM storage_config WHERE id=:id", {"id": config_id})
     if not existing:
         raise HTTPException(404, "Config not found")
@@ -204,6 +398,8 @@ def update_config(
         "port": existing['port'], "username": existing['username'], "password": existing['password'],
         "remote_path": existing['remote_path'], "domain": existing['domain'], "id": config_id
     })
+    _browse_cache_clear(config_id)
+    _gdrive_creds_cache_clear(config_id)
     return {"success": True}
 
 @router.delete("/config/{config_id}")
@@ -216,44 +412,213 @@ def delete_config(
     _require_auth(admin_code, token, role)
     execute("DELETE FROM storage_permissions WHERE storage_id=:id", {"id": config_id})
     execute("DELETE FROM storage_config WHERE id=:id", {"id": config_id})
+    _browse_cache_clear(config_id)
+    _gdrive_creds_cache_clear(config_id)
     return {"success": True}
+
+
+def _smb_share_base(cfg):
+    """Tách remote_path SMB thành (share, thư mục gốc trong share).
+
+    Chấp nhận cả 'Marketing', 'Khanh/R&D' và '\\Marketing\\NGHIÊN CỨU ỨNG DỤNG'.
+    Trước đây toàn bộ chuỗi bị dùng làm tên share nên tree-connect thất bại.
+    """
+    raw = (cfg.get('remote_path') or '').replace('\\', '/').strip().strip('/')
+    parts = [part for part in raw.split('/') if part]
+    if not parts:
+        return '', ''
+    return parts[0], '/'.join(parts[1:])
+
+
+def _smb_path(cfg, path=''):
+    """Trả về (share, đường dẫn SMB tuyệt đối trong share) cho path tương đối."""
+    share, base = _smb_share_base(cfg)
+    rel = (path or '').replace('\\', '/').strip().strip('/')
+    if base and (rel == base or rel.startswith(base + '/')):
+        full = rel
+    elif base and rel:
+        full = base + '/' + rel
+    else:
+        full = base or rel
+    return share, ('\\' + full.replace('/', '\\')) if full else '\\'
+
+
+def _friendly_smb_error(e):
+    msg = str(e).split('====================')[0].strip().splitlines()
+    detail = msg[0].strip() if msg else ''
+    if 'Unable to connect to shared device' in detail:
+        return 'Không mở được thư mục SMB. Kiểm tra tên share, đường dẫn thư mục và quyền truy cập.'
+    return detail[:300] or 'Không mở được thư mục SMB.'
+
+
+def _looks_like_host(part, current_host=''):
+    part = (part or '').strip()
+    if not part:
+        return False
+    if current_host and part.lower() == str(current_host).strip().lower():
+        return True
+    if part.lower() == 'localhost':
+        return True
+    # IPv4 hoặc tên miền có dấu chấm
+    return bool(re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', part) or ('.' in part and ' ' not in part))
+
+
+def _parse_smb_input(raw, current_host=''):
+    r"""Tách đường dẫn dán vào thành (host, share, subpath).
+
+    Chấp nhận: HOSO, /HOSO/thư-mục, \\10.0.0.90\HOSO\thư-mục,
+    //10.0.0.90/HOSO, smb://10.0.0.90/HOSO/thư-mục.
+    """
+    text = str(raw or '').strip().strip('"').strip("'")
+    if not text:
+        return '', '', ''
+    low = text.lower()
+    if low.startswith('smb://'):
+        rest = text[6:].strip('/')
+        parts = [x for x in rest.replace('\\', '/').split('/') if x]
+        if not parts:
+            return '', '', ''
+        return parts[0], (parts[1] if len(parts) > 1 else ''), '/'.join(parts[2:])
+    is_unc = text.startswith('\\\\') or text.startswith('//')
+    parts = [x for x in text.replace('\\', '/').split('/') if x]
+    if not parts:
+        return '', '', ''
+    if is_unc and len(parts) >= 2 and _looks_like_host(parts[0], current_host):
+        return parts[0], parts[1], '/'.join(parts[2:])
+    return '', parts[0], '/'.join(parts[1:])
+
+
+def _normalize_smb_body(body):
+    """Chuẩn hoá body form Storage SMB: dán UNC/smb:// tự tách Host/Share/Subpath."""
+    if not isinstance(body, dict) or body.get('type') not in (None, '', 'smb'):
+        return body
+    out = dict(body)
+    host = str(out.get('host') or '').strip()
+    # Host lỡ dán kèm đường dẫn
+    if host and ('/' in host or '\\' in host):
+        h, share, sub = _parse_smb_input(host, host)
+        if h:
+            host = h
+            if share and not str(out.get('remote_path') or '').strip():
+                out['remote_path'] = share + (('/' + sub) if sub else '')
+    h, share, sub = _parse_smb_input(out.get('remote_path'), host)
+    if h:
+        host = h
+    if share:
+        out['remote_path'] = share + (('/' + sub) if sub else '')
+    out['host'] = host
+    return out
+
+
+def _resolve_smb_password(body):
+    """Password trống/che: tái dùng credential đã lưu cùng host+username (không trả ra ngoài)."""
+    out = _normalize_smb_body(body)
+    pw = out.get('password') or ''
+    if pw and pw != '********':
+        return out
+    row = None
+    if out.get('config_id'):
+        row = fetchone("SELECT * FROM storage_config WHERE id=:id", {"id": out['config_id']})
+    if not row and out.get('host') and out.get('username'):
+        row = fetchone(
+            "SELECT * FROM storage_config WHERE type='smb' AND host=:host "
+            "AND lower(username)=lower(:username) AND password <> '' ORDER BY id DESC LIMIT 1",
+            {"host": out['host'], "username": out['username']},
+        )
+    if row and row.get('password'):
+        out['password'] = row['password']
+        if not out.get('domain'):
+            out['domain'] = row.get('domain') or ''
+    return out
+
+
+def _smb_connect(cfg):
+    from smb.SMBConnection import SMBConnection
+    conn = SMBConnection(
+        cfg.get('username') or '', cfg.get('password') or '',
+        'goldenfarm', cfg.get('host') or '', domain=cfg.get('domain') or '',
+    )
+    if not conn.connect(cfg.get('host') or '', int(cfg.get('port') or 445), timeout=10):
+        raise ConnectionError('Không kết nối được SMB: sai host/port hoặc sai username/password.')
+    return conn
+
+
+def _smb_entries(conn, share, subpath=''):
+    smb_path = '\\' + subpath.replace('/', '\\') if subpath else '\\'
+    entries = conn.listPath(share, smb_path, timeout=15)
+    out = []
+    for e in entries:
+        if e.filename in ('.', '..'):
+            continue
+        out.append({
+            'name': e.filename,
+            'is_dir': bool(e.isDirectory),
+            'size': int(getattr(e, 'file_size', 0) or 0),
+        })
+    out.sort(key=lambda x: (not x['is_dir'], x['name'].lower()))
+    return out
 
 # ─── Test Connection ────────────────────────────────────────────
 
 def _test_connection_raw(cfg):
+    cfg = _resolve_smb_password(cfg) if cfg.get('type') == 'smb' else cfg
     try:
         if cfg['type'] == 'ftp':
             ftp = ftplib.FTP()
             ftp.connect(cfg['host'], cfg['port'] or 21, timeout=10)
             ftp.login(cfg['username'] or 'anonymous', cfg['password'] or '')
-            ftp.voidcmd("NOOP")
-            ftp.quit()
-            return {"success": True, "message": "FTP connected successfully"}
-        elif cfg['type'] == 'smb':
+            names = []
             try:
-                from smb.SMBConnection import SMBConnection
-                conn_smb = SMBConnection(cfg['username'], cfg['password'], 'goldenfarm', cfg['host'], domain=cfg.get('domain', ''))
-                connected = conn_smb.connect(cfg['host'], cfg['port'] or 445)
-                if connected:
-                    conn_smb.close()
-                    return {"success": True, "message": "SMB connected successfully"}
-                else:
-                    return {"success": False, "message": "SMB connection failed"}
+                names = ftp.nlst(cfg.get('remote_path') or '/')[:5]
+            except Exception:
+                pass
+            ftp.quit()
+            return {"success": True, "readable": True, "sample": names,
+                    "message": "FTP kết nối và đọc được" + (f", thấy: {', '.join(names)}" if names else "")}
+        elif cfg['type'] == 'smb':
+            share, base = _smb_share_base(cfg)
+            if not cfg.get('host'):
+                return {"success": False, "message": "Chưa nhập Host"}
+            if not share:
+                return {"success": False, "message": "Chưa nhập/chọn Share — bấm Quét Share để chọn"}
+            try:
+                conn_smb = _smb_connect(cfg)
             except ImportError:
                 return {"success": False, "message": "SMB library not installed (pip install pysmb)"}
+            except Exception as e:
+                return {"success": False, "message": _friendly_smb_error(e)}
+            try:
+                shares = [sh.name for sh in conn_smb.listShares(timeout=10) if not sh.isSpecial]
+                if share not in shares:
+                    return {"success": False, "share": share, "share_exists": False,
+                            "message": f"Share '{share}' không tồn tại trên {cfg['host']} (quét thấy {len(shares)} share)"}
+                entries = _smb_entries(conn_smb, share, base)
+            except Exception as e:
+                return {"success": False, "share": share, "share_exists": True, "readable": False,
+                        "message": f"Share '{share}' tồn tại nhưng không đọc được: {_friendly_smb_error(e)}"}
+            finally:
+                try:
+                    conn_smb.close()
+                except Exception:
+                    pass
+            sample = [e['name'] for e in entries[:5]]
+            where = share + (('/' + base) if base else '')
+            return {"success": True, "share": share, "path": where, "share_exists": True,
+                    "readable": True, "entry_count": len(entries), "sample": sample,
+                    "message": f"OK: share '{where}' đọc được, {len(entries)} mục"
+                               + (f" — {', '.join(sample)}" if sample else "")}
         elif cfg['type'] == 'gdrive':
             return _test_gdrive(cfg)
         else:
             return {"success": False, "message": f"Unsupported type: {cfg['type']}"}
     except Exception as ex:
-        return {"success": False, "message": str(ex)}
+        return {"success": False, "message": _friendly_smb_error(ex) if cfg.get('type') == 'smb' else str(ex)[:300]}
 
 def _test_gdrive(cfg):
     if not _GOOGLE_AVAILABLE:
         return {"success": False, "message": "Google libraries not installed (pip install google-api-python-client google-auth)"}
     try:
-        creds = _build_gdrive_creds(cfg)
-        service = build('drive', 'v3', credentials=creds)
+        service = _gdrive_service(cfg)
         folder_id = cfg['remote_path'] if cfg['remote_path'] else 'root'
         if folder_id == 'root':
             service.files().get(fileId='root', fields="id, name").execute()
@@ -262,72 +627,205 @@ def _test_gdrive(cfg):
         else:
             service.files().get(fileId=folder_id, fields="id, name", supportsAllDrives=True).execute()
         return {"success": True, "message": "Google Drive connected successfully (using quota delegation)"}
+    except HTTPException as he:
+        return {"success": False, "message": he.detail}
     except json.JSONDecodeError:
         return {"success": False, "message": "Service Account JSON không hợp lệ"}
     except Exception as e:
         return {"success": False, "message": f"Google Drive error: {str(e)}"}
 
 @router.post("/test-connection")
-def test_connection_direct(body: dict):
+def test_connection_direct(body: dict, admin_code: str = Query(''), token: str = Query(''), role: str = Query('')):
+    _require_auth(admin_code, token, role)
     return _test_connection_raw(body)
 
 @router.post("/config/{config_id}/test")
-def test_connection(config_id: int):
+def test_connection(config_id: int, admin_code: str = Query(''), token: str = Query(''), role: str = Query('')):
+    _require_auth(admin_code, token, role)
     cfg = fetchone("SELECT * FROM storage_config WHERE id=:id", {"id": config_id})
     if not cfg:
         raise HTTPException(404, "Config not found")
     return _test_connection_raw(cfg)
 
+@router.post("/scan-shares")
+def scan_shares(body: dict, admin_code: str = Query(''), token: str = Query(''), role: str = Query('')):
+    """Quét share SMB khả dụng trên NAS bằng credential form nhập (admin/head)."""
+    _require_auth(admin_code, token, role)
+    cfg = _resolve_smb_password({**body, 'type': 'smb'})
+    if not cfg.get('host'):
+        return {"success": False, "shares": [], "message": "Chưa nhập Host"}
+    if not cfg.get('username'):
+        return {"success": False, "shares": [], "message": "Chưa nhập Username"}
+    try:
+        conn = _smb_connect(cfg)
+    except ImportError:
+        return {"success": False, "shares": [], "message": "SMB library not installed (pip install pysmb)"}
+    except Exception as e:
+        return {"success": False, "shares": [], "message": _friendly_smb_error(e)}
+    try:
+        shares = sorted(
+            [sh.name for sh in conn.listShares(timeout=10) if not sh.isSpecial],
+            key=lambda x: x.lower(),
+        )
+    except Exception as e:
+        return {"success": False, "shares": [], "message": _friendly_smb_error(e)}
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return {"success": True, "host": cfg['host'], "shares": shares,
+            "message": f"Quét thấy {len(shares)} share trên {cfg['host']}"}
+
+@router.post("/scan-folders")
+def scan_folders(body: dict, admin_code: str = Query(''), token: str = Query(''), role: str = Query('')):
+    """Liệt kê thư mục con cấp 1 của share/subpath để gợi ý khi gõ (admin/head)."""
+    _require_auth(admin_code, token, role)
+    cfg = _resolve_smb_password({**body, 'type': 'smb'})
+    share, base = _smb_share_base(cfg)
+    if not cfg.get('host') or not share:
+        return {"success": False, "folders": [], "message": "Chưa có Host/Share"}
+    try:
+        conn = _smb_connect(cfg)
+        try:
+            entries = _smb_entries(conn, share, base)
+        finally:
+            conn.close()
+    except ImportError:
+        return {"success": False, "folders": [], "message": "SMB library not installed (pip install pysmb)"}
+    except Exception as e:
+        return {"success": False, "folders": [], "share": share,
+                "message": f"Không đọc được '{share}': {_friendly_smb_error(e)}"}
+    folders = [e['name'] for e in entries if e['is_dir']]
+    return {"success": True, "share": share, "path": base, "folders": folders,
+            "message": f"{len(folders)} thư mục trong {share}" + (('/' + base) if base else '')}
+
 # ─── Browse Files/Folders ───────────────────────────────────────
 
+def _browse_entries_cached(cfg, path: str, force_refresh: bool = False):
+    """Lấy danh sách entry trong thư mục (dùng cache 45s trừ khi force_refresh)."""
+    config_id = cfg['id']
+    entries = None if force_refresh else _browse_cache_get((config_id, path))
+    if entries is None:
+        if cfg['type'] == 'ftp':
+            entries = _browse_ftp(cfg, path)
+        elif cfg['type'] == 'smb':
+            entries = _browse_smb(cfg, path)
+        elif cfg['type'] == 'gdrive':
+            entries = _browse_gdrive(cfg, path)
+        else:
+            raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
+        _browse_cache_put((config_id, path), entries)
+    return entries
+
+
+def _load_user_storage_perms(storage_id: int, user_code: str, user_role: str, force_check: bool = False) -> dict:
+    """Nạp toàn bộ rule quyền của user trên storage trong 1 lần để kiểm tra nhiều thư mục con (tránh N+1 query)."""
+    if user_role in ('admin', 'head') and not force_check:
+        return {"bypass": True, "no_rules": False, "rules": []}
+
+    row = fetchone("SELECT COUNT(*) AS cnt FROM storage_permissions WHERE storage_id=:id", {"id": storage_id})
+    if not row or row["cnt"] == 0:
+        return {"bypass": False, "no_rules": True, "rules": []}
+
+    user_dept = ''
+    if user_code:
+        emp = fetchone("SELECT department FROM employees WHERE employee_code=:code", {"code": user_code})
+        if emp and emp.get('department'):
+            user_dept = emp['department']
+
+    now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    rules = fetchall("""
+        SELECT folder_path, target_type, department, role, employee_code,
+               can_read, can_upload, can_delete, can_edit, can_write
+        FROM storage_permissions
+        WHERE storage_id = :sid
+          AND (
+            target_type = 'EVERYONE'
+            OR (target_type = 'DEPARTMENT' AND department = :dept AND :dept != '')
+            OR (target_type = '' AND role = :role AND :role != '')
+            OR (target_type IN ('', 'USER', 'INDIVIDUAL') AND employee_code = :code AND :code != '')
+            OR (target_type = '' AND department = '' AND role = '' AND employee_code = '')
+          )
+          AND (
+            expires_at IS NULL
+            OR CAST(expires_at AS TEXT) = ''
+            OR CAST(expires_at AS TIMESTAMP) > CAST(:now AS TIMESTAMP)
+          )
+        ORDER BY
+          CASE
+            WHEN employee_code != '' THEN 3
+            WHEN role != '' THEN 2
+            WHEN target_type = 'DEPARTMENT' THEN 1
+            WHEN target_type = 'EVERYONE' THEN 0
+            ELSE 4
+          END DESC,
+          length(folder_path) DESC
+    """, {
+        "sid": storage_id,
+        "dept": user_dept,
+        "role": user_role or '',
+        "code": user_code or '',
+        "now": now_str,
+    })
+    return {"bypass": False, "no_rules": False, "rules": rules, "has_any_read": any(bool(r.get('can_read', 0)) for r in rules)}
+
+
+def _eval_folder_perm(perm_ctx: dict, folder_path: str, mode: str = 'read') -> bool:
+    """Đánh giá quyền read/upload/delete trên folder_path từ context đã nạp sẵn."""
+    if perm_ctx.get("bypass"):
+        return True
+    if perm_ctx.get("no_rules"):
+        return mode != 'upload'
+
+    fp = (folder_path or '').replace('\\', '/').rstrip('/') or '/'
+    fp_lower = fp.lower()
+
+    for r in perm_ctx.get("rules", []):
+        if mode in ('upload', 'delete'):
+            if (r.get('target_type') or '') == '' and not (r.get('department') or '') and not (r.get('role') or '') and not (r.get('employee_code') or ''):
+                continue
+        r_fp = (r.get('folder_path') or '').replace('\\', '/').rstrip('/') or '/'
+        if fp == r_fp or fp_lower.startswith(r_fp.lower() + '/') or r_fp == '/':
+            if mode == 'read':
+                return bool(r.get('can_read', 0))
+            if mode == 'upload':
+                return bool(r.get('can_upload', 0))
+            if mode == 'delete':
+                return bool(r.get('can_delete', 0) or r.get('can_edit', 0) or r.get('can_write', 0))
+    return False
+
+
 @router.get("/browse/{config_id}")
-def browse(config_id: int, path: str = Query('/'), user_code: str = Query(''), user_role: str = Query('user')):
+def browse(
+    config_id: int,
+    path: str = Query('/'),
+    user_code: str = Query(''),
+    user_role: str = Query('user'),
+    refresh: bool = Query(False),
+    scope: str = Query(''),
+):
     try:
-        active_sql = "" if user_role in ('admin', 'head') else "AND is_active = TRUE"
+        mine = scope == 'mine'
+        active_sql = "" if (user_role in ('admin', 'head') and not mine) else "AND is_active = TRUE"
         cfg = fetchone(f"SELECT * FROM storage_config WHERE id=:id {active_sql}", {"id": config_id})
         if not cfg:
             raise HTTPException(404, "Storage not found or inactive")
 
-        allowed = _check_folder_permission(config_id, path, user_code, user_role)
+        perm_ctx = _load_user_storage_perms(config_id, user_code, user_role, force_check=mine)
+        if mine and (perm_ctx.get('no_rules') or not perm_ctx.get('has_any_read')):
+            raise HTTPException(403, "No permission to access this storage")
+        allowed = _eval_folder_perm(perm_ctx, path, mode='read')
         if not allowed:
             # Fallback: check if user has ANY permission on this storage
             # (for root path access when no specific folder permission exists)
             if path in ('/', ''):
-                user_dept = ''
-                if user_code:
-                    emp = fetchone("SELECT department FROM employees WHERE employee_code=:code", {"code": user_code})
-                    if emp and emp.get('department'):
-                        user_dept = emp['department']
-                
-                any_perm = fetchone("""
-                    SELECT 1 AS ok FROM storage_permissions sp
-                    WHERE sp.storage_id=:sid
-                      AND (
-                        sp.target_type='EVERYONE'
-                        OR (sp.target_type='DEPARTMENT' AND sp.department=:dept AND :dept != '')
-                        OR (sp.target_type='' AND sp.role=:role AND sp.role != '')
-                        OR (sp.target_type IN ('', 'USER', 'INDIVIDUAL') AND sp.employee_code=:code AND sp.employee_code != '')
-                      )
-                      AND (sp.can_read::int) = 1
-                    LIMIT 1
-                """, {"sid": config_id, "role": user_role or '', "code": user_code or '', "dept": user_dept})
-                
-                if not any_perm:
+                if not perm_ctx.get("has_any_read"):
                     raise HTTPException(403, "No permission to access this storage")
             else:
                 raise HTTPException(403, "No permission to access this folder")
 
-        entries = _browse_cache_get((config_id, path))
-        if entries is None:
-            if cfg['type'] == 'ftp':
-                entries = _browse_ftp(cfg, path)
-            elif cfg['type'] == 'smb':
-                entries = _browse_smb(cfg, path)
-            elif cfg['type'] == 'gdrive':
-                entries = _browse_gdrive(cfg, path)
-            else:
-                raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
-            _browse_cache_put((config_id, path), entries)
+        entries = _browse_entries_cached(cfg, path, force_refresh=refresh)
 
         filtered = []
         for e in entries:
@@ -335,7 +833,7 @@ def browse(config_id: int, path: str = Query('/'), user_code: str = Query(''), u
                 if e.get('is_dir'):
                     # For Google Drive, sub_path is folder ID, not path
                     sub_path = e.get('id', '') if cfg['type'] == 'gdrive' else os.path.join(path, e['name']).replace('\\', '/')
-                    if _check_folder_permission(config_id, sub_path, user_code, user_role):
+                    if _eval_folder_perm(perm_ctx, sub_path, mode='read'):
                         filtered.append(e)
                 else:
                     filtered.append(e)
@@ -345,14 +843,14 @@ def browse(config_id: int, path: str = Query('/'), user_code: str = Query(''), u
 
         # Check upload permission for current folder
         try:
-            can_upload = _check_can_upload(config_id, path, user_code, user_role)
+            can_upload = _eval_folder_perm(perm_ctx, path, mode='upload')
         except Exception as ex:
             print(f"[WARN] Failed to check upload permission: {str(ex)}")
             can_upload = False
 
         # Check delete permission for current folder
         try:
-            can_delete = _check_can_delete(config_id, path, user_code, user_role)
+            can_delete = _eval_folder_perm(perm_ctx, path, mode='delete')
         except Exception as ex:
             print(f"[WARN] Failed to check delete permission: {str(ex)}")
             can_delete = False
@@ -531,7 +1029,7 @@ def _list_folders_smb(cfg):
     if not connected:
         raise HTTPException(502, "Cannot connect to SMB server")
 
-    share = cfg.get('remote_path', '').strip('/')
+    share, _smb_base = _smb_share_base(cfg)
     if not share:
         conn.close()
         raise HTTPException(400, "Remote Path / Share name is required for SMB")
@@ -540,7 +1038,7 @@ def _list_folders_smb(cfg):
     
     def list_recursive(current_path):
         try:
-            items = conn.listPath(share, current_path if current_path else '\\')
+            items = conn.listPath(share, _smb_path(cfg, current_path)[1])
             for item in items:
                 if item.filename in ('.', '..') or _is_hidden_system_name(item.filename):
                     continue
@@ -548,38 +1046,30 @@ def _list_folders_smb(cfg):
                 if item.isDirectory:
                     sub_path = os.path.join(current_path, item.filename).replace('\\', '/')
                     folders.append({
-                        "path": sub_path,
+                        "path": '/' + sub_path.lstrip('/'),
                         "name": item.filename,
-                        "full_path": sub_path.replace(share + '\\', '', 1) if share else sub_path.replace('\\', '/')
+                        "full_path": '/' + sub_path.lstrip('/')
                     })
                     try:
                         list_recursive(sub_path)
                     except:
                         pass
-        except:
-            pass
+        except Exception:
+            if not current_path:
+                raise
     
     try:
-        list_recursive('\\')
-    except:
-        pass
-    
+        list_recursive('')
+    except Exception as e:
+        conn.close()
+        raise HTTPException(502, _friendly_smb_error(e))
     conn.close()
     return folders
 
 
 def _list_folders_gdrive(cfg):
     """Recursively list all folders in Google Drive."""
-    if not _GOOGLE_AVAILABLE:
-        raise HTTPException(502, "Google libraries not installed")
-    
-    try:
-        creds = _build_gdrive_creds(cfg)
-        service = build('drive', 'v3', credentials=creds)
-    except json.JSONDecodeError:
-        raise HTTPException(502, "Service Account JSON không hợp lệ")
-    except Exception as e:
-        raise HTTPException(502, f"Google Drive auth error: {str(e)}")
+    service = _gdrive_service(cfg)
 
     folders = []
     root_id = cfg['remote_path'] if cfg['remote_path'] else 'root'
@@ -633,16 +1123,16 @@ def _browse_smb(cfg, path):
     connected = conn_smb.connect(cfg['host'], cfg['port'] or 445)
     if not connected:
         raise HTTPException(502, "Cannot connect to SMB server")
-    share = cfg.get('remote_path', '').strip('/')
+    share, _smb_base = _smb_share_base(cfg)
     if not share:
         conn_smb.close()
         raise HTTPException(400, "Remote Path / Share name is required for SMB")
-    smb_path = path.lstrip('/').replace('/', '\\')
+    smb_path = _smb_path(cfg, path)[1]
     try:
-        shares = conn_smb.listPath(share, smb_path if smb_path else '\\')
+        shares = conn_smb.listPath(share, smb_path)
     except Exception as e:
         conn_smb.close()
-        raise HTTPException(502, f"SMB list error: {str(e)}")
+        raise HTTPException(502, _friendly_smb_error(e))
     entries = []
     for f in shares:
         if f.filename in ('.', '..') or _is_hidden_system_name(f.filename):
@@ -658,55 +1148,50 @@ def _browse_smb(cfg, path):
     return entries
 
 def _browse_gdrive(cfg, folder_id):
-    if not _GOOGLE_AVAILABLE:
-        raise HTTPException(502, "Google libraries not installed (pip install google-api-python-client google-auth)")
-    try:
-        creds = _build_gdrive_creds(cfg)
-        service = build('drive', 'v3', credentials=creds)
-    except json.JSONDecodeError:
-        raise HTTPException(502, "Service Account JSON không hợp lệ")
-    except Exception as e:
-        raise HTTPException(502, f"Google Drive auth error: {str(e)}")
+    service = _gdrive_service(cfg)
 
     current_id = folder_id if folder_id and folder_id not in ('/', '') else (cfg['remote_path'] or 'root')
+    is_drive = current_id != 'root' and _gdrive_is_drive_id(service, current_id)
 
+    entries = []
+    page_token = None
     try:
-        if current_id != 'root' and _gdrive_is_drive_id(service, current_id):
-            # Root of the storage is a Shared Drive (Team Drive): list top-level
-            # items with corpora='drive' + driveId.
-            results = service.files().list(
-                corpora='drive',
-                driveId=current_id,
-                includeItemsFromAllDrives=True,
-                supportsAllDrives=True,
-                q="'root' in parents and trashed=false",
-                fields="files(id, name, mimeType, size, modifiedTime, thumbnailLink)",
-                pageSize=500,
-                orderBy="folder,name"
-            ).execute()
-        else:
-            results = service.files().list(
-                q=f"'{current_id}' in parents and trashed=false",
-                fields="files(id, name, mimeType, size, modifiedTime, thumbnailLink)",
-                pageSize=500,
-                orderBy="folder,name",
-                includeItemsFromAllDrives=True,
-                supportsAllDrives=True
-            ).execute()
+        for _ in range(5):  # tối đa 5 trang x 1000 = 5000 mục
+            kwargs = {
+                "fields": "nextPageToken, files(id, name, mimeType, size, modifiedTime, thumbnailLink)",
+                "pageSize": 1000,
+                "orderBy": "folder,name",
+                "includeItemsFromAllDrives": True,
+                "supportsAllDrives": True,
+            }
+            if page_token:
+                kwargs["pageToken"] = page_token
+            if is_drive:
+                # Root of the storage is a Shared Drive (Team Drive): list top-level
+                # items with corpora='drive' + driveId.
+                kwargs["corpora"] = 'drive'
+                kwargs["driveId"] = current_id
+                kwargs["q"] = "'root' in parents and trashed=false"
+            else:
+                kwargs["q"] = f"'{current_id}' in parents and trashed=false"
+
+            results = service.files().list(**kwargs).execute()
+            for f in results.get('files', []):
+                is_dir = f['mimeType'] == 'application/vnd.google-apps.folder'
+                entries.append({
+                    "id": f['id'],
+                    "name": f['name'],
+                    "is_dir": is_dir,
+                    "size": int(f.get('size', 0)) if not is_dir else 0,
+                    "modified": f.get('modifiedTime', ''),
+                    "thumbnail_link": (f.get('thumbnailLink', '') or '') if not is_dir else '',
+                })
+            page_token = results.get('nextPageToken')
+            if not page_token:
+                break
     except Exception as e:
         raise HTTPException(502, f"Google Drive list error: {str(e)}")
 
-    entries = []
-    for f in results.get('files', []):
-        is_dir = f['mimeType'] == 'application/vnd.google-apps.folder'
-        entries.append({
-            "id": f['id'],
-            "name": f['name'],
-            "is_dir": is_dir,
-            "size": int(f.get('size', 0)) if not is_dir else 0,
-            "modified": f.get('modifiedTime', ''),
-            "thumbnail_link": (f.get('thumbnailLink', '') or '') if not is_dir else '',
-        })
     return entries
 
 # ─── Folder Permissions CRUD ────────────────────────────────────
@@ -929,7 +1414,7 @@ def delete_permission(
 
 # ─── Permission Check Helper ────────────────────────────────────
 
-def _check_folder_permission(storage_id, folder_path, user_code, user_role):
+def _check_folder_permission(storage_id, folder_path, user_code, user_role, force_check=False):
     """Check if user has permission to access the folder.
     
     Permission check order (most general to most specific):
@@ -945,14 +1430,14 @@ def _check_folder_permission(storage_id, folder_path, user_code, user_role):
     """
     folder_path = folder_path.replace('\\', '/').rstrip('/') or '/'
     
-    # 1. Admin & Head luôn có quyền
-    if user_role in ('admin', 'head'):
+    # 1. Admin & Head luôn có quyền (trừ scope=mine: chỉ cloud của chính user)
+    if user_role in ('admin', 'head') and not force_check:
         return True
         
     # 2. Nếu storage chưa thiết lập bất kỳ permission nào -> Mặc định mở
     row = fetchone("SELECT COUNT(*) AS cnt FROM storage_permissions WHERE storage_id=:id", {"id": storage_id})
     if not row or row["cnt"] == 0:
-        return True
+        return not force_check
     
     user_dept = ''
     if user_code:
@@ -1077,14 +1562,29 @@ def _path_within(root: str, target: str) -> bool:
 
 
 def _gdrive_service(cfg):
-    """Build a Google Drive service object from a storage config."""
-    if not _GOOGLE_AVAILABLE:
-        raise HTTPException(502, "Google libraries not installed (pip install google-api-python-client google-auth)")
+    """Build a Google Drive service object from a storage config (tái sử dụng token & discovery)."""
+    global _GDRIVE_DISCOVERY_DOC
+    creds = _get_gdrive_creds(cfg)
     try:
-        creds = _build_gdrive_creds(cfg)
-        return build('drive', 'v3', credentials=creds)
-    except json.JSONDecodeError:
-        raise HTTPException(502, "Service Account JSON không hợp lệ")
+        with _GDRIVE_DISCOVERY_LOCK:
+            doc = _GDRIVE_DISCOVERY_DOC
+        if doc is not None:
+            try:
+                from googleapiclient.discovery import build_from_document
+                return build_from_document(doc, credentials=creds)
+            except Exception:
+                pass
+        service = build('drive', 'v3', credentials=creds, cache_discovery=False)
+        try:
+            schema = getattr(service, '_resourceDesc', None)
+            if schema:
+                with _GDRIVE_DISCOVERY_LOCK:
+                    _GDRIVE_DISCOVERY_DOC = json.dumps(schema)
+        except Exception:
+            pass
+        return service
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(502, f"Google Drive auth error: {str(e)}")
 
@@ -1175,10 +1675,10 @@ def _gdrive_folder_within(cfg, root_folder_id: str, folder_id: str) -> bool:
     return False
 
 
-def _check_download_allowed(storage_id, folder_path, user_code, user_role):
+def _check_download_allowed(storage_id, folder_path, user_code, user_role, force_check=False):
     """Check if user is allowed to download files from this folder"""
     folder_path = folder_path.replace('\\', '/').rstrip('/') or '/'
-    if user_role in ('admin', 'head'):
+    if user_role in ('admin', 'head') and not force_check:
         return True
     now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     user_dept = ''
@@ -1209,51 +1709,121 @@ def _check_download_allowed(storage_id, folder_path, user_code, user_role):
 
 # ─── Download File ──────────────────────────────────────────────
 
-from fastapi.responses import StreamingResponse, FileResponse
 import io
 
-@router.get("/download")
-async def download_file(
-    config_id: int = Query(...),
-    file_path: str = Query(...),
-    file_id: str = Query(''),
-    user_code: str = Query(''),
-    user_role: str = Query('user')
-):
-    import logging
-    logging.info(f"[DOWNLOAD] config_id={config_id}, file_path={file_path}")
 
-    active_sql = "" if user_role in ('admin', 'head') else "AND is_active = TRUE"
+def _content_disposition(filename: str, inline: bool = False) -> str:
+    """Build RFC 5987 Content-Disposition header safe for non-ASCII filenames."""
+    kind = 'inline' if inline else 'attachment'
+    ascii_fallback = re.sub(
+        r'["\\\r\n]', '_', (filename or 'download').encode('ascii', 'ignore').decode('ascii')
+    ).strip()
+    if not ascii_fallback:
+        ascii_fallback = 'download'
+    return f'{kind}; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quote(filename or "download")}'
+
+
+def _parse_byte_range(range_header: Optional[str], file_size: Optional[int]):
+    """Parse HTTP Range header ('bytes=start-end'). Returns (start, end) or None.
+
+    Raises HTTPException(416) when out of bounds. Multi-range falls back to None (200).
+    """
+    if not range_header or file_size is None or file_size <= 0:
+        return None
+    header = range_header.strip()
+    if not header.lower().startswith('bytes=') or ',' in header:
+        return None
+    m = re.match(r'^bytes=(\d*)-(\d*)$', header, re.IGNORECASE)
+    if not m:
+        return None
+    start_s, end_s = m.group(1), m.group(2)
+    if not start_s and not end_s:
+        return None
+    if not start_s:
+        suffix = int(end_s)
+        if suffix <= 0:
+            raise HTTPException(416, detail="Requested range not satisfiable", headers={"Content-Range": f"bytes */{file_size}"})
+        start = max(0, file_size - suffix)
+        end = file_size - 1
+    else:
+        start = int(start_s)
+        end = int(end_s) if end_s else file_size - 1
+    if start >= file_size:
+        raise HTTPException(416, detail="Requested range not satisfiable", headers={"Content-Range": f"bytes */{file_size}"})
+    end = min(end, file_size - 1)
+    if start < 0 or start > end:
+        raise HTTPException(416, detail="Requested range not satisfiable", headers={"Content-Range": f"bytes */{file_size}"})
+    return start, end
+
+
+def _verify_download_access(config_id: int, file_path: str, user_code: str, user_role: str, scope: str = ''):
+    mine = scope == 'mine'
+    active_sql = "" if (user_role in ('admin', 'head') and not mine) else "AND is_active = TRUE"
     cfg = fetchone(f"SELECT * FROM storage_config WHERE id=:id {active_sql}", {"id": config_id})
     if not cfg:
         raise HTTPException(404, "Storage not found or inactive")
 
     folder_path = os.path.dirname(file_path).replace('\\', '/')
-
-    allowed = _check_folder_permission(config_id, folder_path, user_code, user_role)
-    share_grant = _check_share_access(config_id, file_path, user_code, user_role)
-    allowed = allowed or (share_grant is not None)
-    if not allowed:
+    allowed = _check_folder_permission(config_id, folder_path, user_code, user_role, force_check=mine)
+    share_grant = None if mine else _check_share_access(config_id, file_path, user_code, user_role)
+    if not allowed and share_grant is None:
         raise HTTPException(403, "No permission to access this file")
-    download_allowed = _check_download_allowed(config_id, folder_path, user_code, user_role)
+    download_allowed = _check_download_allowed(config_id, folder_path, user_code, user_role, force_check=mine)
     if not download_allowed and share_grant is None:
         raise HTTPException(403, "Download not allowed for this file")
+    return cfg
 
-    logging.info(f"[DOWNLOAD] Permission OK, type={cfg['type']}, host={cfg['host']}")
+
+@router.get("/download")
+def download_file(
+    request: Request,
+    config_id: int = Query(...),
+    file_path: str = Query(...),
+    file_id: str = Query(''),
+    user_code: str = Query(''),
+    user_role: str = Query('user'),
+    inline: bool = Query(False),
+    disposition: str = Query(''),
+    scope: str = Query(''),
+):
+    logging.info(f"[DOWNLOAD] config_id={config_id}, file_path={file_path}")
+    cfg = _verify_download_access(config_id, file_path, user_code, user_role, scope=scope)
+    is_inline = bool(inline or disposition == 'inline')
+    range_header = request.headers.get('range')
 
     try:
-        if cfg['type'] == 'ftp':
-            return _download_ftp(cfg, file_path)
-        elif cfg['type'] == 'smb':
-            return _download_smb(cfg, file_path)
-        elif cfg['type'] == 'gdrive':
-            return _download_gdrive(cfg, file_path, file_id)
-        else:
-            raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
+        return _stream_storage_file(
+            cfg,
+            file_path,
+            file_id=file_id,
+            inline=is_inline,
+            range_header=range_header,
+        )
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(502, f"Download error: {str(e)}")
+
+
+@router.head("/download")
+def head_download_file(
+    config_id: int = Query(...),
+    file_path: str = Query(...),
+    file_id: str = Query(''),
+    user_code: str = Query(''),
+    user_role: str = Query('user'),
+    inline: bool = Query(False),
+    disposition: str = Query(''),
+    scope: str = Query(''),
+):
+    cfg = _verify_download_access(config_id, file_path, user_code, user_role, scope=scope)
+    is_inline = bool(inline or disposition == 'inline')
+    try:
+        return _head_storage_file(cfg, file_path, file_id=file_id, inline=is_inline)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"Head error: {str(e)}")
 
 
 # ─── Thumbnail (on-the-fly resize cho card ảnh) ────────────────
@@ -1263,13 +1833,155 @@ _THUMB_CACHE_MAX_AGE = 604800  # 7 ngày — URL chứa file_id/size, nội dung
 
 
 def _guess_mime(filename: str) -> str:
-    import mimetypes
     mime, _ = mimetypes.guess_type(filename)
     return mime or 'application/octet-stream'
 
 
+def _serve_thumbnail(
+    cfg,
+    file_path: str,
+    file_id: str = '',
+    size: int = 400,
+    thumb_link: str = '',
+    if_none_match: str = '',
+):
+    """Trả về ảnh thumbnail (có cache đĩa, singleflight lock, ETag/304, Google thumbnailLink)."""
+    ext = file_path.rsplit('.', 1)[-1].lower() if '.' in file_path else ''
+    if ext not in _IMAGE_EXTS:
+        raise HTTPException(415, "Not an image file")
+
+    size = max(64, min(int(size or 400), 2048))
+    config_id = cfg['id']
+    cache_key = hashlib.sha256(
+        f"{config_id}|{file_id or file_path}|{size}".encode()
+    ).hexdigest()
+    etag = f'"{cache_key[:16]}"'
+    cache_headers = {
+        "Cache-Control": f"public, max-age={_THUMB_CACHE_MAX_AGE}",
+        "ETag": etag,
+    }
+    cache_file = os.path.join(_THUMB_CACHE_DIR, cache_key)
+
+    def _detect_cached_mime(path: str) -> str:
+        try:
+            with open(path, 'rb') as _f:
+                head = _f.read(8)
+            return 'image/png' if head == b'\x89PNG\r\n\x1a\n' else 'image/jpeg'
+        except Exception:
+            return 'image/jpeg'
+
+    if os.path.isfile(cache_file) and os.path.getsize(cache_file) > 0:
+        if if_none_match and etag in if_none_match:
+            return Response(status_code=304, headers=cache_headers)
+        return FileResponse(cache_file, media_type=_detect_cached_mime(cache_file), headers=cache_headers)
+
+    def _store_cache(content: bytes):
+        tmp = cache_file + f".tmp.{os.getpid()}.{_threading.get_ident()}"
+        try:
+            os.makedirs(_THUMB_CACHE_DIR, exist_ok=True)
+            with open(tmp, 'wb') as _f:
+                _f.write(content)
+            os.replace(tmp, cache_file)
+        except Exception:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except Exception:
+                pass
+
+    lock = _acquire_thumb_lock(cache_key)
+    try:
+        with lock:
+            # Kiểm tra lại cache đĩa sau khi đợi singleflight lock
+            if os.path.isfile(cache_file) and os.path.getsize(cache_file) > 0:
+                if if_none_match and etag in if_none_match:
+                    return Response(status_code=304, headers=cache_headers)
+                return FileResponse(cache_file, media_type=_detect_cached_mime(cache_file), headers=cache_headers)
+
+            # Google Drive: dùng thumbnailLink có sẵn (Google đã resize) qua pooled session
+            if cfg['type'] == 'gdrive' and ext not in ('svg',):
+                link = (thumb_link or '').strip()
+                if not link and file_id:
+                    try:
+                        svc = _gdrive_service(cfg)
+                        meta = svc.files().get(
+                            fileId=file_id, fields="thumbnailLink", supportsAllDrives=True
+                        ).execute()
+                        link = meta.get('thumbnailLink', '') or ''
+                    except Exception:
+                        link = ''
+                if link.startswith('https://') and 'googleusercontent.com' in link:
+                    sized = re.sub(r'=s\d+', f'=s{size}', link)
+                    if '=s' not in sized:
+                        sized = sized + f'=s{size}'
+                    try:
+                        sess = _get_gdrive_http_session()
+                        r = sess.get(sized, headers={'User-Agent': 'Mozilla/5.0'}, timeout=15)
+                        if r.status_code in (401, 403):
+                            tok = _get_gdrive_token(cfg)
+                            r = sess.get(
+                                sized,
+                                headers={'User-Agent': 'Mozilla/5.0', 'Authorization': f'Bearer {tok}'},
+                                timeout=15,
+                            )
+                        if r.status_code == 200 and r.content:
+                            content = r.content
+                            _store_cache(content)
+                            _maybe_prune_caches()
+                            mime_g = 'image/png' if content[:8] == b'\x89PNG\r\n\x1a\n' else 'image/jpeg'
+                            return Response(content=content, media_type=mime_g, headers=cache_headers)
+                    except Exception:
+                        pass  # rơi xuống đường tải file gốc + resize
+
+            try:
+                data = _get_file_bytes(cfg, file_path, file_id)
+            except HTTPException:
+                raise
+            except Exception as e:
+                raise HTTPException(502, f"Thumbnail read error: {str(e)}")
+
+            mime = _guess_mime(file_path)
+
+            # SVG (vector) và GIF (animated): gửi nguyên file, không resize.
+            if ext in ('svg', 'gif'):
+                return Response(content=data, media_type=mime, headers=cache_headers)
+
+            try:
+                from PIL import Image
+                import io as _io
+                img = Image.open(_io.BytesIO(data))
+                img.load()
+                img.thumbnail((size, size), Image.Resampling.LANCZOS)
+
+                out = _io.BytesIO()
+                if img.mode in ('RGBA', 'LA', 'P'):
+                    if img.mode == 'P' and 'transparency' not in img.info:
+                        img = img.convert('RGB')
+                    else:
+                        img = img.convert('RGBA')
+                    out_mime = 'image/png'
+                    img.save(out, format='PNG', optimize=True)
+                else:
+                    if img.mode != 'RGB':
+                        img = img.convert('RGB')
+                    out_mime = 'image/jpeg'
+                    img.save(out, format='JPEG', quality=82, optimize=True, progressive=True)
+                out.seek(0)
+                content = out.getvalue()
+                _store_cache(content)
+                _maybe_prune_caches()
+                return Response(content=content, media_type=out_mime, headers=cache_headers)
+            except ImportError:
+                return Response(content=data, media_type=mime, headers=cache_headers)
+            except Exception:
+                return Response(content=data, media_type=mime, headers=cache_headers)
+    finally:
+        _release_thumb_lock(cache_key)
+
+
 @router.get("/thumbnail")
 def file_thumbnail(
+    request: Request,
     config_id: int = Query(...),
     file_path: str = Query(...),
     file_id: str = Query(''),
@@ -1278,13 +1990,7 @@ def file_thumbnail(
     size: int = Query(400),
     thumb_link: str = Query(''),
 ):
-    """Trả về ảnh thumbnail (đã resize) cho file ảnh từ SMB/FTP.
-
-    Google Drive dùng thẳng `thumbnailLink` từ API (frontend), nên endpoint này
-    chỉ phục vụ SMB/FTP/local. Permission check giống preview: cần quyền đọc
-    thư mục chứa file. Nếu Pillow không có hoặc resize lỗi -> trả nguyên file
-    (vẫn dùng được như preview).
-    """
+    """Trả về ảnh thumbnail (đã resize) cho file ảnh từ SMB/FTP/GDrive."""
     cfg = fetchone("SELECT * FROM storage_config WHERE id=:id", {"id": config_id})
     if not cfg:
         raise HTTPException(404, "Storage not found")
@@ -1293,111 +1999,280 @@ def file_thumbnail(
     if not _check_folder_permission(config_id, folder_path, user_code, user_role):
         raise HTTPException(403, "No permission to access this file")
 
-    ext = file_path.rsplit('.', 1)[-1].lower() if '.' in file_path else ''
-    if ext not in _IMAGE_EXTS:
-        raise HTTPException(415, "Not an image file")
+    return _serve_thumbnail(
+        cfg,
+        file_path,
+        file_id=file_id,
+        size=size,
+        thumb_link=thumb_link,
+        if_none_match=request.headers.get('if-none-match', ''),
+    )
 
-    size = max(64, min(int(size or 400), 2048))
-    from fastapi.responses import Response as _Resp
-    cache_headers = {"Cache-Control": f"public, max-age={_THUMB_CACHE_MAX_AGE}"}
-    cache_key = hashlib.sha256(
-        f"{config_id}|{file_id or file_path}|{size}".encode()).hexdigest()
-    cache_file = os.path.join(_THUMB_CACHE_DIR, cache_key)
-    try:
-        if os.path.isfile(cache_file) and os.path.getsize(cache_file) > 0:
-            with open(cache_file, 'rb') as _f:
-                cached = _f.read()
-            mime_c = 'image/png' if cached[:8] == b'\x89PNG\r\n\x1a\n' else 'image/jpeg'
-            return _Resp(content=cached, media_type=mime_c, headers=cache_headers)
-    except Exception:
-        pass
 
-    def _store_cache(content: bytes):
+class _StreamAborted(Exception):
+    pass
+
+
+def _stream_storage_file(
+    cfg,
+    file_path: str,
+    file_id: str = '',
+    filename_override: str = '',
+    inline: bool = False,
+    range_header: Optional[str] = None,
+    extra_headers: Optional[dict] = None,
+):
+    """Stream file trực tiếp từ FTP/SMB/Google Drive (không buffer toàn bộ RAM, hỗ trợ Range/206)."""
+    if cfg['type'] == 'ftp':
+        return _download_ftp(
+            cfg, file_path, filename_override=filename_override, inline=inline,
+            range_header=range_header, extra_headers=extra_headers,
+        )
+    if cfg['type'] == 'smb':
+        return _download_smb(
+            cfg, file_path, filename_override=filename_override, inline=inline,
+            range_header=range_header, extra_headers=extra_headers,
+        )
+    if cfg['type'] == 'gdrive':
+        return _download_gdrive(
+            cfg, file_path, file_id=file_id, filename_override=filename_override,
+            inline=inline, range_header=range_header, extra_headers=extra_headers,
+        )
+    raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
+
+
+def _head_storage_file(
+    cfg,
+    file_path: str,
+    file_id: str = '',
+    filename_override: str = '',
+    inline: bool = False,
+    extra_headers: Optional[dict] = None,
+):
+    """Trả về header Content-Length / Accept-Ranges / Content-Disposition mà không tải nội dung file."""
+    filename = filename_override or os.path.basename(file_path) or 'download'
+    mime_type = _guess_mime(filename)
+    headers = {
+        "Content-Disposition": _content_disposition(filename, inline=inline),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+    }
+
+    if cfg['type'] == 'smb':
         try:
-            os.makedirs(_THUMB_CACHE_DIR, exist_ok=True)
-            tmp = cache_file + f".tmp{os.getpid()}"
-            with open(tmp, 'wb') as _f:
-                _f.write(content)
-            os.replace(tmp, cache_file)
+            from smb.SMBConnection import SMBConnection
+        except ImportError:
+            raise HTTPException(502, "SMB library not installed")
+        conn_smb = SMBConnection(cfg['username'], cfg['password'], 'goldenfarm', cfg['host'], domain=cfg.get('domain', ''))
+        if not conn_smb.connect(cfg['host'], cfg['port'] or 445):
+            raise HTTPException(502, "Cannot connect to SMB server")
+        try:
+            share, _smb_base = _smb_share_base(cfg)
+            if not share:
+                raise HTTPException(400, "Remote Path / Share name is required")
+            smb_path = _smb_path(cfg, file_path)[1]
+            try:
+                attrs = conn_smb.getAttributes(share, smb_path)
+            except Exception as e:
+                raise HTTPException(404, "Không tìm thấy file trên SMB")
+            headers["Content-Length"] = str(int(getattr(attrs, 'file_size', 0) or 0))
+        finally:
+            try:
+                conn_smb.close()
+            except Exception:
+                pass
+    elif cfg['type'] == 'ftp':
+        ftp = ftplib.FTP()
+        try:
+            ftp.connect(cfg['host'], cfg['port'] or 21, timeout=15)
+            ftp.login(cfg['username'] or 'anonymous', cfg['password'] or '')
+            ftp.voidcmd('TYPE I')
+            base = cfg['remote_path'] or '/'
+            full_path = os.path.join(base, file_path.lstrip('/')).replace('\\', '/')
+            try:
+                sz = ftp.size(full_path)
+            except Exception:
+                sz = None
+            if sz is not None:
+                headers["Content-Length"] = str(int(sz))
+            else:
+                headers.pop("Accept-Ranges", None)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(404, "Không tìm thấy file trên SMB")
+        finally:
+            try:
+                ftp.quit()
+            except Exception:
+                try:
+                    ftp.close()
+                except Exception:
+                    pass
+    elif cfg['type'] == 'gdrive':
+        fid = (file_id or '').strip() or file_path.split('/')[0]
+        meta = _gdrive_fetch_meta(cfg, fid)
+        filename = filename_override or meta.get('name', 'download')
+        raw_mime = meta.get('mimeType', 'application/octet-stream')
+        if raw_mime.startswith('application/vnd.google-apps.'):
+            export_mime = _GDRIVE_EXPORT_MIME.get(raw_mime)
+            if not export_mime:
+                raise HTTPException(400, f"Google native format chưa được hỗ trợ xuất: {raw_mime}")
+            ext_suffix = _GDRIVE_EXPORT_EXT.get(raw_mime, '')
+            if ext_suffix and not filename.lower().endswith(ext_suffix):
+                filename = f"{filename}{ext_suffix}"
+            mime_type = export_mime
+            headers.pop("Accept-Ranges", None)
+        else:
+            mime_type = raw_mime
+            if meta.get('size') is not None:
+                headers["Content-Length"] = str(int(meta['size']))
+        headers["Content-Disposition"] = _content_disposition(filename, inline=inline)
+    else:
+        raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
+
+    if extra_headers:
+        headers.update(extra_headers)
+    return Response(status_code=200, media_type=mime_type, headers=headers)
+
+
+def _download_ftp(
+    cfg,
+    file_path: str,
+    filename_override: str = '',
+    inline: bool = False,
+    range_header: Optional[str] = None,
+    extra_headers: Optional[dict] = None,
+):
+    ftp = ftplib.FTP()
+    try:
+        ftp.connect(cfg['host'], cfg['port'] or 21, timeout=15)
+        ftp.login(cfg['username'] or 'anonymous', cfg['password'] or '')
+        ftp.voidcmd('TYPE I')
+    except Exception as e:
+        try:
+            ftp.close()
         except Exception:
             pass
+        raise HTTPException(502, f"Cannot connect to FTP server: {str(e)}")
 
-    # Google Drive: dùng thumbnailLink có sẵn (Google đã resize) qua proxy
-    # thay vì tải nguyên file gốc vài MB rồi resize — nhanh hơn ~3 lần.
-    if cfg['type'] == 'gdrive' and ext not in ('svg',):
-        link = (thumb_link or '').strip()
-        if not link and file_id:
-            try:
-                svc = _gdrive_service(cfg)
-                meta = svc.files().get(fileId=file_id, fields="thumbnailLink",
-                                       supportsAllDrives=True).execute()
-                link = meta.get('thumbnailLink', '') or ''
-            except Exception:
-                link = ''
-        if link.startswith('https://') and 'googleusercontent.com' in link:
-            sized = re.sub(r'=s\d+', f'=s{size}', link)
-            if '=s' not in sized:
-                sized = sized + f'=s{size}'
-            try:
-                import urllib.request as _urlreq
-                req = _urlreq.Request(sized, headers={'User-Agent': 'Mozilla/5.0'})
-                with _urlreq.urlopen(req, timeout=20) as _r:
-                    content = _r.read()
-                if content:
-                    _store_cache(content)
-                    mime_g = 'image/png' if content[:8] == b'\x89PNG\r\n\x1a\n' else 'image/jpeg'
-                    return _Resp(content=content, media_type=mime_g, headers=cache_headers)
-            except Exception:
-                pass  # rơi xuống đường tải file gốc + resize như cũ
-
+    base = cfg['remote_path'] or '/'
+    full_path = os.path.join(base, file_path.lstrip('/')).replace('\\', '/')
     try:
-        data = _get_file_bytes(cfg, file_path, file_id)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(502, f"Thumbnail read error: {str(e)}")
-
-    mime = _guess_mime(file_path)
-
-    # SVG (vector) và GIF (animated): gửi nguyên file, không resize.
-    if ext in ('svg', 'gif'):
-        from fastapi.responses import Response
-        return Response(content=data, media_type=mime, headers=cache_headers)
-
-    try:
-        from PIL import Image
-        import io as _io
-        img = Image.open(_io.BytesIO(data))
-        img.load()
-        img.thumbnail((size, size), Image.Resampling.LANCZOS)
-
-        out = _io.BytesIO()
-        if img.mode in ('RGBA', 'LA', 'P'):
-            if img.mode == 'P' and 'transparency' not in img.info:
-                img = img.convert('RGB')
-            else:
-                img = img.convert('RGBA')
-            out_mime = 'image/png'
-            img.save(out, format='PNG', optimize=True)
-        else:
-            if img.mode != 'RGB':
-                img = img.convert('RGB')
-            out_mime = 'image/jpeg'
-            img.save(out, format='JPEG', quality=82, optimize=True, progressive=True)
-        out.seek(0)
-        from fastapi.responses import Response
-        content = out.getvalue()
-        _store_cache(content)
-        return Response(content=content, media_type=out_mime, headers=cache_headers)
-    except ImportError:
-        from fastapi.responses import Response
-        return Response(content=data, media_type=mime, headers=cache_headers)
+        file_size = ftp.size(full_path)
     except Exception:
-        from fastapi.responses import Response
-        return Response(content=data, media_type=mime, headers=cache_headers)
+        file_size = None
+
+    try:
+        byte_range = _parse_byte_range(range_header, file_size)
+    except HTTPException:
+        try:
+            ftp.quit()
+        except Exception:
+            ftp.close()
+        raise
+
+    start = byte_range[0] if byte_range else 0
+    end = byte_range[1] if byte_range else (file_size - 1 if file_size else None)
+    length = (end - start + 1) if (byte_range is not None) else file_size
+
+    filename = filename_override or os.path.basename(file_path) or 'download'
+    mime_type = _guess_mime(filename)
+
+    headers = {
+        "Content-Disposition": _content_disposition(filename, inline=inline),
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if file_size is not None:
+        headers["Accept-Ranges"] = "bytes"
+    if length is not None:
+        headers["Content-Length"] = str(length)
+    if byte_range is not None and file_size is not None:
+        headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+    if extra_headers:
+        headers.update(extra_headers)
+
+    if file_size == 0:
+        try:
+            ftp.quit()
+        except Exception:
+            ftp.close()
+        return Response(content=b'', status_code=200, media_type=mime_type, headers=headers)
+
+    try:
+        sock = ftp.transfercmd(f'RETR {full_path}', rest=start if start > 0 else None)
+    except ftplib.error_perm as e:
+        try:
+            ftp.quit()
+        except Exception:
+            ftp.close()
+        if '550' in str(e):
+            raise HTTPException(404, "Không tìm thấy file trên SMB")
+        raise HTTPException(502, f"FTP error: {str(e)}")
+    except Exception as e:
+        try:
+            ftp.close()
+        except Exception:
+            pass
+        raise HTTPException(502, f"FTP transfer error: {str(e)}")
+
+    def iter_ftp():
+        remaining = length
+        completed_full = False
+        try:
+            while remaining is None or remaining > 0:
+                to_read = 131072 if remaining is None else min(131072, remaining)
+                chunk = sock.recv(to_read)
+                if not chunk:
+                    if remaining is None:
+                        completed_full = True
+                    break
+                if remaining is not None:
+                    remaining -= len(chunk)
+                    if remaining <= 0 and byte_range is None:
+                        completed_full = True
+                yield chunk
+        finally:
+            try:
+                sock.close()
+            except Exception:
+                pass
+            if completed_full:
+                try:
+                    ftp.voidresp()
+                except Exception:
+                    pass
+                try:
+                    ftp.quit()
+                except Exception:
+                    try:
+                        ftp.close()
+                    except Exception:
+                        pass
+            else:
+                try:
+                    ftp.close()
+                except Exception:
+                    pass
+
+    return StreamingResponse(
+        iter_ftp(),
+        status_code=206 if byte_range is not None else 200,
+        media_type=mime_type,
+        headers=headers,
+    )
 
 
-def _download_smb(cfg, file_path):
+def _download_smb(
+    cfg,
+    file_path: str,
+    filename_override: str = '',
+    inline: bool = False,
+    range_header: Optional[str] = None,
+    extra_headers: Optional[dict] = None,
+):
     try:
         from smb.SMBConnection import SMBConnection
     except ImportError:
@@ -1408,38 +2283,120 @@ def _download_smb(cfg, file_path):
     if not connected:
         raise HTTPException(502, "Cannot connect to SMB server")
 
-    share = cfg.get('remote_path', '').strip('/')
+    share, _smb_base = _smb_share_base(cfg)
     if not share:
         conn_smb.close()
         raise HTTPException(400, "Remote Path / Share name is required")
 
-    smb_path = file_path.lstrip('/').replace('/', '\\')
-
-    file_data = io.BytesIO()
+    smb_path = _smb_path(cfg, file_path)[1]
     try:
-        conn_smb.retrieveFile(share, smb_path, file_data)
+        attrs = conn_smb.getAttributes(share, smb_path)
     except Exception as e:
         conn_smb.close()
-        raise HTTPException(404, f"File not found: {str(e)}")
+        raise HTTPException(404, "Không tìm thấy file trên SMB")
 
-    conn_smb.close()
-    file_data.seek(0)
+    file_size = int(getattr(attrs, 'file_size', 0) or 0)
+    try:
+        byte_range = _parse_byte_range(range_header, file_size)
+    except HTTPException:
+        conn_smb.close()
+        raise
 
-    filename = os.path.basename(file_path)
+    start = byte_range[0] if byte_range else 0
+    end = byte_range[1] if byte_range else max(0, file_size - 1)
+    length = (end - start + 1) if byte_range is not None else file_size
 
-    import mimetypes
-    mime_type, _ = mimetypes.guess_type(filename)
-    if not mime_type:
-        mime_type = 'application/octet-stream'
+    filename = filename_override or os.path.basename(file_path) or 'download'
+    mime_type = _guess_mime(filename)
+
+    headers = {
+        "Content-Disposition": _content_disposition(filename, inline=inline),
+        "Content-Length": str(length),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if byte_range is not None:
+        headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+    if extra_headers:
+        headers.update(extra_headers)
+
+    if file_size == 0:
+        conn_smb.close()
+        return Response(content=b'', status_code=200, media_type=mime_type, headers=headers)
+
+    q = queue.Queue(maxsize=16)
+    cancel_event = _threading.Event()
+    err_box = [None]
+
+    class _QueueWriter:
+        def write(self, data: bytes):
+            if cancel_event.is_set():
+                raise _StreamAborted()
+            if not data:
+                return 0
+            mv = bytes(data)
+            while not cancel_event.is_set():
+                try:
+                    q.put(mv, timeout=0.5)
+                    return len(mv)
+                except queue.Full:
+                    continue
+            raise _StreamAborted()
+
+    def _worker():
+        try:
+            conn_smb.retrieveFileFromOffset(
+                share, smb_path, _QueueWriter(), offset=start, max_length=length
+            )
+        except _StreamAborted:
+            pass
+        except Exception as exc:
+            if not cancel_event.is_set():
+                err_box[0] = exc
+        finally:
+            try:
+                conn_smb.close()
+            except Exception:
+                pass
+            while not cancel_event.is_set():
+                try:
+                    q.put(None, timeout=0.5)
+                    break
+                except queue.Full:
+                    continue
+            if cancel_event.is_set():
+                try:
+                    q.put_nowait(None)
+                except queue.Full:
+                    pass
+
+    def iter_smb():
+        t = _threading.Thread(target=_worker, daemon=True)
+        t.start()
+        try:
+            while True:
+                chunk = q.get()
+                if chunk is None:
+                    if err_box[0] is not None:
+                        logging.error(f"[DOWNLOAD SMB] stream error for {file_path}: {err_box[0]}")
+                    break
+                yield chunk
+        finally:
+            cancel_event.set()
+            while not q.empty():
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    break
 
     return StreamingResponse(
-        file_data,
+        iter_smb(),
+        status_code=206 if byte_range is not None else 200,
         media_type=mime_type,
-        headers={
-            "Content-Disposition": f'inline; filename="{filename}"',
-            "Cache-Control": "no-cache"
-        }
+        headers=headers,
     )
+
 
 _GDRIVE_EXPORT_MIME = {
     'application/vnd.google-apps.document': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',  # docx
@@ -1448,6 +2405,33 @@ _GDRIVE_EXPORT_MIME = {
     'application/vnd.google-apps.drawing': 'image/png',
     'application/vnd.google-apps.form': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 }
+
+_GDRIVE_EXPORT_EXT = {
+    'application/vnd.google-apps.document': '.docx',
+    'application/vnd.google-apps.spreadsheet': '.xlsx',
+    'application/vnd.google-apps.presentation': '.pptx',
+    'application/vnd.google-apps.drawing': '.png',
+    'application/vnd.google-apps.form': '.xlsx',
+}
+
+
+def _gdrive_fetch_meta(cfg, file_id: str) -> dict:
+    """Lấy metadata (name, mimeType, size) qua pooled session với cached token."""
+    token = _get_gdrive_token(cfg)
+    sess = _get_gdrive_http_session()
+    url = f"https://www.googleapis.com/drive/v3/files/{file_id}"
+    params = {"fields": "name,mimeType,size", "supportsAllDrives": "true"}
+    resp = sess.get(url, params=params, headers={"Authorization": f"Bearer {token}"}, timeout=15)
+    if resp.status_code == 401:
+        _gdrive_creds_cache_clear(cfg.get('id'))
+        token = _get_gdrive_token(cfg)
+        resp = sess.get(url, params=params, headers={"Authorization": f"Bearer {token}"}, timeout=15)
+    if resp.status_code == 404:
+        raise HTTPException(404, "File not found on Google Drive")
+    if resp.status_code >= 400:
+        raise HTTPException(502, f"Google Drive metadata error: HTTP {resp.status_code}")
+    return resp.json()
+
 
 def _gdrive_download_stream(service, file_id):
     """Fetch file bytes from Google Drive using the server-side service account.
@@ -1479,32 +2463,124 @@ def _gdrive_download_stream(service, file_id):
     return filename, mime, buf
 
 
-def _download_gdrive(cfg, file_path, file_id=''):
+def _download_gdrive(
+    cfg,
+    file_path: str,
+    file_id: str = '',
+    filename_override: str = '',
+    inline: bool = False,
+    range_header: Optional[str] = None,
+    extra_headers: Optional[dict] = None,
+):
     if not _GOOGLE_AVAILABLE:
         raise HTTPException(502, "Google libraries not installed")
 
-    file_id = (file_id or '').strip() or file_path.split('/')[0]
+    fid = (file_id or '').strip() or file_path.split('/')[0]
+    meta = _gdrive_fetch_meta(cfg, fid)
+    filename = filename_override or meta.get('name', 'download')
+    mime_type = meta.get('mimeType', 'application/octet-stream')
+    raw_size = meta.get('size')
+    file_size = int(raw_size) if raw_size is not None else None
 
-    try:
-        creds = _build_gdrive_creds(cfg)
-        service = build('drive', 'v3', credentials=creds)
-    except Exception as e:
-        raise HTTPException(502, f"Google Drive auth error: {str(e)}")
+    token = _get_gdrive_token(cfg)
+    sess = _get_gdrive_http_session()
 
-    try:
-        filename, mime_type, file_data = _gdrive_download_stream(service, file_id)
-        return StreamingResponse(
-            file_data,
-            media_type=mime_type,
-            headers={
-                "Content-Disposition": f'inline; filename="{filename}"',
-                "Cache-Control": "no-cache",
-            }
+    if mime_type.startswith('application/vnd.google-apps.'):
+        export_mime = _GDRIVE_EXPORT_MIME.get(mime_type)
+        if not export_mime:
+            raise HTTPException(400, f"Google native format chưa được hỗ trợ xuất: {mime_type}")
+        ext_suffix = _GDRIVE_EXPORT_EXT.get(mime_type, '')
+        if ext_suffix and not filename.lower().endswith(ext_suffix):
+            filename = f"{filename}{ext_suffix}"
+        mime_type = export_mime
+        resp = sess.get(
+            f"https://www.googleapis.com/drive/v3/files/{fid}/export",
+            params={"mimeType": export_mime},
+            headers={"Authorization": f"Bearer {token}"},
+            stream=True,
+            timeout=(15, 300),
         )
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(404, f"File not found or cannot be downloaded: {str(e)}")
+        if resp.status_code >= 400:
+            code = resp.status_code
+            resp.close()
+            raise HTTPException(404 if code == 404 else 502, f"Google Drive export error: HTTP {code}")
+        headers = {
+            "Content-Disposition": _content_disposition(filename, inline=inline),
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if resp.headers.get('Content-Length'):
+            headers["Content-Length"] = resp.headers['Content-Length']
+        if extra_headers:
+            headers.update(extra_headers)
+
+        def iter_export():
+            try:
+                for chunk in resp.iter_content(chunk_size=131072):
+                    if chunk:
+                        yield chunk
+            finally:
+                resp.close()
+
+        return StreamingResponse(iter_export(), status_code=200, media_type=mime_type, headers=headers)
+
+    byte_range = _parse_byte_range(range_header, file_size)
+    req_headers = {"Authorization": f"Bearer {token}"}
+    if byte_range is not None:
+        start, end = byte_range
+        req_headers["Range"] = f"bytes={start}-{end}"
+
+    resp = sess.get(
+        f"https://www.googleapis.com/drive/v3/files/{fid}",
+        params={"alt": "media", "supportsAllDrives": "true"},
+        headers=req_headers,
+        stream=True,
+        timeout=(15, 300),
+    )
+    if resp.status_code == 416:
+        resp.close()
+        raise HTTPException(416, detail="Requested range not satisfiable", headers={"Content-Range": f"bytes */{file_size or '*'}"})
+    if resp.status_code >= 400:
+        code = resp.status_code
+        resp.close()
+        raise HTTPException(404 if code == 404 else 502, f"Google Drive download error: HTTP {code}")
+
+    headers = {
+        "Content-Disposition": _content_disposition(filename, inline=inline),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if resp.headers.get('Content-Length'):
+        headers["Content-Length"] = resp.headers['Content-Length']
+    elif byte_range is not None:
+        headers["Content-Length"] = str(byte_range[1] - byte_range[0] + 1)
+    elif file_size is not None:
+        headers["Content-Length"] = str(file_size)
+
+    if resp.status_code == 206:
+        if resp.headers.get('Content-Range'):
+            headers["Content-Range"] = resp.headers['Content-Range']
+        elif byte_range is not None and file_size is not None:
+            headers["Content-Range"] = f"bytes {byte_range[0]}-{byte_range[1]}/{file_size}"
+
+    if extra_headers:
+        headers.update(extra_headers)
+
+    def iter_gdrive():
+        try:
+            for chunk in resp.iter_content(chunk_size=131072):
+                if chunk:
+                    yield chunk
+        finally:
+            resp.close()
+
+    return StreamingResponse(
+        iter_gdrive(),
+        status_code=206 if resp.status_code == 206 else 200,
+        media_type=mime_type,
+        headers=headers,
+    )
 
 # ─── Test Endpoint ──────────────────────────────────────────────
 
@@ -1675,26 +2751,40 @@ def _get_file_bytes(cfg, file_path: str, file_id: str = '') -> bytes:
     try:
         if cfg['type'] == 'ftp':
             ftp = ftplib.FTP()
-            ftp.connect(cfg['host'], cfg['port'] or 21, timeout=15)
-            ftp.login(cfg['username'] or 'anonymous', cfg['password'] or '')
-            base = cfg['remote_path'] or '/'
-            full = os.path.join(base, file_path.lstrip('/')).replace('\\', '/')
-            ftp.retrbinary(f'RETR {full}', buf.write)
-            ftp.quit()
+            try:
+                ftp.connect(cfg['host'], cfg['port'] or 21, timeout=15)
+                ftp.login(cfg['username'] or 'anonymous', cfg['password'] or '')
+                base = cfg['remote_path'] or '/'
+                full = os.path.join(base, file_path.lstrip('/')).replace('\\', '/')
+                ftp.retrbinary(f'RETR {full}', buf.write)
+                ftp.quit()
+            except Exception:
+                try:
+                    ftp.close()
+                except Exception:
+                    pass
+                raise
         elif cfg['type'] == 'smb':
             from smb.SMBConnection import SMBConnection
             conn = SMBConnection(cfg['username'], cfg['password'], 'goldenfarm', cfg['host'], domain=cfg.get('domain', ''))
-            if conn.connect(cfg['host'], cfg['port'] or 445):
-                share = cfg.get('remote_path', '').strip('/')
-                smb_p = file_path.lstrip('/').replace('/', '\\')
+            if not conn.connect(cfg['host'], cfg['port'] or 445):
+                raise HTTPException(502, "Cannot connect to SMB server")
+            try:
+                share, _smb_base = _smb_share_base(cfg)
+                smb_p = _smb_path(cfg, file_path)[1]
                 conn.retrieveFile(share, smb_p, buf)
-                conn.close()
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
         elif cfg['type'] == 'gdrive':
             file_id = (file_id or '').strip() or file_path.split('/')[0]
-            creds = _build_gdrive_creds(cfg)
-            svc = build('drive', 'v3', credentials=creds)
+            svc = _gdrive_service(cfg)
             _, _, stream = _gdrive_download_stream(svc, file_id)
             buf.write(stream.read())
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(502, f"Failed to read file: {str(e)}")
     buf.seek(0)
@@ -1716,18 +2806,25 @@ def _put_file_bytes(cfg, file_path: str, data: bytes, file_id: str = ''):
         elif cfg['type'] == 'smb':
             from smb.SMBConnection import SMBConnection
             conn = SMBConnection(cfg['username'], cfg['password'], 'goldenfarm', cfg['host'], domain=cfg.get('domain', ''))
-            if conn.connect(cfg['host'], cfg['port'] or 445):
-                share = cfg.get('remote_path', '').strip('/')
-                smb_p = file_path.lstrip('/').replace('/', '\\')
+            if not conn.connect(cfg['host'], cfg['port'] or 445):
+                raise HTTPException(502, "Cannot connect to SMB server")
+            try:
+                share, _smb_base = _smb_share_base(cfg)
+                smb_p = _smb_path(cfg, file_path)[1]
                 conn.storeFile(share, smb_p, _io.BytesIO(data))
-                conn.close()
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
         elif cfg['type'] == 'gdrive':
             file_id = (file_id or '').strip() or file_path.split('/')[0]
-            creds = _build_gdrive_creds(cfg)
-            svc = build('drive', 'v3', credentials=creds)
+            svc = _gdrive_service(cfg)
             from googleapiclient.http import MediaIoBaseUpload
             media = MediaIoBaseUpload(_io.BytesIO(data), mimetype='application/octet-stream', resumable=True)
             svc.files().update(fileId=file_id, media_body=media, supportsAllDrives=True).execute()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(502, f"Failed to write file: {str(e)}")
 
@@ -2007,6 +3104,7 @@ def onlyoffice_callback(body: OnlyOfficeCallback):
             raise HTTPException(502, f"Failed to download saved file from ONLYOFFICE: HTTP {resp.status_code}")
 
         _put_file_bytes(cfg, file_path, resp.content, payload.get("file_id", ""))
+        _browse_cache_clear(config_id)
 
         from ..core.events import publish_sync
         publish_sync("document_updated", {
@@ -2025,7 +3123,7 @@ def onlyoffice_callback(body: OnlyOfficeCallback):
 # ═══════════════════════════════════════════════════════════════
 
 @router.get("/drawio/load")
-async def load_drawio_file(
+def load_drawio_file(
     config_id: int = Query(...),
     file_path: str = Query(...),
     user_code: str = Query(''),
@@ -2056,7 +3154,7 @@ async def load_drawio_file(
 
 
 @router.put("/drawio/save")
-async def save_drawio_file(
+def save_drawio_file(
     config_id: int = Query(...),
     file_path: str = Query(...),
     body: dict = Body(...),
@@ -2086,6 +3184,7 @@ async def save_drawio_file(
     except Exception as e:
         raise HTTPException(502, f"Failed to save file: {str(e)}")
 
+    _browse_cache_clear(config_id)
     from ..core.events import publish_sync
     publish_sync("document_updated", {
         "config_id": config_id,
@@ -2121,7 +3220,8 @@ def _schedule_doc_pdf_convert(cfg, config_id: int, file_path: str, file_id: str,
         data = _get_file_bytes(cfg, file_path, file_id)
         with open(pdf_path, 'wb') as f:
             f.write(data)
-    return pdf_pages.schedule_source(pdf_path, doc_id, pdf_pages.DOC_PAGES_BASE)
+    _maybe_prune_caches()
+    return pdf_pages.schedule_source(pdf_path, doc_id, pdf_pages.DOC_PAGES_BASE, cleanup_source=True)
 
 
 @router.get("/pdf-pages")
@@ -2273,22 +3373,21 @@ async def upload_file(
     user_role: str = Query('user'),
     file: UploadFile = File(...)
 ):
-    _browse_cache_clear(config_id)
     """Upload a file to the specified folder in storage.
 
     Permission check: user must have can_upload=True on the target folder.
     """
-    import logging
     logging.info(f"[UPLOAD] config_id={config_id}, folder={folder_path}, filename={file.filename}, user={user_code}")
 
     # Check storage exists
     active_sql = "" if user_role in ('admin', 'head') else "AND is_active = TRUE"
-    cfg = fetchone(f"SELECT * FROM storage_config WHERE id=:id {active_sql}", {"id": config_id})
+    cfg = await asyncio.to_thread(fetchone, f"SELECT * FROM storage_config WHERE id=:id {active_sql}", {"id": config_id})
     if not cfg:
         raise HTTPException(404, "Storage not found or inactive")
 
     # Check upload permission
-    if not _check_can_upload(config_id, folder_path, user_code, user_role):
+    can_up = await asyncio.to_thread(_check_can_upload, config_id, folder_path, user_code, user_role)
+    if not can_up:
         raise HTTPException(403, "Bạn không có quyền upload vào thư mục này")
 
     # Validate filename
@@ -2306,11 +3405,13 @@ async def upload_file(
 
     try:
         if cfg['type'] == 'ftp':
-            _upload_ftp(cfg, folder_path, filename, content)
+            await asyncio.to_thread(_upload_ftp, cfg, folder_path, filename, content)
         elif cfg['type'] == 'smb':
-            _upload_smb(cfg, folder_path, filename, content)
+            await asyncio.to_thread(_upload_smb, cfg, folder_path, filename, content)
         elif cfg['type'] == 'gdrive':
-            return await _upload_gdrive(cfg, folder_path, filename, content, file.content_type)
+            res = await asyncio.to_thread(_upload_gdrive, cfg, folder_path, filename, content, file.content_type)
+            _browse_cache_clear(config_id)
+            return res
         else:
             raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
     except HTTPException:
@@ -2318,6 +3419,8 @@ async def upload_file(
     except Exception as e:
         logging.error(f"[UPLOAD] Error: {e}")
         raise HTTPException(502, f"Upload error: {str(e)}")
+
+    _browse_cache_clear(config_id)
 
     # Publish SSE event
     from ..core.events import publish_sync
@@ -2387,43 +3490,31 @@ def _upload_smb(cfg, folder_path: str, filename: str, content: bytes):
     if not connected:
         raise HTTPException(502, "Cannot connect to SMB server")
 
-    share = cfg.get('remote_path', '').strip('/')
+    share, _smb_base = _smb_share_base(cfg)
     if not share:
         conn.close()
         raise HTTPException(400, "Remote Path / Share name is required for SMB")
 
     # Build SMB path
-    if folder_path == '/':
-        smb_path = filename
-    else:
-        smb_path = folder_path.lstrip('/').replace('/', '\\') + '\\' + filename
+    smb_path = _smb_path(cfg, filename if folder_path == '/' else folder_path.strip('/') + '/' + filename)[1]
 
     # Upload file
     try:
         conn.storeFile(share, smb_path, io.BytesIO(content))
     except Exception as e:
         conn.close()
-        raise HTTPException(502, f"SMB upload failed: {str(e)}")
+        raise HTTPException(502, _friendly_smb_error(e))
 
     conn.close()
 
 
-async def _upload_gdrive(cfg, folder_path: str, filename: str, content: bytes, mime_type: str = None):
+def _upload_gdrive(cfg, folder_path: str, filename: str, content: bytes, mime_type: str = None):
     """Upload file to Google Drive (supports Shared Drives) using Domain-Wide Delegation.
     
     Service Account impersonate Workspace user (admin@goldenfarm.vn) để dùng quota 2TB
     thay vì quota 0 của bản thân Service Account.
     """
-    if not _GOOGLE_AVAILABLE:
-        raise HTTPException(502, "Google libraries not installed")
-
-    try:
-        creds = _build_gdrive_creds(cfg)
-        service = build('drive', 'v3', credentials=creds)
-    except json.JSONDecodeError:
-        raise HTTPException(502, "Service Account JSON không hợp lệ")
-    except Exception as e:
-        raise HTTPException(502, f"Google Drive auth error: {str(e)}")
+    service = _gdrive_service(cfg)
 
     # folder_path for GDrive is the Google Folder ID
     # For Shared Drive, use 'drive' parameter in file creation
@@ -2489,19 +3580,17 @@ class CreateFolderRequest(BaseModel):
 
 
 @router.post("/create-folder")
-async def create_folder(
+def create_folder(
     config_id: int = Query(...),
     parent_path: str = Query('/'),
     user_code: str = Query(''),
     user_role: str = Query('user'),
     body: CreateFolderRequest = Body(...)
 ):
-    _browse_cache_clear(config_id)
     """Create a new folder in storage.
 
     Permission check: user must have can_upload=True on the parent folder.
     """
-    import logging
     logging.info(f"[CREATE_FOLDER] config_id={config_id}, parent={parent_path}, name={body.folder_name}, user={user_code}")
 
     # Check storage exists
@@ -2527,7 +3616,9 @@ async def create_folder(
         elif cfg['type'] == 'smb':
             _create_folder_smb(cfg, parent_path, folder_name)
         elif cfg['type'] == 'gdrive':
-            return await _create_folder_gdrive(cfg, parent_path, folder_name)
+            res = _create_folder_gdrive(cfg, parent_path, folder_name)
+            _browse_cache_clear(config_id)
+            return res
         else:
             raise HTTPException(400, f"Unsupported storage type: {cfg['type']}")
     except HTTPException:
@@ -2536,6 +3627,7 @@ async def create_folder(
         logging.error(f"[CREATE_FOLDER] Error: {e}")
         raise HTTPException(502, f"Create folder error: {str(e)}")
 
+    _browse_cache_clear(config_id)
     return {"success": True, "folder_name": folder_name}
 
 
@@ -2574,16 +3666,13 @@ def _create_folder_smb(cfg, parent_path: str, folder_name: str):
     if not connected:
         raise HTTPException(502, "Cannot connect to SMB server")
 
-    share = cfg.get('remote_path', '').strip('/')
+    share, _smb_base = _smb_share_base(cfg)
     if not share:
         conn.close()
         raise HTTPException(400, "Remote Path / Share name is required for SMB")
 
     # Build SMB path
-    if parent_path == '/':
-        smb_path = folder_name
-    else:
-        smb_path = parent_path.lstrip('/').replace('/', '\\') + '\\' + folder_name
+    smb_path = _smb_path(cfg, folder_name if parent_path == '/' else parent_path.strip('/') + '/' + folder_name)[1]
 
     try:
         conn.createDirectory(share, smb_path)
@@ -2591,21 +3680,14 @@ def _create_folder_smb(cfg, parent_path: str, folder_name: str):
         conn.close()
         if 'STATUS_OBJECT_NAME_COLLISION' in str(e) or 'exists' in str(e).lower():
             raise HTTPException(409, f"Thư mục '{folder_name}' đã tồn tại")
-        raise HTTPException(502, f"SMB error: {str(e)}")
+        raise HTTPException(502, _friendly_smb_error(e))
 
     conn.close()
 
 
-async def _create_folder_gdrive(cfg, parent_path: str, folder_name: str):
+def _create_folder_gdrive(cfg, parent_path: str, folder_name: str):
     """Create folder in Google Drive using Domain-Wide Delegation."""
-    if not _GOOGLE_AVAILABLE:
-        raise HTTPException(502, "Google libraries not installed")
-
-    try:
-        creds = _build_gdrive_creds(cfg)
-        service = build('drive', 'v3', credentials=creds)
-    except Exception as e:
-        raise HTTPException(502, f"Google Drive auth error: {str(e)}")
+    service = _gdrive_service(cfg)
 
     # parent_path for GDrive is the Google Folder ID
     parent_id = parent_path.strip('/') if parent_path and parent_path != '/' else cfg['remote_path'] or 'root'
@@ -2647,7 +3729,7 @@ async def _create_folder_gdrive(cfg, parent_path: str, folder_name: str):
 # ═══════════════════════════════════════════════════════════════
 
 @router.delete("/delete")
-async def delete_item(
+def delete_item(
     config_id: int = Query(...),
     item_path: str = Query(...),
     is_dir: bool = Query(False),
@@ -2655,13 +3737,11 @@ async def delete_item(
     user_code: str = Query(''),
     user_role: str = Query('user')
 ):
-    _browse_cache_clear(config_id)
     """Delete a file or folder from storage.
 
     Permission check: admin/head or user with can_delete/can_edit/can_write
     (edit storage permission) on the parent folder.
     """
-    import logging
     logging.info(f"[DELETE] config_id={config_id}, path={item_path}, is_dir={is_dir}, user={user_code}")
 
     # Check storage exists
@@ -2689,6 +3769,8 @@ async def delete_item(
     except Exception as e:
         logging.error(f"[DELETE] Error: {e}")
         raise HTTPException(502, f"Delete error: {str(e)}")
+
+    _browse_cache_clear(config_id)
 
     # Publish SSE event
     from ..core.events import publish_sync
@@ -2787,12 +3869,12 @@ def _delete_smb(cfg, item_path: str, is_dir: bool):
     if not connected:
         raise HTTPException(502, "Cannot connect to SMB server")
 
-    share = cfg.get('remote_path', '').strip('/')
+    share, _smb_base = _smb_share_base(cfg)
     if not share:
         conn.close()
         raise HTTPException(400, "Remote Path / Share name is required for SMB")
 
-    smb_path = item_path.lstrip('/').replace('/', '\\')
+    smb_path = _smb_path(cfg, item_path)[1]
 
     try:
         if is_dir:
@@ -2805,19 +3887,15 @@ def _delete_smb(cfg, item_path: str, is_dir: bool):
             raise HTTPException(404, "Item không tồn tại")
         if 'STATUS_DIRECTORY_NOT_EMPTY' in str(e):
             raise HTTPException(400, "Thư mục không rỗng. Vui lòng xóa nội dung bên trong trước.")
-        raise HTTPException(502, f"SMB error: {str(e)}")
+        raise HTTPException(502, _friendly_smb_error(e))
 
     conn.close()
 
 
 def _delete_gdrive(cfg, file_id: str):
     """Delete file or folder in Google Drive using Domain-Wide Delegation."""
-    if not _GOOGLE_AVAILABLE:
-        raise HTTPException(502, "Google libraries not installed")
-
+    service = _gdrive_service(cfg)
     try:
-        creds = _build_gdrive_creds(cfg)
-        service = build('drive', 'v3', credentials=creds)
         service.files().delete(fileId=file_id, supportsAllDrives=True).execute()
     except Exception as e:
         if 'notFound' in str(e):

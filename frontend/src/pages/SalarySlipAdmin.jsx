@@ -37,6 +37,8 @@ const FIELD_LABELS = {
   MTCXX: 'Mức trợ cấp xăng xe', MHQTT: 'Mức hiệu quả tuân thủ', MTCPCK: 'Mức trợ cấp khác',
   NCCTT: 'Ngày công chuẩn', NCHL: 'Ngày công hưởng lương', NCCD: 'Ngày công ca đêm',
   GCDC: 'Giờ chờ di chuyển', GTCNT: 'Giờ tăng ca ngày thường', GTCNN: 'Giờ tăng ca ngày nghỉ',
+  GTCNLT: 'Giờ tăng ca ngày Lễ, Tết', GTCDNT: 'Giờ tăng ca đêm ngày thường',
+  GTCDNN: 'Giờ tăng ca đêm ngày nghỉ', GTCDNLT: 'Giờ tăng ca đêm ngày Lễ, Tết',
   TLDGHQTT: 'Tỷ lệ HQ&TT',
   TL: 'Tiền lương', TCTA: 'Trợ cấp tiền ăn', TCDT: 'Trợ cấp điện thoại',
   TCXX: 'Trợ cấp xăng xe', HQTT: 'Hiệu quả và tuân thủ', TCPCK: 'Trợ cấp khác',
@@ -54,7 +56,7 @@ const FIELD_LABELS = {
 const EDITABLE_FIELDS = [
   'NAME', 'ID', 'PB', 'CHUCVU', 'NVL',
   'ML', 'MTCTA', 'MTCDT', 'MTCXX', 'MHQTT', 'MTCPCK',
-  'NCCTT', 'NCHL', 'NCCD', 'GCDC', 'GTCNT', 'GTCNN', 'TLDGHQTT',
+  'NCCTT', 'NCHL', 'NCCD', 'GCDC', 'GTCNT', 'GTCNN', 'GTCNLT', 'GTCDNT', 'GTCDNN', 'GTCDNLT', 'TLDGHQTT',
   'TL', 'TCTA', 'TCDT', 'TCXX', 'HQTT', 'TCPCK', 'TCCD', 'LTC', 'TLC', 'TT', 'K',
   'BHXH', 'TTNCN', 'DP', 'TN',
   'PNT', 'PNPS', 'PNSD', 'PNCK',
@@ -609,6 +611,10 @@ export default function SalarySlipAdmin() {
                       {renderField('GCDC')}
                       {renderField('GTCNT')}
                       {renderField('GTCNN')}
+                      {renderField('GTCNLT')}
+                      {renderField('GTCDNT')}
+                      {renderField('GTCDNN')}
+                      {renderField('GTCDNLT')}
                       {renderField('TLDGHQTT')}
                     </div>
                   </div>
@@ -806,14 +812,20 @@ export default function SalarySlipAdmin() {
 
             {/* Kết quả thành công */}
             {uploadResult && (
-              <div className="salary-status success" style={{ marginTop: '0.75rem' }}>
+              <div className={`salary-status ${uploadResult.imported > 0 && !(uploadResult.errors?.length) ? 'success' : 'error'}`} style={{ marginTop: '0.75rem' }}>
                 <p className="salary-status-title">
                   <Check size={18} style={{ verticalAlign: 'middle', marginRight: '0.35rem' }} />
-                  Import thành công
+                  {uploadResult.imported > 0 ? 'Import xong' : 'Import thất bại — 0 nhân viên'}
                 </p>
                 <p className="salary-status-desc">
                   Tháng: <strong>{uploadResult.month}</strong> — Đã nhập: <strong>{uploadResult.imported}</strong> nhân viên
                 </p>
+                {uploadResult.errors?.length > 0 && (
+                  <ul className="salary-status-desc" style={{ margin: '0.5rem 0 0', paddingLeft: '1.2rem', color: 'var(--bk-danger)' }}>
+                    {uploadResult.errors.slice(0, 20).map((e, i) => <li key={i}>{e}</li>)}
+                    {uploadResult.errors.length > 20 && <li>… và {uploadResult.errors.length - 20} lỗi nữa</li>}
+                  </ul>
+                )}
                 <button className="bk-btn" style={{ marginTop: '0.75rem' }} onClick={resetUpload}>
                   <Upload size={16} /> Import tiếp
                 </button>

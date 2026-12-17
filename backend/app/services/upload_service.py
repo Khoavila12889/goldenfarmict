@@ -3,7 +3,7 @@ import asyncio
 import uuid
 from fastapi import HTTPException, UploadFile
 
-ALLOWED_EXTENSIONS = {'.pdf', '.doc', '.docx', '.xlsx', '.jpg', '.jpeg', '.png', '.webp'}
+ALLOWED_EXTENSIONS = {'.pdf', '.doc', '.docx', '.xlsx', '.jpg', '.jpeg', '.png', '.webp', '.webm', '.ogg', '.m4a', '.mp3'}
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 _BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))

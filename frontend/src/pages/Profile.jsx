@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react'
-import { User, Lock, Eye, EyeOff, CheckCircle, AlertCircle, Phone, Mail, Save, AtSign } from 'lucide-react'
-import { changePassword, getProfile, updateProfile, updateUsername } from '../services/api'
+import { User, Lock, Eye, EyeOff, CheckCircle, AlertCircle, Phone, Mail, Save, AtSign, LogOut } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { changePassword, getProfile, markChatPresenceOffline, updateProfile, updateUsername } from '../services/api'
+import FeedbackBot from '../components/FeedbackBot'
 import './Profile.css'
 
 export default function Profile() {
+  const navigate = useNavigate()
   const userCode = sessionStorage.getItem('user_code') || ''
   const userRole = sessionStorage.getItem('user_role') || ''
   const userDepartment = sessionStorage.getItem('user_department') || ''
@@ -41,6 +44,14 @@ export default function Profile() {
       }
     }).catch(() => {})
   }, [userCode])
+
+  // Đăng xuất: trước chỉ nằm trong drawer; mobile bỏ drawer nên đưa vào Tài khoản
+  async function handleLogout() {
+    try { await markChatPresenceOffline() } catch { /* đăng xuất vẫn tiếp tục */ }
+    sessionStorage.clear()
+    try { localStorage.removeItem('gf_session') } catch { /* noop */ }
+    navigate('/login')
+  }
 
   async function handleSaveProfile(e) {
     e.preventDefault()
@@ -206,6 +217,16 @@ export default function Profile() {
           </form>
         </div>
       </div>
+
+      {/* Góp ý cải thiện: mobile bỏ bong bóng nổi nên nằm trong Tài khoản
+          (desktop vẫn nút Góp ý góc dưới phải, ẩn mục này tránh trùng). */}
+      <div className="pf-feedback">
+        <FeedbackBot variant="account" />
+      </div>
+
+      <button type="button" className="pf-logout" onClick={handleLogout}>
+        <LogOut size={18} /> Đăng xuất
+      </button>
     </div>
   )
 }

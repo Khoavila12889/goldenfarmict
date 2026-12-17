@@ -95,9 +95,9 @@ export default function BookingBlock({
     return `rgba(${r}, ${g}, ${b}, ${alpha})`
   }
 
-  const blockBg = expired ? '#f1f5f9' : hexToRgba(color, 0.12)
-  const blockBorder = expired ? '#cbd5e1' : color
-  const blockColor = expired ? '#94a3b8' : ''
+  const blockBg = expired ? '#eef2f7' : hexToRgba(color, 0.12)
+  const blockBorder = expired ? '#94a3b8' : color
+  const blockColor = expired ? '#475569' : ''
 
   return (
     <div
@@ -121,7 +121,7 @@ export default function BookingBlock({
         {booking.title}
       </div>
       {showSub && (
-        <div className="bk-block-sub" style={{ color: expired ? '#cbd5e1' : 'var(--bk-text-secondary)' }}>
+        <div className="bk-block-sub" style={{ color: expired ? '#64748b' : 'var(--bk-text-secondary)' }}>
           {booking.full_name}
           {showTime ? ` · ${booking.start_time}→${booking.end_time}` : ''}
         </div>

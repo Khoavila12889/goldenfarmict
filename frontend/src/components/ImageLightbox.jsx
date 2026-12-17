@@ -39,30 +39,32 @@ export default function ImageLightbox({ open, onClose, slides = [], index = 0 })
 
     const fileName = slide.title || slide.alt || 'image'
 
-    const triggerSave = (blob) => {
-      const blobUrl = URL.createObjectURL(blob)
+    if (window.Capacitor?.isNativePlatform?.()) {
+      window.open(primaryUrl, '_system')
+      return
+    }
+
+    const triggerDirectDownload = (url) => {
       const link = document.createElement('a')
-      link.href = blobUrl
+      link.href = url
       link.download = fileName
+      link.rel = 'noopener'
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000)
     }
 
     try {
-      const res = await fetch(primaryUrl)
-      if (!res.ok) throw new Error('Download primary error: ' + res.status)
-      const blob = await res.blob()
-      triggerSave(blob)
-    } catch (err) {
-      // Fallback: nếu gọi downloadUrl lỗi (vd: HTTP 502), tải trực tiếp từ slide.src (API thumbnail chất lượng cao)
+      const res = await fetch(primaryUrl, { method: 'HEAD' })
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      triggerDirectDownload(primaryUrl)
+    } catch (_) {
+      // Fallback: nếu gọi downloadUrl lỗi, tải trực tiếp từ slide.src (thumbnail chất lượng cao)
       if (slide.src && slide.src !== primaryUrl) {
         try {
-          const resFallback = await fetch(slide.src)
+          const resFallback = await fetch(slide.src, { method: 'HEAD' })
           if (resFallback.ok) {
-            const blobFallback = await resFallback.blob()
-            triggerSave(blobFallback)
+            triggerDirectDownload(slide.src)
             return
           }
         } catch (_) {}
@@ -139,7 +141,7 @@ export default function ImageLightbox({ open, onClose, slides = [], index = 0 })
       // ── Carousel ─────────────────────────────────────────────────
       carousel={{
         finite: false,
-        preload: 2,
+        preload: 1,
         padding: 0,
         spacing: '10%',
         imageFit: 'contain',

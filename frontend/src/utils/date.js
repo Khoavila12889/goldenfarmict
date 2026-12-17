@@ -57,3 +57,14 @@ export function parseDateInput(val) {
 export function todayISO() {
   return new Date().toISOString().slice(0, 10)
 }
+
+// Chuẩn hiển thị toàn app: dd/mm/yyyy, có giờ thì dd/mm/yyyy HH:mm.
+// Đổi mọi ngày ISO (yyyy-mm-dd[ T]HH:mm) lẫn trong chuỗi hiển thị.
+export function formatVnDatesInText(text) {
+  if (text == null) return text
+  return String(text)
+    .replace(/\b(20\d{2})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b/g,
+      (m, y, mo, d, h, mi) => `${d}/${mo}/${y} ${h}:${mi}`)
+    .replace(/\b(20\d{2})-(\d{2})-(\d{2})\b/g,
+      (m, y, mo, d) => `${d}/${mo}/${y}`)
+}

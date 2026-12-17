@@ -1622,3 +1622,99 @@ svg[class*="driver-stage"] {
   .salary-pwd-row { align-items: stretch; }
   .salary-pwd-row .salary-btn { width: 100%; }
 }
+
+/* ── Chọn tháng ở thanh trên (2026-12-15) ─────────────────────
+   Mobile: header chọn tháng trôi dưới topbar do giữ vị trí cuộn từ
+   Dashboard (đã fix ScrollToTop ở App.jsx) + container cao 100vh làm
+   trang cuộn thừa. Nay container vừa khung giữa topbar và thanh đáy,
+   chỉ giữ bộ chọn tháng dạng pill viền brand ở thanh trên; không hiện
+   thêm chip/nút tháng ở thân trang để tránh trùng. Desktop giữ nguyên. */
+
+@media (max-width: 767px) {
+  .salary-container {
+    height: calc(100dvh - 148px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    min-height: 420px;
+  }
+  .salary-header { padding: 10px 12px; }
+  .salary-controls { width: 100%; padding: 0; }
+  .salary-month-selector { width: 100%; gap: 8px; }
+  .salary-month-nav-btn {
+    width: 48px !important; height: 48px !important; flex-shrink: 0;
+    border: 1.5px solid #cfe3d6; border-radius: 50%;
+    background: #f2f8f4; color: #084729;
+  }
+  .salary-month-display {
+    flex: 1; min-height: 48px; padding: 10px 14px;
+    border: 1.5px solid #0a5b35; border-radius: 999px;
+    background: #eaf5ee; color: #084729;
+    font-size: 16px !important;
+  }
+  .salary-month-display svg { color: #0a5b35; }
+  .salary-picker-popup { width: min(92vw, 340px); max-width: 92vw; }
+  .salary-state { justify-content: flex-start; padding-top: 2rem; }
+}
+
+
+/* ── Pinch zoom phiếu lương — phóng như ảnh (2026-12-15) ──────
+   Tờ phiếu giữ kích thước layout cố định (--slip-w đo lúc chưa
+   phóng), chỉ phóng bằng transform: scale() nên bảng không bị
+   dàn lại/co giãn như CSS zoom. Khung .salary-zoom-stage mang
+   kích thước đã phóng để cuộn kéo xem như ảnh. */
+.salary-content { position: relative; }
+.salary-viewer.pdf-paper-wrapper {
+  overflow: auto !important;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+.salary-viewer.is-zoomed { cursor: grab; }
+.salary-zoom-stage {
+  position: relative;
+  width: 100%;
+}
+.salary-zoom-stage .pdf-a4-portrait {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--slip-w, 100%) !important;
+  max-width: 1000px;
+  margin: 0 !important;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.salary-zoom-reset {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid rgba(255,255,255,.65);
+  border-radius: 999px;
+  background: rgba(8,71,41,.92);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(8,71,41,.28);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+  transition: opacity .2s ease, transform .2s ease;
+}
+.salary-zoom-reset.show {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.salary-zoom-reset:active { transform: scale(.97); }
+@media print {
+  .salary-zoom-stage { width: auto !important; height: auto !important; margin-left: 0 !important; }
+  .salary-zoom-stage .pdf-a4-portrait {
+    position: static;
+    width: 100% !important;
+    transform: none !important;
+  }
+  .salary-zoom-reset { display: none !important; }
+}

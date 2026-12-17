@@ -20,14 +20,21 @@ const MONTH_NAMES = [
 export default function SalarySlip() {
   const {
     selectedMonth, salaryData, isLoading, error, needPassword,
-    availableMonths, monthsLoading, pdfExporting, pdfEnabled, uploadDate, paymentDate,
-    fetchSalarySlip, fetchAvailableMonths, downloadPdf, changeMonth,
+    pdfExporting, pdfEnabled, uploadDate, paymentDate,
+    fetchSalarySlip, downloadPdf, changeMonth,
   } = useSalarySlip()
 
   const [pwd, setPwd] = useState('')
   const [pwdError, setPwdError] = useState('')
   const [pdfMsg, setPdfMsg] = useState(null)
   const [hasRequested, setHasRequested] = useState(false)
+  const [slipZoom, setSlipZoom] = useState(1)
+  const slipZoomRef = useRef(1)
+  const slipViewerRef = useRef(null)
+  const slipStageRef = useRef(null)
+  const slipSheetRef = useRef(null)
+  const slipBaseRef = useRef(null)
+  const slipZoomBadgeRef = useRef(null)
 
   /* ── Custom Month Picker States ── */
   const [showPicker, setShowPicker] = useState(false)
@@ -147,7 +154,224 @@ export default function SalarySlip() {
     return () => destroyTour()
   }, [startTour, destroyTour, isLoading])
 
-  useEffect(() => { fetchAvailableMonths() }, [])
+  /* ── Pinch zoom phiếu lương — phóng như ảnh ───────────────────
+     KHÔNG dùng CSS `zoom`: zoom bắt trình duyệt dàn lại bảng
+     (chữ xuống dòng khác, hàng tự co giãn) nên không giống ảnh.
+     Tờ phiếu giữ nguyên kích thước layout cố định, chỉ phóng
+     bằng transform: scale() — toàn bộ tờ phiếu to lên như một
+     tấm ảnh, không reflow. Khi chụm ngón chỉ sửa transform +
+     kích thước khung cuộn trực tiếp trên DOM (rAF), không
+     setState/render lại bảng mỗi frame nên mượt. Chạm đúp phóng
+     200%/thu 100% có chuyển động quanh điểm chạm. Đổi tháng
+     tự về 100%. */
+  const clampSlipZoom = (z) => Math.min(3, Math.max(1, +z.toFixed(3)))
+
+  const measureSlipBase = () => {
+    const viewer = slipViewerRef.current
+    const stage = slipStageRef.current
+    const sheet = slipSheetRef.current
+    if (!viewer || !stage || !sheet) return null
+    if (!slipBaseRef.current) {
+      /* Đo ở trạng thái chưa phóng: bỏ kích thước khung đã đặt,
+         tờ phiếu về bề rộng tự nhiên rồi mới đo. */
+      stage.style.width = ''
+      stage.style.height = ''
+      stage.style.marginLeft = ''
+      stage.style.removeProperty('--slip-w')
+      sheet.style.transform = 'scale(1)'
+      slipBaseRef.current = { w: sheet.offsetWidth, h: sheet.offsetHeight }
+    }
+    return slipBaseRef.current
+  }
+
+  const applySlipZoom = (nextZoom, clientX, clientY, commit = false) => {
+    const viewer = slipViewerRef.current
+    const stage = slipStageRef.current
+    const sheet = slipSheetRef.current
+    const base = measureSlipBase()
+    if (!viewer || !stage || !sheet || !base) return
+    const oldZoom = slipZoomRef.current
+    const next = clampSlipZoom(nextZoom)
+    const cs = getComputedStyle(viewer)
+    const padL = parseFloat(cs.paddingLeft) || 0
+    const padT = parseFloat(cs.paddingTop) || 0
+    const padR = parseFloat(cs.paddingRight) || 0
+    const innerW = viewer.clientWidth - padL - padR
+    const marginFor = (z) => Math.max(0, (innerW - base.w * z) / 2)
+    const rect = viewer.getBoundingClientRect()
+    const viewX = clientX != null ? clientX - rect.left : innerW / 2
+    const viewY = clientY != null ? clientY - rect.top : viewer.clientHeight / 2
+    /* Điểm nội dung dưới ngón tay (toạ độ tờ phiếu chưa phóng). */
+    const contentX = (viewer.scrollLeft + viewX - padL - marginFor(oldZoom)) / oldZoom
+    const contentY = (viewer.scrollTop + viewY - padT) / oldZoom
+    stage.style.setProperty('--slip-w', `${base.w}px`)
+    stage.style.width = `${base.w * next}px`
+    stage.style.height = `${base.h * next}px`
+    stage.style.marginLeft = `${marginFor(next)}px`
+    sheet.style.transition = 'none'
+    sheet.style.transformOrigin = '0 0'
+    sheet.style.transform = `scale(${next})`
+    viewer.scrollLeft = Math.max(0, padL + marginFor(next) + contentX * next - viewX)
+    viewer.scrollTop = Math.max(0, padT + contentY * next - viewY)
+    slipZoomRef.current = next
+    viewer.classList.toggle('is-zoomed', next > 1.01)
+    const badge = slipZoomBadgeRef.current
+    if (badge) {
+      badge.textContent = `${Math.round(next * 100)}% · Thu về 100%`
+      badge.classList.toggle('show', next > 1.01)
+    }
+    if (commit) setSlipZoom(next)
+  }
+
+  /* Chạm đúp / nút thu về: phóng quanh điểm chạm như xem ảnh,
+     xong mới chuẩn hoá khung cuộn. */
+  const animateSlipZoom = (nextZoom, clientX, clientY) => {
+    const viewer = slipViewerRef.current
+    const sheet = slipSheetRef.current
+    const base = measureSlipBase()
+    if (!viewer || !sheet || !base) return
+    const oldZoom = slipZoomRef.current
+    const next = clampSlipZoom(nextZoom)
+    const rect = viewer.getBoundingClientRect()
+    const viewX = clientX != null ? clientX - rect.left : viewer.clientWidth / 2
+    const viewY = clientY != null ? clientY - rect.top : viewer.clientHeight / 2
+    const cs = getComputedStyle(viewer)
+    const padL = parseFloat(cs.paddingLeft) || 0
+    const padT = parseFloat(cs.paddingTop) || 0
+    const padR = parseFloat(cs.paddingRight) || 0
+    const innerW = viewer.clientWidth - padL - padR
+    const marginOld = Math.max(0, (innerW - base.w * oldZoom) / 2)
+    const contentX = (viewer.scrollLeft + viewX - padL - marginOld) / oldZoom
+    const contentY = (viewer.scrollTop + viewY - padT) / oldZoom
+    sheet.style.transition = 'transform .3s cubic-bezier(.22,.61,.36,1)'
+    sheet.style.transformOrigin = `${contentX}px ${contentY}px`
+    sheet.style.transform = `scale(${next})`
+    slipZoomRef.current = next
+    window.setTimeout(() => {
+      applySlipZoom(next, rect.left + viewX, rect.top + viewY, true)
+    }, 320)
+  }
+
+  useEffect(() => {
+    slipBaseRef.current = null
+    slipZoomRef.current = 1
+    setSlipZoom(1)
+    const raf = requestAnimationFrame(() => {
+      const viewer = slipViewerRef.current
+      if (viewer) { viewer.scrollLeft = 0; viewer.scrollTop = 0 }
+      if (salaryData) applySlipZoom(1, null, null)
+    })
+    return () => cancelAnimationFrame(raf)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedMonth, salaryData])
+
+  useEffect(() => {
+    const onResize = () => {
+      if (slipZoomRef.current > 1.01) return
+      slipBaseRef.current = null
+      requestAnimationFrame(() => applySlipZoom(1, null, null))
+    }
+    window.addEventListener('resize', onResize)
+    window.addEventListener('orientationchange', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('orientationchange', onResize)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const el = slipViewerRef.current
+    if (!el || !salaryData) return
+    let startDist = 0
+    let startZoom = 1
+    let gestureStartZoom = 1
+    let lastTap = 0
+    let tapX = 0
+    let tapY = 0
+    let moved = false
+    let rafId = 0
+    let pending = null
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+    const queueZoom = (z, x, y) => {
+      pending = { z, x, y }
+      if (rafId) return
+      rafId = requestAnimationFrame(() => {
+        rafId = 0
+        if (pending) applySlipZoom(pending.z, pending.x, pending.y)
+        pending = null
+      })
+    }
+    const onStart = (e) => {
+      if (e.touches.length === 2) {
+        startDist = dist(e.touches)
+        startZoom = slipZoomRef.current
+        moved = true
+      } else if (e.touches.length === 1) {
+        tapX = e.touches[0].clientX
+        tapY = e.touches[0].clientY
+        moved = false
+      }
+    }
+    const onMove = (e) => {
+      if (e.touches.length === 2 && startDist > 0) {
+        e.preventDefault()
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2
+        queueZoom(startZoom * dist(e.touches) / startDist, midX, midY)
+      } else if (e.touches.length === 1) {
+        if (Math.hypot(e.touches[0].clientX - tapX, e.touches[0].clientY - tapY) > 12) moved = true
+      }
+    }
+    const onEnd = (e) => {
+      if (e.touches.length === 0 && !moved && e.changedTouches.length === 1) {
+        const nowTap = Date.now()
+        if (nowTap - lastTap < 320) {
+          lastTap = 0
+          const t = e.changedTouches[0]
+          animateSlipZoom(slipZoomRef.current > 1.05 ? 1 : 2, t.clientX, t.clientY)
+        } else {
+          lastTap = nowTap
+        }
+      }
+      if (e.touches.length < 2 && startDist > 0) {
+        startDist = 0
+        setSlipZoom(slipZoomRef.current)
+      }
+    }
+    /* Safari/iOS PWA dùng gesture event thay cho touch pinch. */
+    const onGestureStart = (e) => { e.preventDefault(); gestureStartZoom = slipZoomRef.current }
+    const onGestureChange = (e) => {
+      e.preventDefault()
+      if (e.scale) queueZoom(gestureStartZoom * e.scale, e.clientX || tapX, e.clientY || tapY)
+    }
+    const onGestureEnd = (e) => { e.preventDefault(); setSlipZoom(slipZoomRef.current) }
+    el.addEventListener('touchstart', onStart, { passive: true })
+    el.addEventListener('touchmove', onMove, { passive: false })
+    el.addEventListener('touchend', onEnd, { passive: true })
+    el.addEventListener('touchcancel', onEnd, { passive: true })
+    el.addEventListener('gesturestart', onGestureStart, { passive: false })
+    el.addEventListener('gesturechange', onGestureChange, { passive: false })
+    el.addEventListener('gestureend', onGestureEnd, { passive: false })
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchmove', onMove)
+      el.removeEventListener('touchend', onEnd)
+      el.removeEventListener('touchcancel', onEnd)
+      el.removeEventListener('gesturestart', onGestureStart)
+      el.removeEventListener('gesturechange', onGestureChange)
+      el.removeEventListener('gestureend', onGestureEnd)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salaryData])
+
+  const resetSlipZoom = () => {
+    const viewer = slipViewerRef.current
+    if (!viewer) return
+    const rect = viewer.getBoundingClientRect()
+    animateSlipZoom(1, rect.left + viewer.clientWidth / 2, rect.top + viewer.clientHeight / 2)
+  }
 
   /* ── Sync Picker Year with Selected Month ── */
   useEffect(() => {
@@ -185,6 +409,8 @@ export default function SalarySlip() {
     fetchSalarySlip(next)
   }
 
+  /* Chỉ chọn tháng ở thanh trên cùng; không hiện thêm nút/chip tháng
+     ở thân trang để tránh trùng và gây rối. */
   const handleSelectMonth = (monthIndex) => {
     const next = `${pickerYear}-${String(monthIndex + 1).padStart(2, '0')}`
     if (next > capMonth) return
@@ -360,11 +586,11 @@ export default function SalarySlip() {
           </div>
         )}
 
-        {/* Initial state — chọn tháng để xem */}
+        {/* Initial state — chỉ chọn tháng ở thanh trên cùng */}
         {!isLoading && !needPassword && !error && !salaryData && !hasRequested && (
           <div className="salary-state">
             <Lock size={40} className="salary-state-muted" />
-            <p className="salary-state-title">Chọn tháng để xem phiếu lương</p>
+            <p className="salary-state-title">Chọn tháng ở thanh trên để xem phiếu lương</p>
           </div>
         )}
 
@@ -379,8 +605,13 @@ export default function SalarySlip() {
 
         {/* Salary slip */}
         {!isLoading && !needPassword && !error && salaryData && (
-          <div className="salary-viewer pdf-paper-wrapper">
-            <div className="pdf-a4-portrait">
+          <div
+            ref={slipViewerRef}
+            className={`salary-viewer pdf-paper-wrapper${slipZoom > 1.01 ? ' is-zoomed' : ''}`}
+            aria-label="Phiếu lương — chụm hai ngón tay để phóng to, chạm đúp để phóng hoặc thu"
+          >
+            <div ref={slipStageRef} className="salary-zoom-stage">
+            <div ref={slipSheetRef} className="pdf-a4-portrait">
               {/* ... Toàn bộ nội dung PDF phiếu lương giữ nguyên ... */}
               <div className="pdf-header">
                 <div className="pdf-company-info">
@@ -466,6 +697,22 @@ export default function SalarySlip() {
                     <td></td><td></td><td></td>
                   </tr>
                   <tr>
+                    <td>Giờ tăng ca ngày Lễ, Tết</td><td className="text-right">{d.GTCNLT ?? d.GTCLT ?? 0}</td>
+                    <td></td><td></td><td></td>
+                  </tr>
+                  <tr>
+                    <td>Giờ tăng ca đêm ngày thường</td><td className="text-right">{d.GTCDNT ?? 0}</td>
+                    <td></td><td></td><td></td>
+                  </tr>
+                  <tr>
+                    <td>Giờ tăng ca đêm ngày nghỉ</td><td className="text-right">{d.GTCDNN ?? 0}</td>
+                    <td></td><td></td><td></td>
+                  </tr>
+                  <tr>
+                    <td>Giờ tăng ca đêm ngày Lễ, Tết</td><td className="text-right">{d.GTCDNLT ?? d.GTCDLT ?? 0}</td>
+                    <td></td><td></td><td></td>
+                  </tr>
+                  <tr>
                     <td>Tỷ lệ hưởng HQ&amp;TT</td><td className="text-right">{d.TLDGHQTT}</td>
                     <td></td><td></td><td></td>
                   </tr>
@@ -524,7 +771,13 @@ export default function SalarySlip() {
               </div>
 
             </div>
+            </div>
           </div>
+        )}
+        {salaryData && (
+          <button ref={slipZoomBadgeRef} type="button" className={`salary-zoom-reset${slipZoom > 1.01 ? ' show' : ''}`} onClick={resetSlipZoom} aria-label="Thu phiếu lương về 100 phần trăm">
+            {Math.round(slipZoom * 100)}% · Thu về 100%
+          </button>
         )}
       </div>
     </div>

@@ -1736,3 +1736,246 @@
   .bk-date-display { font-size: 0.85rem; padding: 0 10px; }
   .bt-detail-actions .bk-btn { min-height: 44px; padding: 10px 12px; }
 }
+
+/* ── Booking mobile UI/UX 2026-12-15 (ui-ux-pro-max + GOLDENFARM-BRAND) ──
+   Ảnh thật 1.0.109: toolbar vỡ nhiều hàng, thống kê mất nhãn còn số trần,
+   ô ngày chồng nút ngày, cột tài nguyên tràn ngang không gợi ý cuộn,
+   khối lịch đã qua chữ xám nhạt không đọc được, trang cao hơn màn hình
+   (min-height 100vh trong shell có topbar + thanh đáy) nên tab bị cắt.
+   Scope: chỉ ≤767px (đúng breakpoint thanh đáy mobile); desktop ≥768px
+   giữ nguyên, trừ 3 rule nền dưới đây cho phần tử mới. */
+.bk-stat-pill-short { display: none; }
+.bk-today-btn {
+  height: 100%; margin-left: 6px; padding: 0 12px;
+  border: 1px solid var(--bk-primary); border-radius: var(--bk-radius-sm);
+  background: #f0fdf4; color: var(--bk-primary);
+  font-family: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer;
+  white-space: nowrap;
+}
+.bk-grid-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
+
+@media (max-width: 767px) {
+  /* Vừa khung giữa topbar 52px và thanh đáy 88px: hết cuộn trang thừa,
+     chỉ lưới lịch cuộn bên trong. */
+  .booking-module {
+    min-height: 0;
+    height: calc(100vh - 52px - env(safe-area-inset-top, 0px) - 8px - 88px - env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - 52px - env(safe-area-inset-top, 0px) - 8px - 88px - env(safe-area-inset-bottom, 0px));
+    overflow: hidden;
+    background: transparent;
+  }
+  .bk-layout, .bk-layout-main { min-height: 0; }
+
+  /* Tab segmented một hàng, chạm 44px, mục chọn xanh brand chữ trắng */
+  .bk-tabs {
+    gap: 4px; margin-bottom: 8px; padding: 4px;
+    background: #e7efea; border: none; border-radius: 12px;
+  }
+  .bk-tab {
+    flex: 1; min-height: 44px; padding: 10px 8px; margin: 0;
+    border: none; border-radius: 9px;
+    font-size: 0.92rem; font-weight: 600; color: #475569;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bk-tab.active {
+    background: #0a5b35; color: #fff !important; border: none;
+    box-shadow: 0 2px 8px rgba(10, 91, 53, 0.28);
+  }
+
+  /* Toolbar xếp 3 hàng rõ ràng bằng grid, không wrap tự do */
+  .bk-toolbar-root { margin-bottom: 8px; }
+  .bk-toolbar-row {
+    display: grid; overflow: visible; gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "date date date"
+      "primary select manage"
+      "stats stats stats";
+  }
+  .bk-toolbar-left, .bk-toolbar-right { display: contents; }
+  .bk-date-nav { grid-area: date; height: 48px; }
+  .bk-toolbar-left .bk-btn-primary {
+    grid-area: primary; min-height: 48px; height: 48px;
+    font-size: 0.95rem; font-weight: 700; border-radius: 12px;
+    justify-content: center;
+  }
+  .bk-toolbar-filter-type {
+    grid-area: select; height: 48px; max-width: 148px;
+    font-size: 16px; border-radius: 12px; padding: 0 8px;
+  }
+  .bk-manage-btn {
+    grid-area: manage; width: 48px; height: 48px; min-height: 48px;
+    padding: 0; border-radius: 12px; justify-content: center; font-size: 1.05rem;
+  }
+  .bk-manage-label { display: none; }
+
+  /* Hàng ngày: nút 48px, ngày giữa đậm rõ, input ẩn hẳn không chồng */
+  .bk-date-nav-btn { width: 48px; font-size: 1.35rem; }
+  .bk-date-nav-btn:first-child { border-radius: 12px 0 0 12px; }
+  .bk-date-nav-btn.bk-date-next { border-radius: 0 12px 12px 0; border-left: none; }
+  .bk-date-display {
+    flex: 1; justify-content: center; padding: 0 6px;
+    font-size: 0.95rem; font-weight: 700; color: #0f172a;
+  }
+  .bk-date-hidden {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    opacity: 0; visibility: hidden; pointer-events: none;
+  }
+  .bk-today-btn { height: 48px; margin-left: 8px; padding: 0 14px; border-radius: 12px; font-size: 0.9rem; }
+
+  /* Thống kê: một hàng cuộn ngang, luôn có nhãn ngắn */
+  .bk-toolbar-stats {
+    grid-area: stats; display: flex; gap: 6px; flex-wrap: nowrap;
+    overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+  }
+  .bk-toolbar-stats::-webkit-scrollbar { display: none; }
+  .bk-stat-pill { flex: 0 0 auto; padding: 6px 10px; font-size: 0.8rem; }
+  .bk-stat-pill-value { font-weight: 800; color: #0f172a; }
+  .bk-stat-pill-label { display: none; }
+  .bk-stat-pill-short { display: inline; color: #475569; }
+
+  /* Lưới lịch: một vùng cuộn, cột giờ dính trái, cột phòng 152px
+     để thấy cột kế tiếp hé ra gợi ý vuốt ngang */
+  .bk-grid-scroll { overflow: hidden; border-radius: 14px; }
+  .bk-grid-wrapper {
+    height: 100%; max-height: none; overflow: auto;
+    border-radius: 14px; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .bk-grid-inner { min-width: calc(48px + var(--bk-cols, 1) * 152px) !important; }
+  .bk-grid-header { background: #f1f5f3; }
+  .bk-time-header {
+    width: 48px; position: sticky; left: 0; z-index: 25;
+    background: #f1f5f3; font-size: 0.72rem; color: #475569;
+    border-right: 1px solid var(--bk-grid-border);
+  }
+  .bk-resource-header {
+    min-width: 152px; padding: 12px 6px;
+    font-size: 0.86rem; color: #0f172a;
+  }
+  .bk-time-cell {
+    width: 48px; position: sticky; left: 0; z-index: 6;
+    background: #ffffff; padding-right: 6px;
+    font-size: 0.72rem; font-weight: 600; color: #64748b;
+  }
+  .bk-slot-cell { min-width: 152px; }
+  .bk-row-past { opacity: 1; pointer-events: auto; }
+  .bk-row-past .bk-time-cell { background: #f1f5f9; color: #94a3b8; }
+  .bk-row-past .bk-slot-cell { background: #f8fafc; }
+
+  /* Khối lịch: chữ to đậm đọc được kể cả lịch đã qua */
+  .bk-block { padding: 6px 8px; border-radius: 10px; border-left-width: 5px; }
+  .bk-block-title {
+    font-size: 0.8rem; font-weight: 700; line-height: 1.35;
+    white-space: normal; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  .bk-block-sub { display: block; font-size: 0.72rem; margin-top: 2px; }
+  .bk-block.expired { opacity: 0.85; color: #475569; }
+  .bk-block.expired .bk-block-title { opacity: 1; color: #475569; }
+  .bk-block.finished { opacity: 0.8; }
+  .bk-block.finished .bk-block-title { opacity: 0.85; }
+
+  /* Chi tiết lịch: thẻ gọn, nút chạm 48px */
+  .bt-detail-card { border-radius: 20px; }
+  .bt-detail-actions .bk-btn { min-height: 48px; }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .bk-block, .bk-tab { transition: none; }
+}
+
+/* ── Booking mobile: ưu tiên không gian + bố cục 2026-12-15 ──
+   Ảnh 1.0.110: phần điều khiển chiếm 4 hàng (tab / đặt lịch+lọc /
+   thống kê / ngày) ăn ~212px chiều cao. Nay gộp tab + quản lý +
+   nút đặt lịch một hàng, ngày + lọc một hàng, thống kê dải mỏng
+   28px: chrome còn ~132px, trả ~80px cho lưới lịch. Cột giờ
+   48→44px, cột tài nguyên 152→136px để thấy thêm cột kế tiếp.
+   Scope ≤767px; desktop ≥768px chrome display:contents, giữ nguyên. */
+.bk-chrome { display: contents; }
+.bk-primary-short { display: none; }
+
+@media (max-width: 767px) {
+  .bk-chrome {
+    display: grid; gap: 6px; margin-bottom: 6px;
+    grid-template-columns: minmax(0, 1fr) 44px 118px;
+    grid-template-areas:
+      "tabs manage primary"
+      "date date select"
+      "stats stats stats";
+  }
+  .bk-chrome:not(:has(.bk-manage-btn)) {
+    grid-template-areas:
+      "tabs tabs primary"
+      "date date select"
+      "stats stats stats";
+  }
+  .bk-chrome:not(:has(.bk-toolbar-root)) { display: block; margin-bottom: 6px; }
+  .bk-chrome .bk-toolbar-root,
+  .bk-chrome .bk-toolbar-row,
+  .bk-chrome .bk-toolbar-left,
+  .bk-chrome .bk-toolbar-right { display: contents; }
+
+  /* Hàng 1: tab segmented gọn + quản lý + nút chính, cao 44px */
+  .bk-chrome .bk-tabs { grid-area: tabs; margin: 0; padding: 3px; border-radius: 11px; }
+  .bk-chrome .bk-tab {
+    min-height: 38px; padding: 6px 4px;
+    font-size: 0.86rem; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .bk-chrome .bk-manage-btn {
+    grid-area: manage; width: 44px; height: 44px; min-height: 44px; border-radius: 11px;
+  }
+  .bk-chrome .bk-toolbar-left .bk-btn-primary {
+    grid-area: primary; height: 44px; min-height: 44px;
+    padding: 0 6px; border-radius: 11px;
+    font-size: 0.9rem; white-space: nowrap;
+  }
+  .bk-primary-full { display: none; }
+  .bk-primary-short { display: inline; }
+
+  /* Hàng 2: ngày + lọc loại, cao 44px */
+  .bk-chrome .bk-date-nav { grid-area: date; height: 44px; min-width: 0; }
+  .bk-chrome .bk-date-nav-btn { width: 40px; flex-shrink: 0; }
+  .bk-chrome .bk-date-nav-btn:first-child { border-radius: 11px 0 0 11px; }
+  .bk-chrome .bk-date-nav-btn.bk-date-next { border-radius: 0 11px 11px 0; }
+  .bk-chrome .bk-date-display {
+    min-width: 0; padding: 0 4px; font-size: 0.9rem;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .bk-chrome .bk-date-nav:has(.bk-today-btn) .bk-date-weekday,
+  .bk-chrome .bk-date-nav:has(.bk-today-btn) .bk-date-cal { display: none; }
+  .bk-chrome .bk-today-btn {
+    height: 44px; margin-left: 6px; padding: 0 10px;
+    border-radius: 11px; font-size: 0.86rem; flex-shrink: 0;
+  }
+  .bk-chrome .bk-toolbar-filter-type {
+    grid-area: select; width: 118px; max-width: none; height: 44px;
+    padding: 0 6px; border-radius: 11px; font-size: 16px;
+  }
+
+  /* Hàng 3: thống kê dải mỏng một hàng, 5 ô đều nhau, không cuộn */
+  .bk-chrome .bk-toolbar-stats {
+    grid-area: stats; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0; height: 28px; overflow: hidden; padding: 0;
+    background: #ffffff; border: 1px solid var(--bk-border); border-radius: 10px;
+  }
+  .bk-chrome .bk-stat-pill {
+    justify-content: center; gap: 3px; padding: 0 2px;
+    background: transparent; border: none; border-radius: 0;
+    font-size: 0.72rem; overflow: hidden;
+  }
+  .bk-chrome .bk-stat-pill + .bk-stat-pill { border-left: 1px solid var(--bk-border-light); }
+  .bk-chrome .bk-stat-pill-value { font-size: 0.85rem; }
+  .bk-chrome .bk-stat-pill-short { overflow: hidden; text-overflow: ellipsis; }
+
+  /* Lưới lịch nhận phần không gian vừa trả lại */
+  .bk-grid-scroll { border-radius: 12px; }
+  .bk-grid-wrapper { border-radius: 12px; }
+  .bk-grid-inner { min-width: calc(44px + var(--bk-cols, 1) * 136px) !important; }
+  .bk-time-header { width: 44px; }
+  .bk-resource-header { min-width: 136px; padding: 7px 6px; font-size: 0.82rem; }
+  .bk-time-cell { width: 44px; padding-right: 5px; }
+  .bk-slot-cell { min-width: 136px; }
+  .bk-block { padding: 5px 7px; }
+}

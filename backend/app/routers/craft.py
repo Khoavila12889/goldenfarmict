@@ -37,6 +37,58 @@ router = APIRouter(prefix="/api/craft", tags=["craft-preview"])
 WORDCRAFT_CLI = os.environ.get("WORDCRAFT_CLI", "/opt/craft/bin/wordcraft-cli")
 GRIDRAFT_CLI = os.environ.get("GRIDRAFT_CLI", "/opt/craft/bin/gridcraft-cli")
 CRAFT_CACHE_DIR = os.environ.get("CRAFT_CACHE_DIR", "/app/storage/craft-cache")
+_CRAFT_CACHE_MAX_BYTES = int(os.environ.get("CRAFT_CACHE_MAX_BYTES", str(300 * 1024 * 1024)))
+_CRAFT_CACHE_MAX_AGE_DAYS = int(os.environ.get("CRAFT_CACHE_MAX_AGE_DAYS", "30"))
+_LAST_CRAFT_PRUNE = 0.0
+_CRAFT_PRUNE_LOCK = threading.Lock()
+
+
+def _maybe_prune_craft_cache() -> None:
+    """Dọn cache Craft quá hạn / vượt hạn mức (chạy nền tối đa 1 lần/giờ)."""
+    global _LAST_CRAFT_PRUNE
+    now = time.time()
+    with _CRAFT_PRUNE_LOCK:
+        if now - _LAST_CRAFT_PRUNE < 3600:
+            return
+        _LAST_CRAFT_PRUNE = now
+
+    cache_dir = CRAFT_CACHE_DIR
+
+    def _run():
+        import shutil
+        if not cache_dir or not os.path.isdir(cache_dir):
+            return
+        cur = time.time()
+        max_age_sec = max(1, int(_CRAFT_CACHE_MAX_AGE_DAYS)) * 86400
+        kept = []
+        for fn in os.listdir(cache_dir):
+            p = os.path.join(cache_dir, fn)
+            try:
+                if fn.startswith("convert-") and os.path.isdir(p):
+                    if (cur - os.stat(p).st_mtime) > 3600:
+                        shutil.rmtree(p, ignore_errors=True)
+                    continue
+                if os.path.isfile(p):
+                    st = os.stat(p)
+                    if (cur - st.st_mtime) > max_age_sec:
+                        os.remove(p)
+                    else:
+                        kept.append((st.st_mtime, st.st_size, p))
+            except OSError:
+                pass
+        total_bytes = sum(item[1] for item in kept)
+        if total_bytes > _CRAFT_CACHE_MAX_BYTES:
+            kept.sort(key=lambda x: x[0])
+            for _, sz, p in kept:
+                if total_bytes <= _CRAFT_CACHE_MAX_BYTES:
+                    break
+                try:
+                    os.remove(p)
+                    total_bytes -= sz
+                except OSError:
+                    pass
+
+    threading.Thread(target=_run, daemon=True).start()
 CRAFT_MAX_BYTES = int(os.environ.get("CRAFT_MAX_BYTES", str(30 * 1024 * 1024)))
 CRAFT_TIMEOUT_SEC = int(os.environ.get("CRAFT_TIMEOUT_SEC", "180"))
 CRAFT_VERSION = os.environ.get("CRAFT_VERSION", "wc0.7.0-gc0.7.0-preview3")
@@ -171,6 +223,7 @@ def craft_preview(
                         f.write(raw)
                     _convert(engine, tmp_src, tmp_dst)
                     os.replace(tmp_dst, cached)
+                    _maybe_prune_craft_cache()
         finally:
             _CONVERT_SLOT.release()
 

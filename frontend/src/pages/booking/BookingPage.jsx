@@ -184,14 +184,30 @@ export default function BookingPage() {
     <div className="booking-module">
       <div className={`bk-layout${drawerOpen ? ' bk-layout-drawer-open' : ''}`}>
         <div className="bk-layout-main">
-          {/* TAB BAR: Thêm tab Nghỉ phép/việc */}
-          <div className="bk-tabs">
-            <button className={`bk-tab${tab === 'bookings' ? ' active' : ''}`} onClick={() => setTab('bookings')}>
-              📅 Đặt lịch
-            </button>
-            <button className={`bk-tab${tab === 'trips' ? ' active' : ''}`} onClick={() => setTab('trips')}>
-              🧳 Công tác
-            </button>
+          {/* Chrome: tab + toolbar chung một lưới trên mobile để ưu tiên
+              không gian cho lưới lịch; desktop display:contents giữ nguyên. */}
+          <div className="bk-chrome">
+            <div className="bk-tabs">
+              <button className={`bk-tab${tab === 'bookings' ? ' active' : ''}`} onClick={() => setTab('bookings')}>
+                📅 Đặt lịch
+              </button>
+              <button className={`bk-tab${tab === 'trips' ? ' active' : ''}`} onClick={() => setTab('trips')}>
+                🧳 Công tác
+              </button>
+            </div>
+            {tab === 'bookings' && !(loading && bookings.length === 0) && (
+              <BookingToolbar
+                tab={tab}
+                onNewBooking={handleNewBooking}
+                onNewTrip={handleNewTrip}
+                filterDate={filterDate}
+                filterType={filterType}
+                onFilterChange={(d, t, s) => setFilter(d, t, s)}
+                bookings={filteredBookings}
+                canManageResources={canManageResources}
+                onManageResources={() => { setResDialogOpen(true); loadAllResources() }}
+              />
+            )}
           </div>
 
           {/* HIỂN THỊ THEO TAB KHÁC NHAU */}
@@ -207,19 +223,8 @@ export default function BookingPage() {
             <BookingSkeleton />
           ) : (
             <>
-              <BookingToolbar
-                tab={tab}
-                onNewBooking={handleNewBooking}
-                onNewTrip={handleNewTrip}
-                filterDate={filterDate}
-                filterType={filterType}
-                onFilterChange={(d, t, s) => setFilter(d, t, s)}
-                bookings={filteredBookings}
-                canManageResources={canManageResources}
-                onManageResources={() => { setResDialogOpen(true); loadAllResources() }}
-              />
 
-              <div style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'auto' }}>
+              <div className="bk-grid-scroll">
                   <BookingGrid
                     resources={resources}
                     bookings={filteredBookings}

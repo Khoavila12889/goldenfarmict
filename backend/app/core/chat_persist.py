@@ -31,6 +31,9 @@ class PendingMessage:
     attachment_name: Optional[str] = None
     attachment_type: Optional[str] = None
     attachment_size: Optional[int] = None
+    reply_to_id: Optional[str] = None
+    reply_preview: Optional[str] = None
+    forwarded_from: Optional[str] = None
     created_at: datetime = field(default_factory=datetime.utcnow)
     enqueued_at: float = field(default_factory=time.monotonic)
 
@@ -236,6 +239,12 @@ class MessagePersistQueue:
                 "attachment_name": m.attachment_name,
                 "attachment_type": m.attachment_type,
                 "attachment_size": m.attachment_size,
+                "reply_to_id": m.reply_to_id,
+                "reply_preview": m.reply_preview,
+                "recalled_at": None,
+                "forwarded_from": m.forwarded_from,
+                "reactions": None,
+                "read_by": None,
                 "is_pinned": 0,
                 "pinned_by": None,
                 "pinned_at": None,
@@ -273,6 +282,9 @@ def build_optimistic_payload(
     attachment_size: Optional[int] = None,
     created_at: Optional[datetime] = None,
     client_temp_id: Optional[str] = None,
+    reply_to_id: Optional[str] = None,
+    reply_preview: Any = None,
+    forwarded_from: Optional[str] = None,
 ) -> dict:
     """Serialize payload broadcast — khớp shape `_serialize_message` cũ."""
     ts = created_at or datetime.utcnow()
@@ -289,6 +301,12 @@ def build_optimistic_payload(
         "is_pinned": False,
         "pinned_by": None,
         "pinned_at": None,
+        "reply_to_id": reply_to_id,
+        "reply_preview": reply_preview,
+        "recalled_at": None,
+        "forwarded_from": forwarded_from,
+        "reactions": {},
+        "read_by": [],
         "created_at": ts.isoformat(),
     }
     if client_temp_id:

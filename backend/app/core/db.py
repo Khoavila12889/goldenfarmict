@@ -27,11 +27,45 @@ def fetchone(sql: str, params: dict | list | None = None):
         return dict(row)
 
 
+def fetchone_commit(sql: str, params: dict | list | None = None):
+    """Execute INSERT/UPDATE ... RETURNING, commit, return row dict or None.
+
+    Dùng cho mọi câu ghi có RETURNING: fetchone() thường không commit nên
+    transaction bị rollback khi đóng session (lỗi GPS 2026-12-16).
+    """
+    with SessionLocal() as sess:
+        try:
+            row = sess.execute(text(sql), params or {}).mappings().first()
+            result = dict(row) if row is not None else None
+            sess.commit()
+            return result
+        except Exception:
+            sess.rollback()
+            raise
+
+
+def fetchall_commit(sql: str, params: dict | list | None = None):
+    """Execute INSERT/UPDATE/DELETE ... RETURNING, commit, return list of dicts."""
+    with SessionLocal() as sess:
+        try:
+            rows = sess.execute(text(sql), params or {}).mappings().all()
+            result = [dict(r) for r in rows]
+            sess.commit()
+            return result
+        except Exception:
+            sess.rollback()
+            raise
+
+
 def execute(sql: str, params: dict | list | None = None):
     """Execute INSERT/UPDATE/DELETE and commit"""
     with SessionLocal() as sess:
-        sess.execute(text(sql), params or {})
-        sess.commit()
+        try:
+            sess.execute(text(sql), params or {})
+            sess.commit()
+        except Exception:
+            sess.rollback()
+            raise
 
 
 def insert(sql: str, params: dict | list | None = None):
@@ -62,6 +96,10 @@ def insert(sql: str, params: dict | list | None = None):
 def execute_many(sql: str, seq_params: list[dict | list]):
     """Execute the same SQL statement with multiple parameter sets"""
     with SessionLocal() as sess:
-        for params in seq_params:
-            sess.execute(text(sql), params)
-        sess.commit()
+        try:
+            for params in seq_params:
+                sess.execute(text(sql), params)
+            sess.commit()
+        except Exception:
+            sess.rollback()
+            raise

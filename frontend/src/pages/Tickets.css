@@ -1,0 +1,219 @@
+/* Tickets — mobile UI/UX (ui-ux-pro-max + GoldenFarm brand)
+   Desktop keeps the existing two-column / Kanban layout. */
+
+.ticket-user-header { margin-bottom: 1.5rem; }
+.ticket-user-heading { display: flex; align-items: center; gap: 12px; }
+.ticket-user-icon {
+  display: none; align-items: center; justify-content: center;
+  width: 44px; height: 44px; flex: 0 0 44px;
+  border-radius: 14px; background: #dcfce7; color: #0a5b35;
+}
+.ticket-user-subtitle { display: none; margin: 2px 0 0; color: #64748b; font-size: 0.86rem; }
+.ticket-user-summary, .ticket-mobile-tabs, .ticket-priority-segments { display: none; }
+.ticket-field-label { display: none; }
+.ticket-card-top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; margin-bottom: 6px;
+}
+.ticket-card-id { color: #64748b; font-size: 0.78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ticket-card .tag {
+  display: inline-flex; align-items: center; min-height: 24px;
+  padding: 2px 8px; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 700; line-height: 1.2; white-space: nowrap;
+}
+.ticket-submit-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.ticket-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ticket-empty svg { color: #0a5b35; }
+.ticket-empty strong { color: #334155; font-size: 0.95rem; }
+.ticket-empty span { font-size: 0.85rem; }
+
+@media (max-width: 767px) {
+  /* ── User view: one level of cards, space-first ── */
+  .ticket-user-wrapper {
+    padding: 10px 10px calc(92px + env(safe-area-inset-bottom, 0px));
+    background: #f4f7f6; min-height: 100%;
+    box-sizing: border-box;
+  }
+  .ticket-user-header { margin: 2px 2px 12px; }
+  .ticket-user-icon { display: inline-flex; }
+  .ticket-user-title { margin: 0; font-size: 1.28rem; line-height: 1.2; letter-spacing: -0.02em; }
+  .ticket-user-subtitle { display: block; }
+  .ticket-user-summary {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px;
+  }
+  .ticket-user-summary span {
+    display: flex; align-items: baseline; justify-content: center; gap: 5px;
+    min-height: 42px; padding: 8px 4px; box-sizing: border-box;
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
+    color: #64748b; font-size: 0.78rem; white-space: nowrap;
+  }
+  .ticket-user-summary strong {
+    color: #0a5b35; font-size: 1.05rem; font-variant-numeric: tabular-nums;
+  }
+
+  .ticket-mobile-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+    padding: 4px; margin-bottom: 12px;
+    background: #e8efec; border-radius: 16px;
+  }
+  .ticket-mobile-tabs button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-height: 46px; padding: 8px 10px;
+    border: 0; border-radius: 12px; background: transparent;
+    color: #475569; font: inherit; font-size: 0.94rem; font-weight: 700;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .ticket-mobile-tabs button.active {
+    background: #0a5b35; color: #fff !important;
+    box-shadow: 0 6px 16px rgba(10, 91, 53, 0.22);
+  }
+  .ticket-mobile-tabs button:focus-visible,
+  .ticket-priority-segments button:focus-visible,
+  .ticket-submit-btn:focus-visible {
+    outline: 3px solid rgba(126, 217, 87, 0.75); outline-offset: 2px;
+  }
+
+  .ticket-user-layout { display: block; }
+  .ticket-mobile-hidden { display: none !important; }
+  .ticket-form-card {
+    width: 100%; max-width: none; margin: 0; padding: 16px;
+    box-sizing: border-box; border: 1px solid #e2e8f0; border-radius: 20px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  }
+  .ticket-section-title { margin: 0 0 6px; font-size: 1.05rem; }
+  .ticket-emp-info { margin-bottom: 14px; font-size: 0.86rem; line-height: 1.45; }
+  .ticket-form-msg { margin-bottom: 14px; border-radius: 14px; }
+  .ticket-field-label {
+    display: block; margin: 0 0 7px;
+    color: #334155; font-size: 0.86rem; font-weight: 700;
+  }
+  .ticket-field-label span { color: #dc2626; }
+  .ticket-input, .ticket-textarea, .ticket-select {
+    width: 100%; box-sizing: border-box; margin: 0 0 14px;
+    padding: 12px 14px; min-height: 50px;
+    background: #fff; border: 1.5px solid #cbd5e1; border-radius: 14px;
+    color: #0f172a; font-size: 16px; line-height: 1.4;
+  }
+  .ticket-textarea { min-height: 96px; resize: vertical; }
+  .ticket-input::placeholder, .ticket-textarea::placeholder { color: #94a3b8; }
+  .ticket-input:focus, .ticket-textarea:focus, .ticket-select:focus {
+    border-color: #0a5b35; box-shadow: 0 0 0 3px rgba(126, 217, 87, 0.35);
+  }
+  .ticket-priority-select { display: none; }
+  .ticket-priority-segments {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 16px;
+  }
+  .ticket-priority-segments button {
+    min-height: 46px; padding: 8px 4px;
+    border: 1.5px solid #cbd5e1; border-radius: 999px; background: #fff;
+    color: #475569; font: inherit; font-size: 0.86rem; font-weight: 700;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .ticket-priority-segments button.active {
+    border-color: #0a5b35; background: #0a5b35; color: #fff;
+  }
+  .ticket-submit-btn {
+    width: 100%; min-height: 52px; margin: 0; padding: 12px 16px;
+    border-radius: 15px; background: #0a5b35; color: #fff !important;
+    font-size: 1rem; font-weight: 800;
+    box-shadow: 0 10px 22px rgba(10, 91, 53, 0.22);
+  }
+  .ticket-submit-btn:active:not(:disabled) { background: #084729; transform: translateY(1px); }
+
+  .ticket-list-wrapper { width: 100%; max-width: none; margin: 0; }
+  .ticket-list-title {
+    display: flex; align-items: center; gap: 8px; margin: 2px 2px 10px;
+  }
+  .ticket-count-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 26px; min-height: 24px; padding: 1px 7px; box-sizing: border-box;
+    border-radius: 999px; background: #dcfce7; color: #166534;
+    font-size: 0.78rem; font-weight: 800; font-variant-numeric: tabular-nums;
+  }
+  .ticket-card {
+    margin-bottom: 10px; padding: 14px;
+    border: 1px solid #e2e8f0; border-left: 4px solid #0a5b35;
+    border-radius: 18px; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+  }
+  .ticket-card-title {
+    margin: 0; font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere;
+  }
+  .ticket-card-date { margin-top: 7px; font-size: 0.8rem; }
+  .ticket-card-desc {
+    margin-top: 10px; padding: 0; background: transparent; border-radius: 0;
+    color: #475569; font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere;
+  }
+  .ticket-card-resolution { margin-top: 12px; padding-top: 12px; }
+  .ticket-card-res-body { border-radius: 14px; background: #f0fdf4; overflow-wrap: anywhere; }
+  .ticket-empty, .ticket-loading {
+    padding: 28px 18px; border: 1px dashed #cbd5e1; border-radius: 20px;
+    background: #fff; text-align: center;
+  }
+
+  /* ── Admin Kanban: swipe columns, compact chrome ── */
+  .tickets-kanban {
+    gap: 10px; padding: 10px 10px calc(92px + env(safe-area-inset-bottom, 0px));
+    background: #f4f7f6; min-height: 0; box-sizing: border-box;
+  }
+  .tk-header { flex-wrap: nowrap; gap: 10px; }
+  .tk-title-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 14px; background: #dcfce7; color: #0a5b35; }
+  .tk-title { font-size: 1.12rem; line-height: 1.25; }
+  .tk-subtitle { font-size: 0.8rem; line-height: 1.35; }
+  .tk-count-badge { background: #dcfce7; color: #166534; }
+  .tk-toolbar {
+    padding: 0; background: transparent; border: 0; box-shadow: none;
+  }
+  .tk-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .tk-controls select {
+    width: 100%; min-width: 0; min-height: 48px; padding: 10px 12px;
+    border-radius: 14px; font-size: 16px; box-sizing: border-box;
+  }
+  .tk-search { grid-column: 1 / -1; min-width: 0; }
+  .tk-search input { min-height: 48px; padding-left: 38px; border-radius: 14px; font-size: 16px; }
+  .tk-search svg { left: 13px; }
+  .tk-controls select:focus, .tk-search input:focus, .tk-card select:focus {
+    border-color: #0a5b35; box-shadow: 0 0 0 3px rgba(126, 217, 87, 0.35);
+  }
+  .tk-board {
+    display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden;
+    padding: 2px 2px 10px; scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  .tk-board::-webkit-scrollbar { display: none; }
+  .tk-column {
+    flex: 0 0 min(86vw, 340px); scroll-snap-align: start;
+    min-height: 420px; max-height: calc(100dvh - 355px);
+    border-radius: 20px; overflow: hidden;
+  }
+  .tk-col-header { padding: 12px 14px; }
+  .tk-col-cards { padding: 10px; gap: 10px; }
+  .tk-card { padding: 13px; border-radius: 16px; }
+  .tk-card-body { padding: 0; background: transparent; border: 0; border-radius: 0; }
+  .tk-card-title { font-size: 0.95rem; }
+  .tk-card select { min-height: 48px; border-radius: 12px; font-size: 16px; }
+
+  /* Admin reply as a bottom sheet */
+  .tickets-kanban .side-panel {
+    top: auto; right: 0; bottom: 0; left: 0;
+    width: 100%; height: min(88dvh, 720px);
+    border-radius: 22px 22px 0 0;
+    transform: translateY(105%); transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box;
+  }
+  .tickets-kanban .side-panel.open { right: 0; transform: translateY(0); }
+  .tickets-kanban .panel-body { padding: 14px; }
+  .tickets-kanban .panel-body select,
+  .tickets-kanban .panel-body input,
+  .tickets-kanban .panel-body textarea { min-height: 48px; font-size: 16px !important; border-radius: 12px !important; }
+  .tickets-kanban .panel-body button { min-height: 48px; border-radius: 12px !important; }
+}
+
+@media (max-width: 380px) {
+  .ticket-user-summary span { font-size: 0.72rem; gap: 3px; }
+  .ticket-priority-segments button { font-size: 0.8rem; }
+  .ticket-card .tag { font-size: 0.68rem; padding-inline: 7px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-submit-btn, .tickets-kanban .side-panel { transition: none; }
+}

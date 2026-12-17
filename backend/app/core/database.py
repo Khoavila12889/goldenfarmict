@@ -102,6 +102,12 @@ def _add_missing_columns(session):
         ("salaries", "payment_date", "TEXT DEFAULT ''"),
         ("todos", "is_dept_approved", "INTEGER DEFAULT 1"),
         ("todos", "completed_at", "TIMESTAMP NULL"),
+        ("chat_messages", "reply_to_id", "VARCHAR(36)"),
+        ("chat_messages", "reply_preview", "TEXT"),
+        ("chat_messages", "recalled_at", "TIMESTAMP NULL"),
+        ("chat_messages", "forwarded_from", "TEXT"),
+        ("chat_messages", "reactions", "TEXT"),
+        ("chat_messages", "read_by", "TEXT"),
     ]
     
     for table_name, column_name, column_def in columns_to_add:

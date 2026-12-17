@@ -1,9 +1,66 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { getDashboardStats, getEmployeeByCode, getTickets, getTicketQueuePosition, getPendingApprovals, listApprovalRequests, approveRequest, rejectRequest, apiUrl, eventStreamUrl } from '../services/api'
 import { formatDate } from '../utils/date'
-import { Ticket, Calendar, Users, Monitor, Clock, AlertCircle, CheckCircle2, XCircle, ArrowRight, CalendarOff } from 'lucide-react'
+import { Ticket, Calendar, Users, Monitor, Clock, AlertCircle, CheckCircle2, XCircle, ArrowRight, CalendarOff,
+  ChevronRight } from 'lucide-react'
+import PhosphorDuotoneIcon from '../components/PhosphorDuotoneIcon'
+import { Link } from 'react-router-dom'
+import logoSrc from '../assets/logo.webp'
 import AnnouncementsBox from '../components/AnnouncementsBox'
+import { isGpsPlatformAllowed } from '../services/platform'
 import './dashboard.css'
+
+
+// ── Dashboard mobile (≤767px, chốt 2026-12-15 theo mẫu anh gửi) ──
+// Desktop ≥768px giữ nguyên giao diện cũ: khối này display:none ngoài mobile.
+// Toàn bộ module (30 module + Báo cáo NCUD, không tính Dashboard) chia 4 nhóm;
+// mobile không còn drawer trùng lặp (Layout ẩn hamburger/sidebar ≤767px).
+// Dashboard mobile LÀ app mobile: hero là header duy nhất — logo + chuông
+// đưa xuống trong box profile (một thẻ kính), hàng profile bấm vào /profile;
+// Layout ẩn topbar chung ở route /
+// ≤767px để không trùng logo/profile. Trang mobile khác giữ topbar logo,
+// bỏ nút profile trên topbar (đã có avatar dashboard + tab Tài khoản).
+// Lọc theo role + quyền động
+// giống menu Layout.jsx. Icon tile to 56px, Phosphor Duotone 30px (nguồn dùng chung PhosphorDuotoneIcon.jsx), nhãn ngắn dễ đọc.
+const MOBILE_GROUPS = [
+  { title: 'Quản lý & Vận hành', items: [
+    { path: '/reports', label: 'Báo cáo', icon: 'reports', roles: ['head','deputy','admin'], perm: 'reports' },
+    { path: '/todos', label: 'Công việc', icon: 'todos', roles: ['user','head','deputy','admin'], perm: 'todos' },
+    { path: '/orders', label: 'Đơn hàng', icon: 'orders', roles: ['admin'], perm: 'orders' },
+    { path: '/approvals', label: 'Phê duyệt', icon: 'approvals', roles: ['user','head','deputy','admin'], perm: 'approvals' },
+    { path: '/workflows', label: 'Quy trình', icon: 'workflows', roles: ['head','deputy','admin'], perm: 'workflows' },
+    { path: '/bookings', label: 'Lịch Booking', icon: 'bookings', roles: ['user','head','deputy','admin'], perm: 'bookings' },
+    { path: '/nghiphep', label: 'Nghỉ phép', icon: 'leave', roles: ['user','head','deputy','admin'], perm: 'nghiphep' },
+    { path: '/employees', label: 'Nhân viên', icon: 'employees', roles: ['head','deputy','admin'], perm: 'employees' },
+  ]},
+  { title: 'Giao tiếp & Tiện ích', items: [
+    { path: '/attendance', label: 'Chấm công', icon: 'attendance', roles: ['admin'], perm: 'attendance' },
+    { path: '/cham-cong-gps', label: 'Chấm công GPS', icon: 'gpsAttendance', roles: ['user','head','deputy','admin'], perm: 'gps-attendance' },
+    { path: '/zalo-records', label: 'TB Zalo', icon: 'zalo', roles: ['admin'], perm: 'zalo-records' },
+    { path: '/wa-records', label: 'TB WhatsApp', icon: 'whatsapp', roles: ['admin'], perm: 'wa-records' },
+    { path: '/chat', label: 'Chat', icon: 'chat', roles: ['user','head','deputy','admin'], perm: 'chat' },
+    { path: '/bot-demo', label: 'Trợ lý AI', icon: 'ai', roles: ['user','head','deputy','admin'], perm: 'bot-demo' },
+    { path: '/mail', label: 'Mail', icon: 'mail', roles: ['user','head','deputy','admin'], perm: 'mail' },
+    { path: '/tickets', label: 'Tickets', icon: 'tickets', roles: ['user','head','deputy','admin'], perm: 'tickets' },
+    { path: '/documents', label: 'Tài liệu', icon: 'documents', roles: ['user','head','deputy','admin'], perm: 'documents' },
+  ]},
+  { title: 'Công cụ & Tài nguyên', items: [
+    { path: '/equipment', label: 'Thiết bị', icon: 'equipment', roles: ['head','deputy','admin'], perm: 'equipment' },
+    { path: '/licenses', label: 'License Keys', icon: 'licenses', roles: ['head','deputy','admin'], perm: 'licenses' },
+    { path: '/tools/drawio', label: 'Vẽ sơ đồ', icon: 'drawio', roles: ['user','head','deputy','admin'], perm: 'drawio' },
+    { path: '/formulas/print', label: 'In công thức', icon: 'formulaPrint', roles: ['user','head','deputy','admin'], perm: 'factory-printing' },
+    { path: '/formulas/manage', label: 'Quản lý công thức', icon: 'formulaManage', roles: ['user','head','deputy','admin'], perm: 'formula-management' },
+    { path: '/ncud', label: 'Trợ lý NCUD', icon: 'ncud', roles: ['user','head','deputy','admin'], perm: 'ncud' },
+    { path: '/ncud/bao-cao', label: 'Báo cáo NCUD', icon: 'ncudReports', roles: ['user','head','deputy','admin'], perm: 'ncud' },
+    { path: '/salary-slip', label: 'Phiếu lương', icon: 'salary', roles: ['user','head','deputy','admin'], perm: 'salary' },
+    { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin', roles: ['head','deputy','admin'], perm: 'salary-admin' },
+  ]},
+  { title: 'Hệ thống & Cá nhân', items: [
+    { path: '/devices', label: 'Điện thoại NV', icon: 'devices', roles: ['admin'], perm: 'devices' },
+    { path: '/admin/settings', label: 'Cài đặt', icon: 'settings', roles: ['admin'], perm: 'settings' },
+    { path: '/help', label: 'Trợ giúp', icon: 'help', roles: ['user','head','deputy','admin'], perm: 'help' },
+  ]},
+]
 
 const STATUS_ORDER = ['Cho xu ly', 'Dang xu ly', 'Da xu ly', 'Da huy']
 
@@ -70,10 +127,31 @@ export default function Dashboard() {
   const canViewModule = useCallback((moduleKey) => {
     if (isAdmin) return true
     if (userPerms && userPerms[moduleKey] !== undefined) {
-      return !!userPerms[moduleKey].can_view
+      return !!userPerms[moduleKey]?.can_view
     }
     return true
   }, [isAdmin, userPerms])
+
+  const userName = sessionStorage.getItem('user_name') || sessionStorage.getItem('full_name') || emp?.full_name || userCode || 'Nhân viên'
+  const userDepartment = sessionStorage.getItem('user_department') || emp?.department || ''
+
+  // Lọc module mobile giống menu Layout: admin thấy hết; NCUD chỉ phòng NCUD;
+  // có quyền động thì theo quyền động, chưa có thì theo role tĩnh.
+  const canSeeMobileModule = useCallback((item) => {
+    // Chấm công GPS chỉ hiện trên APK Android / PWA iOS, kể cả admin.
+    if (item.path === '/cham-cong-gps' && !isGpsPlatformAllowed()) return false
+    if (isAdmin) return true
+    if (item.path.startsWith('/ncud')) return userDepartment === 'Nghiên cứu ứng dụng'
+    if (item.path === '/chat' || item.path === '/bot-demo' || item.path === '/help') return true
+    if (item.path === '/admin/settings') return !!userPerms?.attendance?.can_edit
+    if (userPerms && userPerms[item.perm] !== undefined) return !!userPerms[item.perm]?.can_view
+    if (item.path === '/employees' && userPerms) {
+      const pr = userPerms['password-reset']
+      if (pr && (pr.can_view || pr.can_edit)) return true
+      if (userPerms['employees.import']?.can_edit || userPerms['employees.delete']?.can_edit) return true
+    }
+    return item.roles.includes(userRole)
+  }, [isAdmin, userDepartment, userPerms, userRole])
 
   // 2. Hàm load dữ liệu chính sử dụng Async/Await & Promise.all
   const loadData = useCallback(async () => {
@@ -316,6 +394,87 @@ export default function Dashboard() {
   const historyMyReqs = myReqs.filter(r => ['approved', 'rejected', 'cancelled'].includes(r.status))
   const displayReqs = showHistoryReqs ? historyMyReqs : activeMyReqs
 
+  // ── Mobile home (≤767px): hero + số liệu thật + lưới module icon to ──
+  const mobileQuickStats = [
+    { label: 'Ticket chờ', value: isAdmin ? (stats?.pending_tickets ?? 0) : pendingTickets.length, sub: 'Cần xử lý', path: '/tickets', icon: 'tickets' },
+    { label: 'Phê duyệt', value: isAdmin ? (stats?.pending_absences?.total_employees ?? 0) : isHead ? pendingReqs.length : activeMyReqs.length, sub: isAdmin || isHead ? 'Cần xử lý' : 'Đơn của tôi', path: '/approvals', icon: 'approvals' },
+    { label: 'Lịch hôm nay', value: stats?.bookings_today?.length ?? 0, sub: 'Lịch đặt', path: '/bookings', icon: 'bookings' },
+  ]
+  const mobileGroups = MOBILE_GROUPS
+    .map(g => ({ ...g, items: g.items.filter(canSeeMobileModule) }))
+    .filter(g => g.items.length > 0)
+  // Chữ cái đầu avatar profile trong hero (họ + tên), vd "NGUYỄN VĂN TEST" → NT
+  // Không hiện số module trên giao diện (chốt 2026-12-15).
+  const userInitials = userName.trim().split(/\s+/).filter(Boolean)
+    .filter((_, i, arr) => i === 0 || i === arr.length - 1)
+    .map(w => w[0].toUpperCase()).join('') || 'GF'
+
+  const renderMobileHome = () => (
+    <div className="gf-mhome">
+      <section className="gf-mhero">
+        {/* Logo + chuông đưa xuống trong box profile: một thẻ kính duy nhất
+            gồm hàng logo/chuông trên, đường kẻ mờ, hàng profile dưới. */}
+        <div className="gf-mhero-card">
+          <div className="gf-mhero-top">
+            <img src={logoSrc} alt="Golden Farm" className="gf-mhero-logo" />
+            <Link to="/approvals" className="gf-mhero-btn" aria-label="Phê duyệt chờ xử lý">
+              <PhosphorDuotoneIcon name="bell" size={24} />
+              {mobileQuickStats[1].value > 0 && <span className="gf-mhero-badge">{mobileQuickStats[1].value > 99 ? '99+' : mobileQuickStats[1].value}</span>}
+            </Link>
+          </div>
+          <Link to="/profile" className="gf-mprofile" aria-label={`Hồ sơ cá nhân của ${userName}`}>
+            <span className="gf-mprofile-avatar" aria-hidden="true">
+              {userInitials}
+              <span className="gf-mhero-dot" />
+            </span>
+            <span className="gf-mprofile-text">
+              <span className="gf-mprofile-hello">Xin chào,</span>
+              <span className="gf-mprofile-name">{userName}</span>
+              <span className="gf-mprofile-dept">
+                {[userDepartment, userCode ? `NV ${userCode}` : ''].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+            <ChevronRight size={22} strokeWidth={2.2} className="gf-mprofile-chevron" aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+
+      <div className="gf-mstats">
+        {mobileQuickStats.map(q => {
+          return (
+            <Link key={q.label} to={q.path} className="gf-mstat">
+              <span className="gf-mstat-icon"><PhosphorDuotoneIcon name={q.icon} size={26} /></span>
+              <span className="gf-mstat-label">{q.label}</span>
+              <span className="gf-mstat-row">
+                <strong>{q.value}</strong>
+                <em>{q.sub}</em>
+              </span>
+            </Link>
+          )
+        })}
+      </div>
+
+      {mobileGroups.map(group => (
+        <section key={group.title} className="gf-mgroup">
+          <div className="gf-mgroup-head">
+            <h2>{group.title}</h2>
+          </div>
+          <div className="gf-mgrid">
+            {group.items.map(item => {
+              return (
+                <Link key={item.path} to={item.path} className="gf-mtile">
+                  <span className="gf-mtile-icon"><PhosphorDuotoneIcon name={item.icon} size={30} /></span>
+                  <span className="gf-mtile-label">{item.label}</span>
+                </Link>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+
+    </div>
+  )
+
   if (loading) {
     // Tải ẩn: không hiện dòng "Đang tải..." — dữ liệu về đến đâu hiện đến đó.
     return null
@@ -332,12 +491,14 @@ export default function Dashboard() {
     ] : []
 
     return (
-      <div>
+      <div className="gf-dashboard">
         <h1 className="page-title">
           📊 Hệ thống Quản lý GOLDENFARM ICT
         </h1>
 
         {toast && <ToastBox toast={toast} />}
+
+        {renderMobileHome()}
 
         <div className="grid-4">
           {items.map(item => (
@@ -534,13 +695,15 @@ export default function Dashboard() {
 
   // ── 2. USER / HEAD DASHBOARD ──
   return (
-    <div>
+    <div className="gf-dashboard">
       <h1 className="page-title">
         📊 Tổng quan
         {emp && <span className="page-title-sub">— {emp.full_name} ({emp.department})</span>}
       </h1>
 
       {toast && <ToastBox toast={toast} />}
+
+      {renderMobileHome()}
 
       <div style={{ marginBottom: '1.5rem' }}>
         <AnnouncementsBox compact />

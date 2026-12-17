@@ -1,21 +1,22 @@
-﻿import React, { useEffect, useState, useCallback } from 'react'
+import React, { useEffect, useState, useCallback } from 'react'
 import '../styles/shared.css'
 import './TicketsKanban.css'
+import './Tickets.css'
 import {
   getEmployeeByCode, getTickets, createTicket, updateTicket, eventStreamUrl,
 } from '../services/api'
 import { formatDate } from '../utils/date'
-import { Clock, TicketCheck, Search } from 'lucide-react'
+import { Clock, TicketCheck, Search, Plus, ListChecks, Send, CalendarDays } from 'lucide-react'
 
 const statusOpts = ['Cho xu ly', 'Dang xu ly', 'Da xu ly', 'Da huy']
 const statusMap = {
   'Cho xu ly': { label: 'Chờ xử lý', color: '#d97706', bg: '#fef3c7', icon: '⏳' },
-  'Dang xu ly': { label: 'Đang xử lý', color: '#2563eb', bg: '#dbeafe', icon: '⚙️' },
+  'Dang xu ly': { label: 'Đang xử lý', color: '#0e7490', bg: '#ecfeff', icon: '⚙️' },
   'Da xu ly': { label: 'Đã xử lý', color: '#16a34a', bg: '#dcfce7', icon: '✅' },
   'Da huy': { label: 'Đã hủy', color: '#6b7280', bg: '#f3f4f6', icon: '❌' },
 }
 const priorityMap = {
-  'Binh thuong': { label: 'Bình thường', color: '#0a5b35', bg: '#e8f0fe' },
+  'Binh thuong': { label: 'Bình thường', color: '#166534', bg: '#dcfce7' },
   'Quan trong': { label: 'Quan trọng', color: '#d97706', bg: '#fef3c7' },
   'Khan cap': { label: 'Khẩn cấp', color: '#dc2626', bg: '#fef2f2' },
 }
@@ -38,6 +39,7 @@ export default function Tickets() {
   const [priority, setPriority] = useState('Binh thuong')
   const [sending, setSending] = useState(false)
   const [formMsg, setFormMsg] = useState(null)
+  const [mobileTab, setMobileTab] = useState('new')
 
   // Admin filters
   const [fStatus, setFStatus] = useState('Tất cả')
@@ -118,7 +120,8 @@ export default function Tickets() {
         description: desc.trim(), priority, employee_code: userCode,
       })
       setTitle(''); setDesc(''); setPriority('Binh thuong')
-      setFormMsg({ type: 'success', text: '✅ Gửi yêu cầu thành công!' })
+      setFormMsg({ type: 'success', text: 'Gửi yêu cầu thành công!' })
+      setMobileTab('mine')
       setTimeout(() => setFormMsg(null), 3000)
       loadTickets()
     } catch { setFormMsg({ type: 'error', text: 'Lỗi kết nối' }) }
@@ -329,12 +332,12 @@ export default function Tickets() {
 
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <button onClick={handleReply} style={{
-                    padding: '0.45rem 1.25rem', background: '#2563eb', color: '#fff',
+                    padding: '0.45rem 1.25rem', background: '#0a5b35', color: '#fff',
                     border: 'none', borderRadius: 8, fontWeight: 600, fontSize: '0.82rem',
                     cursor: 'pointer', fontFamily: 'inherit', transition: 'all 0.2s ease',
                   }}
-                    onMouseOver={e => e.target.style.background = '#1d4ed8'}
-                    onMouseOut={e => e.target.style.background = '#2563eb'}
+                    onMouseOver={e => e.target.style.background = '#084729'}
+                    onMouseOut={e => e.target.style.background = '#0a5b35'}
                   >💾 Lưu phản hồi</button>
                   <button onClick={() => setSelectedTicket(null)} style={{
                     padding: '0.45rem 1rem', background: '#f1f5f9', color: '#475569',
@@ -351,80 +354,120 @@ export default function Tickets() {
   }
 
   // ── USER VIEW ──
+  const openCount = myTickets.filter(t => t.status === 'Cho xu ly' || t.status === 'Dang xu ly').length
+  const doneCount = myTickets.filter(t => t.status === 'Da xu ly').length
   return (
     <div className="ticket-user-wrapper">
-      <h1 className="ticket-user-title">🎫 Hệ thống Yêu cầu Hỗ trợ</h1>
+      <header className="ticket-user-header">
+        <div className="ticket-user-heading">
+          <span className="ticket-user-icon" aria-hidden="true"><TicketCheck size={22} /></span>
+          <div>
+            <h1 className="ticket-user-title">Yêu cầu hỗ trợ</h1>
+            <p className="ticket-user-subtitle">Gửi yêu cầu IT và theo dõi tiến độ xử lý</p>
+          </div>
+        </div>
+        <div className="ticket-user-summary" aria-label="Tóm tắt yêu cầu">
+          <span><strong>{myTickets.length}</strong> tổng</span>
+          <span><strong>{openCount}</strong> đang chờ</span>
+          <span><strong>{doneCount}</strong> đã xong</span>
+        </div>
+      </header>
+
+      <div className="ticket-mobile-tabs" role="tablist" aria-label="Yêu cầu hỗ trợ">
+        <button type="button" role="tab" aria-selected={mobileTab === 'new'}
+          className={mobileTab === 'new' ? 'active' : ''} onClick={() => setMobileTab('new')}>
+          <Plus size={18} /> Gửi mới
+        </button>
+        <button type="button" role="tab" aria-selected={mobileTab === 'mine'}
+          className={mobileTab === 'mine' ? 'active' : ''} onClick={() => setMobileTab('mine')}>
+          <ListChecks size={18} /> Của tôi{myTickets.length > 0 ? ` (${myTickets.length})` : ''}
+        </button>
+      </div>
+
       <div className="ticket-user-layout">
-        <div className="ticket-form-card">
-          <h2 className="ticket-section-title">📝 Gửi yêu cầu mới</h2>
+        <section className={`ticket-form-card ${mobileTab !== 'new' ? 'ticket-mobile-hidden' : ''}`} aria-label="Gửi yêu cầu mới">
+          <h2 className="ticket-section-title">Gửi yêu cầu mới</h2>
           {emp && <div className="ticket-emp-info">
-            Gửi bởi: <strong>{emp.full_name}</strong> — {emp.department}
+            Gửi bởi: <strong>{emp.full_name}</strong>{emp.department ? ` — ${emp.department}` : ''}
           </div>}
           {formMsg && (
-            <div className={`ticket-form-msg ${formMsg.type}`}>
+            <div className={`ticket-form-msg ${formMsg.type}`} role="status">
               {formMsg.text}
             </div>
           )}
-          <form onSubmit={handleCreate}>
-            <input type="text" placeholder="Tiêu đề *" value={title}
-              onChange={e => setTitle(e.target.value)}
+          <form onSubmit={handleCreate} className="ticket-form">
+            <label className="ticket-field-label" htmlFor="ticket-title">Tiêu đề <span aria-hidden="true">*</span></label>
+            <input id="ticket-title" type="text" placeholder="Ví dụ: Không in được phiếu" value={title}
+              onChange={e => setTitle(e.target.value)} autoComplete="off"
               className="ticket-input" />
-            <textarea placeholder="Mô tả chi tiết..." value={desc}
-              onChange={e => setDesc(e.target.value)} rows={4}
+            <label className="ticket-field-label" htmlFor="ticket-desc">Mô tả chi tiết</label>
+            <textarea id="ticket-desc" placeholder="Mô tả lỗi, thời điểm xảy ra, máy/phòng liên quan..." value={desc}
+              onChange={e => setDesc(e.target.value)} rows={3}
               className="ticket-textarea" />
-            <select value={priority} onChange={e => setPriority(e.target.value)}
-              className="ticket-select">
+            <span className="ticket-field-label" id="ticket-priority-label">Mức độ ưu tiên</span>
+            <div className="ticket-priority-segments" role="group" aria-labelledby="ticket-priority-label">
+              {Object.entries(priorityMap).map(([k, v]) => (
+                <button key={k} type="button" aria-pressed={priority === k}
+                  className={priority === k ? 'active' : ''} onClick={() => setPriority(k)}>
+                  {v.label}
+                </button>
+              ))}
+            </div>
+            <select aria-labelledby="ticket-priority-label" value={priority} onChange={e => setPriority(e.target.value)}
+              className="ticket-select ticket-priority-select">
               {Object.entries(priorityMap).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
             <button type="submit" disabled={sending} className="ticket-submit-btn">
-              {sending ? 'Đang gửi...' : '📤 Gửi yêu cầu'}
+              <Send size={18} aria-hidden="true" /> {sending ? 'Đang gửi...' : 'Gửi yêu cầu'}
             </button>
           </form>
-        </div>
+        </section>
 
-        <div className="ticket-list-wrapper">
-          <h2 className="ticket-section-title">
-            📋 Ticket của tôi
-            {myTickets.length > 0 && <span className="ticket-count-badge"> ({myTickets.length})</span>}
+        <section className={`ticket-list-wrapper ${mobileTab !== 'mine' ? 'ticket-mobile-hidden' : ''}`} aria-label="Ticket của tôi">
+          <h2 className="ticket-section-title ticket-list-title">
+            Ticket của tôi
+            {myTickets.length > 0 && <span className="ticket-count-badge">{myTickets.length}</span>}
           </h2>
           {loading ? <p className="ticket-loading">Đang tải...</p>
           : myTickets.length === 0 ? (
-            <div className="ticket-empty">Bạn chưa gửi yêu cầu nào.</div>
+            <div className="ticket-empty">
+              <TicketCheck size={28} aria-hidden="true" />
+              <strong>Chưa có yêu cầu nào</strong>
+              <span>Khi cần hỗ trợ, gửi yêu cầu mới để IT tiếp nhận.</span>
+            </div>
           ) : myTickets.map(t => {
             const st = statusMap[t.status] || {}
             const pr = priorityMap[t.priority] || {}
             return (
-              <div key={t.id} className="ticket-card">
-                <div className="ticket-card-header">
-                  <div className="ticket-card-title">#{t.id} — {t.title}</div>
+              <article key={t.id} className="ticket-card">
+                <div className="ticket-card-top">
+                  <span className="ticket-card-id">#{t.id}</span>
                   <div className="ticket-card-tags">
                     <span className="tag" style={{ background: pr.bg, color: pr.color }}>{pr.label}</span>
                     <span className="tag" style={{ background: st.bg, color: st.color }}>{st.label}</span>
                   </div>
                 </div>
+                <h3 className="ticket-card-title">{t.title}</h3>
                 <div className="ticket-card-date">
-                  📅 {formatDate(t.created_at)}
+                  <CalendarDays size={15} aria-hidden="true" /> {formatDate(t.created_at)}
                 </div>
                 {t.description && (
                   <div className="ticket-card-desc">{t.description}</div>
                 )}
                 {t.resolution && (
                   <div className="ticket-card-resolution">
-                    <div className="ticket-card-res-title">
-                      📝 Phản hồi từ IT:
-                    </div>
+                    <div className="ticket-card-res-title">Phản hồi từ IT</div>
                     <div className="ticket-card-res-body">{t.resolution}</div>
                   </div>
                 )}
                 {t.status === 'Da xu ly' && !t.resolution && (
-                  <div className="ticket-card-resolved-msg">✅ Yêu cầu đã được xử lý.</div>
+                  <div className="ticket-card-resolved-msg">Yêu cầu đã được xử lý.</div>
                 )}
-              </div>
+              </article>
             )
           })}
-        </div>
+        </section>
       </div>
     </div>
   )
 }
-

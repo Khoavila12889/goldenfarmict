@@ -24,7 +24,10 @@ export default function BookingGrid({
   const [hoveredCol, setHoveredCol] = useState(null)
   const autoScrolled = useRef(false)
 
-  const isToday = filterDate === new Date().toISOString().slice(0, 10)
+  const isToday = filterDate === (() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })()
 
   useEffect(() => {
     const header = headerRef.current
@@ -131,7 +134,7 @@ export default function BookingGrid({
 
   return (
     <div className="bk-grid-wrapper" ref={gridRef}>
-      <div style={{ position: 'relative', width: '100%', minWidth: TIME_WIDTH + filteredResources.length * 120, minHeight: TOTAL_SLOTS * SLOT_HEIGHT + 40 }}>
+      <div className="bk-grid-inner" style={{ position: 'relative', width: '100%', minWidth: TIME_WIDTH + filteredResources.length * 120, minHeight: TOTAL_SLOTS * SLOT_HEIGHT + 40, '--bk-cols': filteredResources.length }}>
         <div className="bk-grid-header" ref={headerRef}>
           <div className="bk-time-header">Giờ</div>
           {filteredResources.map((r, i) => (

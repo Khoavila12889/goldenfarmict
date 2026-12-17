@@ -1,5 +1,5 @@
-import React from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import React, { useEffect } from 'react'
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Employees from './pages/Employees'
@@ -14,10 +14,8 @@ import SalarySlip from './pages/SalarySlip'
 import SalarySlipAdmin from './pages/SalarySlipAdmin'
 import Documents from './pages/Documents'
 import Profile from './pages/Profile'
-import Permissions from './pages/Permissions'
 import Todos from './pages/Todos'
 import HelpPage from './pages/HelpPage'
-import MonitorPage from './pages/MonitorPage'
 import Devices from './pages/Devices'
 import Chat from './pages/Chat'
 import MailPage from './pages/Mail'
@@ -28,13 +26,17 @@ import FactoryPrinting from './pages/FactoryPrinting'
 import FormulaManagement from './pages/FormulaManagement'
 import Ncud from './pages/Ncud'
 import NcudShare from './pages/NcudShare'
-import AdminBackups from './pages/AdminBackups'
+import NcudWorkReport from './pages/NcudWorkReport'
+import AdminSettings from './pages/AdminSettings'
 import Orders from './pages/Orders'
 import Reports from './pages/Reports'
 import WaRecords from './pages/WaRecords'
 import ZaloRecords from './pages/ZaloRecords'
 import Attendance from './pages/Attendance'
+import GpsAttendance from './pages/GpsAttendance'
+import BotDemo from './pages/BotDemo'
 import Layout from './components/Layout'
+import AppErrorBoundary from './components/AppErrorBoundary'
 
 function ProtectedRoute({ children }) {
   const token = sessionStorage.getItem('token')
@@ -61,6 +63,15 @@ function StrictAdminRoute({ children }) {
   return sessionStorage.getItem('user_role') === 'admin' ? children : <Navigate to="/" replace />
 }
 
+// Cài đặt: admin thấy toàn bộ; người có attendance.can_edit vào được để xem
+// tổng hợp Chấm công GPS (các mục admin khác ẩn + API server vẫn khóa).
+function SettingsRoute({ children }) {
+  if (sessionStorage.getItem('user_role') === 'admin') return children
+  let perms = {}
+  try { perms = JSON.parse(sessionStorage.getItem('user_permissions') || '{}') } catch (_) {}
+  return perms.attendance?.can_edit ? children : <Navigate to="/" replace />
+}
+
 function NcudRoute({ children }) {
   const role = sessionStorage.getItem('user_role')
   const dept = sessionStorage.getItem('user_department')
@@ -73,8 +84,35 @@ function LoginGuard() {
   return token ? <Navigate to="/" replace /> : <Login />
 }
 
+// Chuyển trang luôn về đầu trang: trước đây vị trí cuộn của Dashboard
+// (danh sách module dài) bị giữ nguyên nên header trang đích (vd bộ
+// chọn tháng Phiếu lương) trôi lên dưới topbar, người dùng không thấy.
+// Chấm công GPS có boundary riêng: lỗi render/map/geolocation trong module
+// chỉ hiện trạng thái thử lại của module, không sập toàn app (2026-12-16).
+function GpsRoute() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  return (
+    <AppErrorBoundary
+      scope="gps-attendance"
+      resetKey={location.pathname}
+      onGoDashboard={() => navigate('/', { replace: true })}
+    >
+      <GpsAttendance />
+    </AppErrorBoundary>
+  )
+}
+
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  return null
+}
+
 export default function App() {
   return (
+    <>
+    <ScrollToTop />
     <Routes>
       <Route path="/login" element={<LoginGuard />} />
       <Route path="/s/:token" element={<PublicSharePage />} />
@@ -103,9 +141,10 @@ export default function App() {
         <Route path="documents" element={<Documents />} />
         <Route path="profile" element={<Profile />} />
         <Route path="devices" element={<AdminRoute><Devices /></AdminRoute>} />
-        <Route path="permissions" element={<AdminRoute><Permissions /></AdminRoute>} />
-        <Route path="monitor" element={<AdminRoute><MonitorPage /></AdminRoute>} />
-        <Route path="admin/backups" element={<StrictAdminRoute><AdminBackups /></StrictAdminRoute>} />
+        <Route path="permissions" element={<StrictAdminRoute><Navigate to="/admin/settings?tab=permissions" replace /></StrictAdminRoute>} />
+        <Route path="monitor" element={<StrictAdminRoute><Navigate to="/admin/settings?tab=monitor" replace /></StrictAdminRoute>} />
+        <Route path="admin/backups" element={<StrictAdminRoute><Navigate to="/admin/settings?tab=backups" replace /></StrictAdminRoute>} />
+        <Route path="admin/settings" element={<SettingsRoute><AdminSettings /></SettingsRoute>} />
         <Route path="help" element={<HelpPage />} />
         <Route path="chat" element={<Chat />} />
         <Route path="mail" element={<AdminRoute requiredModule="mail"><MailPage /></AdminRoute>} />
@@ -114,12 +153,16 @@ export default function App() {
         <Route path="formulas/print" element={<AdminRoute requiredModule="factory-printing"><FactoryPrinting /></AdminRoute>} />
         <Route path="formulas/manage" element={<AdminRoute requiredModule="formula-management"><FormulaManagement /></AdminRoute>} />
         <Route path="ncud" element={<NcudRoute><Ncud /></NcudRoute>} />
+        <Route path="ncud/bao-cao" element={<NcudRoute><NcudWorkReport /></NcudRoute>} />
         <Route path="reports" element={<AdminRoute requiredModule="reports"><Reports /></AdminRoute>} />
         <Route path="wa-records" element={<AdminRoute requiredModule="wa-records"><WaRecords /></AdminRoute>} />
         <Route path="zalo-records" element={<AdminRoute requiredModule="zalo-records"><ZaloRecords /></AdminRoute>} />
         <Route path="attendance" element={<AdminRoute requiredModule="attendance"><Attendance /></AdminRoute>} />
+        <Route path="cham-cong-gps" element={<GpsRoute />} />
+        <Route path="bot-demo" element={<BotDemo />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   )
 }

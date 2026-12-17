@@ -21,6 +21,7 @@ import io
 import zipfile
 import tempfile
 from datetime import datetime
+from typing import Optional
 from urllib.parse import quote
 from fastapi import APIRouter, Query, Request, HTTPException
 from pydantic import BaseModel
@@ -44,6 +45,10 @@ from .documents import (
     _browse_smb,
     _browse_ftp,
     _browse_gdrive,
+    _browse_entries_cached,
+    _serve_thumbnail,
+    _stream_storage_file,
+    _head_storage_file,
     _is_hidden_system_name,
 )
 
@@ -181,36 +186,23 @@ def _resolve_file_meta(cfg, file_path: str) -> str:
     return os.path.basename(file_path)
 
 
-def _build_public_stream(cfg, file_path: str, file_id: str, filename: str, disposition: str = 'inline'):
-    """Download file bytes (server-side auth) and return a StreamingResponse.
-
-    `disposition` is 'inline' (preview / OnlyOffice server-to-server fetch,
-    only needs the 'view' permission) or 'attachment' (saving a copy, needs
-    the 'download' permission).
-    """
-    ext = filename.rsplit('.', 1)[-1].lower() if '.' in filename else ''
-    mime_type = _OO_MIME.get(ext)
-    if not mime_type:
-        import mimetypes
-        mime_type, _ = mimetypes.guess_type(filename)
-    if not mime_type:
-        mime_type = 'application/octet-stream'
-
-    data = _get_file_bytes(cfg, file_path, file_id)
-
-    safe_name = filename.encode('ascii', 'ignore').decode('ascii') or 'document'
-    cd = f"{disposition}; filename=\"{safe_name}\"; filename*=UTF-8''{quote(filename)}"
-
-    from fastapi.responses import StreamingResponse
-    return StreamingResponse(
-        io.BytesIO(data),
-        media_type=mime_type,
-        headers={
-            "Content-Disposition": cd,
-            "Content-Length": str(len(data)),
-            "Access-Control-Allow-Origin": "*",
-            "X-Content-Type-Options": "nosniff",
-        }
+def _build_public_stream(
+    cfg,
+    file_path: str,
+    file_id: str,
+    filename: str,
+    disposition: str = 'inline',
+    range_header: Optional[str] = None,
+):
+    """Stream file directly from storage with Range/206 and RFC 5987 Content-Disposition."""
+    return _stream_storage_file(
+        cfg,
+        file_path,
+        file_id=file_id,
+        filename_override=filename,
+        inline=(disposition == 'inline'),
+        range_header=range_header,
+        extra_headers={"Access-Control-Allow-Origin": "*"},
     )
 
 
@@ -466,7 +458,7 @@ def share_contents(
             current = path or root_id
             if not _gdrive_folder_within(cfg, root_id, current):
                 raise HTTPException(403, "Thư mục nằm ngoài phạm vi chia sẻ")
-            entries = _browse_gdrive(cfg, current)
+            entries = _browse_entries_cached(cfg, current)
             for e in entries:
                 e['path'] = e['id']  # navigation uses the Drive id
         else:
@@ -474,10 +466,7 @@ def share_contents(
             current = _norm_path(path) if path else root
             if not _path_within(root, current):
                 raise HTTPException(403, "Thư mục nằm ngoài phạm vi chia sẻ")
-            if cfg['type'] == 'ftp':
-                entries = _browse_ftp(cfg, current)
-            else:
-                entries = _browse_smb(cfg, current)
+            entries = _browse_entries_cached(cfg, current)
             for e in entries:
                 e['path'] = _norm_path(os.path.join(current, e['name']))
     except HTTPException:
@@ -654,29 +643,24 @@ def share_archive(
     )
 
 
-@router.get("/shares/{share_token}/download")
-def share_download(
+def _resolve_share_download_target(
     share_token: str,
-    token: str = Query(''),
-    user_code: str = Query(''),
-    user_role: str = Query('user'),
-    file_path: str = Query(''),
-    file_id: str = Query(''),
-    file_name: str = Query(''),
-    disposition: str = Query('inline'),
+    token: str,
+    user_code: str,
+    user_role: str,
+    file_path: str,
+    file_id: str,
+    file_name: str,
+    disposition: str,
 ):
     share = _get_share_by_token(share_token)
     if _is_expired(share.get('expires_at', '')):
         raise HTTPException(403, "Link chia sẻ đã hết hạn")
-    # Preview/serving (inline) only needs the baseline 'view' permission;
-    # saving a copy (attachment) requires the 'download' permission.
     if disposition != 'inline' and 'download' not in _parse_permissions(share):
         raise HTTPException(403, "Link chia sẻ này không cho phép tải xuống")
 
     payload = _verify_doc_token(token) if token else None
 
-    # PUBLIC -> anyone. ALL/DEPT/USER -> valid session OR valid signed download token
-    # (the signed token lets OnlyOffice Document Server fetch server-to-server).
     if share['share_type'] != 'PUBLIC':
         authorized = False
         if payload and payload.get('share_token') == share_token:
@@ -693,9 +677,6 @@ def share_download(
         raise HTTPException(404, "Storage config không tồn tại")
 
     if share.get('item_type', 'file') == 'folder':
-        # The child file is pinned either by explicit query params
-        # (file_path/file_id/file_name from document.url) or by the signed
-        # download token — works identically for PUBLIC/ALL/DEPT.
         if not file_path and payload and payload.get('file_path'):
             file_path = payload['file_path']
             file_id = file_id or payload.get('file_id', '')
@@ -707,7 +688,78 @@ def share_download(
         resolved_id = share.get('file_id', '')
         filename = share.get('file_name') or os.path.basename(share['file_path'])
 
-    return _build_public_stream(cfg, abs_path, resolved_id, filename, disposition)
+    return cfg, abs_path, resolved_id, filename
+
+
+@router.get("/shares/{share_token}/download")
+def share_download(
+    request: Request,
+    share_token: str,
+    token: str = Query(''),
+    user_code: str = Query(''),
+    user_role: str = Query('user'),
+    file_path: str = Query(''),
+    file_id: str = Query(''),
+    file_name: str = Query(''),
+    disposition: str = Query('inline'),
+):
+    cfg, abs_path, resolved_id, filename = _resolve_share_download_target(
+        share_token, token, user_code, user_role, file_path, file_id, file_name, disposition
+    )
+    return _build_public_stream(
+        cfg, abs_path, resolved_id, filename, disposition, range_header=request.headers.get('range')
+    )
+
+
+@router.head("/shares/{share_token}/download")
+def share_head_download(
+    share_token: str,
+    token: str = Query(''),
+    user_code: str = Query(''),
+    user_role: str = Query('user'),
+    file_path: str = Query(''),
+    file_id: str = Query(''),
+    file_name: str = Query(''),
+    disposition: str = Query('inline'),
+):
+    cfg, abs_path, resolved_id, filename = _resolve_share_download_target(
+        share_token, token, user_code, user_role, file_path, file_id, file_name, disposition
+    )
+    return _head_storage_file(
+        cfg,
+        abs_path,
+        file_id=resolved_id,
+        filename_override=filename,
+        inline=(disposition == 'inline'),
+        extra_headers={"Access-Control-Allow-Origin": "*"},
+    )
+
+
+@router.get("/shares/{share_token}/thumbnail")
+def share_thumbnail(
+    request: Request,
+    share_token: str,
+    token: str = Query(''),
+    user_code: str = Query(''),
+    user_role: str = Query('user'),
+    file_path: str = Query(''),
+    file_id: str = Query(''),
+    file_name: str = Query(''),
+    size: int = Query(400),
+    thumb_link: str = Query(''),
+):
+    cfg, abs_path, resolved_id, filename = _resolve_share_download_target(
+        share_token, token, user_code, user_role, file_path, file_id, file_name, 'inline'
+    )
+    thumb_path = filename if (cfg['type'] == 'gdrive' and '.' in filename) else abs_path
+    return _serve_thumbnail(
+        cfg,
+        thumb_path,
+        file_id=resolved_id,
+        size=size,
+        thumb_link=thumb_link,
+        if_none_match=request.headers.get('if-none-match', ''),
+    )
 
 
 @router.get("/shares/{share_token}/onlyoffice/config")

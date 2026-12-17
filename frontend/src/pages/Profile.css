@@ -281,3 +281,22 @@ form:last-child .pf-submit {
   .pf-card { padding: 1rem; }
   .module-header { margin-bottom: 0.75rem; padding-bottom: 0.5rem; }
 }
+
+/* Đăng xuất (2026-12-15): mobile bỏ drawer nên nút nằm ở Tài khoản */
+.pf-logout {
+  display: flex; align-items: center; justify-content: center; gap: 0.5rem;
+  width: 100%; min-height: 52px; margin-top: 1.5rem;
+  background: #fff; color: #b91c1c;
+  border: 1.5px solid #fecaca; border-radius: 12px;
+  font-size: 0.95rem; font-weight: 700; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pf-logout:hover { background: #fef2f2; }
+.pf-logout:active { background: #fee2e2; }
+
+/* Góp ý trong Tài khoản: chỉ mobile ≤767px (desktop giữ nút góc dưới phải) */
+.pf-feedback { display: none; }
+@media (max-width: 767px) {
+  .pf-feedback { display: block; margin-top: 1.25rem; }
+  .pf-logout { margin-top: 0.75rem; }
+}

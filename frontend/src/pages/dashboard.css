@@ -699,3 +699,173 @@
   .stat-card { padding: 0.75rem; }
   .kcard, .admin-card, .ticket-card { padding: 0.75rem; }
 }
+
+/* =========================================
+   DASHBOARD MOBILE HOME — 2026-12-15
+   Chỉ ≤767px theo mẫu anh gửi. Desktop ≥768px giữ nguyên:
+   .gf-mhome ẩn hẳn, không sửa rule desktop nào ở trên.
+========================================= */
+.gf-mhome { display: none; }
+
+@media (max-width: 767px) {
+  .gf-dashboard { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .gf-dashboard > .page-title { display: none; }
+  .gf-dashboard > .grid-4 { display: none; }
+
+  .gf-mhome {
+    display: block;
+    margin: -0.5rem -0.5rem 1.25rem;
+    padding: 0 14px;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+
+  /* Hero = header app duy nhất của dashboard mobile (Layout ẩn topbar
+     chung ở route / ≤767px). Logo + chuông đưa xuống trong box profile:
+     một thẻ kính duy nhất, lề thẳng hàng với thẻ số liệu/nhóm module
+     bên dưới (14px). padding-top cộng safe-area vì hero chạm đỉnh màn. */
+  .gf-mhero {
+    margin: 0 -14px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 52px;
+    background: linear-gradient(165deg, #0d6b3f 0%, #0a5b35 55%, #084729 100%);
+    border-radius: 0 0 28px 28px;
+    color: #fff;
+  }
+  .gf-mhero-card {
+    background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 22px;
+    padding: 12px 12px 6px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 12px 28px rgba(4,47,30,0.22);
+  }
+  .gf-mhero-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 2px 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.14);
+  }
+  .gf-mhero-logo {
+    height: 36px; width: auto; aspect-ratio: 640 / 346;
+    object-fit: contain; display: block;
+    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.25));
+  }
+  .gf-mhero-btn {
+    position: relative; flex-shrink: 0;
+    width: 44px; height: 44px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; text-decoration: none;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.22);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .gf-mhero-btn:active { background: rgba(255,255,255,0.24); }
+  .gf-mhero-badge {
+    position: absolute; top: -4px; right: -4px;
+    min-width: 20px; height: 20px; padding: 0 5px;
+    border-radius: 999px; background: #dc2626; color: #fff;
+    font-size: 11px; font-weight: 700; line-height: 20px; text-align: center;
+    border: 2px solid #0a5b35;
+  }
+  .gf-mhero-dot {
+    position: absolute; right: 1px; bottom: 1px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: #4ade80; border: 2px solid #0a5b35;
+  }
+  /* Hàng profile trong cùng box với logo/chuông: avatar chữ cái +
+     chào/tên/phòng ban, bấm vào /profile. Không hộp riêng nữa (tránh
+     hộp trong hộp), chỉ vùng chạm ≥64px, chữ trắng trên nền brand. */
+  .gf-mprofile {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 2px 8px; min-height: 64px;
+    border-radius: 16px; text-decoration: none; color: #fff;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .gf-mprofile:active { background: rgba(255,255,255,0.12); }
+  .gf-mprofile-avatar {
+    position: relative; flex-shrink: 0;
+    width: 50px; height: 50px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(150deg, #12965a 0%, #084729 100%);
+    border: 2px solid #7ed957;
+    font-size: 18px; font-weight: 800; letter-spacing: 0.02em; color: #fff;
+  }
+  .gf-mprofile-text {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; gap: 1px;
+  }
+  .gf-mprofile-hello { font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.85); line-height: 1.3; }
+  .gf-mprofile-name {
+    font-size: 18px; font-weight: 800; line-height: 1.25; color: #fff;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .gf-mprofile-dept {
+    font-size: 12.5px; font-weight: 500; line-height: 1.35; color: rgba(255,255,255,0.85);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .gf-mprofile-chevron { flex-shrink: 0; color: rgba(255,255,255,0.75); }
+
+  /* 3 thẻ số liệu nổi chồng lên hero */
+  .gf-mstats {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    margin: -36px 0 20px; position: relative; z-index: 1;
+  }
+  .gf-mstat {
+    background: #fff; border-radius: 18px; padding: 14px 12px 12px;
+    text-decoration: none; color: #0f172a; min-height: 104px;
+    box-shadow: 0 10px 24px rgba(8,71,41,0.14);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .gf-mstat-icon {
+    width: 40px; height: 40px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    background: #e7f3ea; color: #0a5b35;
+  }
+  .gf-phosphor-duotone { display: block; flex-shrink: 0; }
+  .gf-mstat-label { font-size: 13px; font-weight: 600; color: #475569; line-height: 1.2; }
+  .gf-mstat-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .gf-mstat-row strong { font-size: 26px; font-weight: 800; line-height: 1; color: #0b3d24; }
+  .gf-mstat-row em {
+    font-style: normal; font-size: 11px; font-weight: 600; color: #0a5b35;
+    background: #e8f5e9; border-radius: 999px; padding: 2px 7px; white-space: nowrap;
+  }
+
+  /* Nhóm module: thẻ trắng 1 cấp, tile trong suốt, icon to rõ */
+  .gf-mgroup {
+    background: #fff; border-radius: 20px;
+    padding: 16px 8px 10px; margin-bottom: 18px;
+    box-shadow: 0 4px 16px rgba(15,23,42,0.06);
+  }
+  .gf-mgroup-head {
+    display: flex; align-items: baseline;
+    padding: 0 8px 10px;
+  }
+  .gf-mgroup-head h2 { margin: 0; font-size: 17px; font-weight: 800; color: #0b3d24; }
+  .gf-mgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 2px; }
+  .gf-mtile {
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    padding: 8px 2px 10px; min-height: 96px;
+    text-decoration: none; border-radius: 16px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .gf-mtile:active { background: #eef6f1; }
+  .gf-mtile-icon {
+    width: 56px; height: 56px; border-radius: 17px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #e7f3ea; color: #0a5b35;
+  }
+  .gf-mtile-label {
+    font-size: 12.5px; font-weight: 600; line-height: 1.25; color: #1e293b;
+    text-align: center; max-width: 100%;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  /* Phosphor Duotone 2026-12-15: một họ icon, một tint brand nhẹ như
+     8 mẫu anh chốt; phân biệt bằng hình + nhãn, không màu chói từng ô. */
+
+  .gf-mhome a:focus-visible {
+    outline: 3px solid #7ed957; outline-offset: 2px;
+  }
+
+  /* Thanh đáy mobile: Layout.jsx render toàn app (thay drawer) */
+
+  @media (prefers-reduced-motion: reduce) {
+    .gf-mhome * { transition: none !important; animation: none !important; }
+  }
+}

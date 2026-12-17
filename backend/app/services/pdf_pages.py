@@ -105,13 +105,23 @@ def convert_pdf_to_webp(pdf_path: str, doc_id: str, base: str = PAGES_BASE) -> d
     return manifest
 
 
-def _convert_job(key: tuple, pdf_path: str):
+def _remove_file_quiet(path: str):
+    try:
+        if path and os.path.isfile(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def _convert_job(key: tuple, pdf_path: str, cleanup_source: bool = False):
     base, doc_id = key
     lock = _lock_for(key)
     with lock:
         if read_manifest(doc_id, base):
             with _locks_guard:
                 _pending.discard(key)
+            if cleanup_source:
+                _remove_file_quiet(pdf_path)
             return
         try:
             m = convert_pdf_to_webp(pdf_path, doc_id, base)
@@ -120,23 +130,92 @@ def _convert_job(key: tuple, pdf_path: str):
             log.warning(f"[PDF→WebP] {base} {doc_id} thất bại: {e}")
             shutil.rmtree(_doc_dir(doc_id, base), ignore_errors=True)
         finally:
+            if cleanup_source:
+                _remove_file_quiet(pdf_path)
             with _locks_guard:
                 _pending.discard(key)
 
 
-def schedule_source(pdf_path: str, doc_id: str, base: str = PAGES_BASE) -> bool:
+def schedule_source(pdf_path: str, doc_id: str, base: str = PAGES_BASE, cleanup_source: bool = False) -> bool:
     """Hàng đợi convert nền cho 1 file PDF bất kỳ. Trả về True nếu đã/đang xử lý."""
     key = (os.path.realpath(base), doc_id)
     if not pdf_path or not os.path.exists(pdf_path):
         return False
     if read_manifest(doc_id, base):
+        if cleanup_source:
+            _remove_file_quiet(pdf_path)
         return True
     with _locks_guard:
         if key in _pending:
             return True
         _pending.add(key)
-    _executor.submit(_convert_job, key, pdf_path)
+    _executor.submit(_convert_job, key, pdf_path, cleanup_source)
     return True
+
+
+def prune_doc_pages_cache(
+    base: str = DOC_PAGES_BASE,
+    max_bytes: int = 500 * 1024 * 1024,
+    max_age_days: int = 30,
+) -> dict:
+    """Dọn cache PDF→WebP tạm (_src quá 2h và thư mục doc_id cũ/vượt hạn mức)."""
+    if not base or not os.path.isdir(base):
+        return {"removed_src": 0, "removed_dirs": 0}
+    now = time.time()
+    removed_src = 0
+    removed_dirs = 0
+
+    src_dir = os.path.join(base, '_src')
+    if os.path.isdir(src_dir):
+        for fn in os.listdir(src_dir):
+            p = os.path.join(src_dir, fn)
+            try:
+                if os.path.isfile(p) and (now - os.stat(p).st_mtime) > 7200:
+                    os.remove(p)
+                    removed_src += 1
+            except OSError:
+                pass
+
+    max_age_sec = max(1, int(max_age_days)) * 86400
+    entries = []
+    for name in os.listdir(base):
+        if name == '_src':
+            continue
+        d = os.path.join(base, name)
+        if not os.path.isdir(d):
+            continue
+        try:
+            dir_stat = os.stat(d)
+            mtime = dir_stat.st_mtime
+            total_sz = 0
+            for root_d, _, files in os.walk(d):
+                for fn in files:
+                    try:
+                        fst = os.stat(os.path.join(root_d, fn))
+                        total_sz += fst.st_size
+                        if fst.st_mtime > mtime:
+                            mtime = fst.st_mtime
+                    except OSError:
+                        pass
+            if (now - mtime) > max_age_sec:
+                shutil.rmtree(d, ignore_errors=True)
+                removed_dirs += 1
+            else:
+                entries.append((mtime, total_sz, d))
+        except OSError:
+            pass
+
+    total_bytes = sum(item[1] for item in entries)
+    if total_bytes > max_bytes:
+        entries.sort(key=lambda x: x[0])  # cũ nhất trước
+        for _, sz, d in entries:
+            if total_bytes <= max_bytes:
+                break
+            shutil.rmtree(d, ignore_errors=True)
+            total_bytes -= sz
+            removed_dirs += 1
+
+    return {"removed_src": removed_src, "removed_dirs": removed_dirs}
 
 
 def schedule_pdf_pages(stored_name: str) -> Optional[str]:

@@ -4,20 +4,33 @@ import {
   MessageCircle, User as UserIcon, Paperclip, RefreshCw, ArrowLeft,
   FileText, FileSpreadsheet, File as FileIcon, Download, ExternalLink,
   Building2, Pencil, Trash2, Settings, Crown, UserPlus, Pin, PinOff, ChevronUp,
-  Archive, RotateCcw, Upload,
+  Archive, RotateCcw, Upload, Camera, MonitorUp, Smile, Reply, Forward, Undo2, CheckSquare, Square, Heart,
+  MoreHorizontal, Mic, EyeOff, MapPin, AlarmClock, Zap, ContactRound, FolderOpen, Copy, Info, Save, Image as ImageIcon, Check,
 } from 'lucide-react'
 import {
   getChatRooms, getChatMessages, createChatRoom, uploadChatFile, getChatContacts, chatWebSocketUrl,
   getChatRoomMembers, renameChatRoom, deleteChatRoom, addChatRoomMembers, removeChatRoomMember,
   getChatPinnedMessages, pinChatMessage, unpinChatMessage, getChatOnline,
   previewChatArchive, createChatArchive, getChatArchives, restoreChatArchive, downloadChatArchive,
-  uploadChatArchive, deleteChatArchive, chatFileUrl,
+  uploadChatArchive, deleteChatArchive, chatFileUrl, recallChatMessage, reactChatMessage,
+  forwardChatMessages, searchChatMessages, markChatRoomRead, hideChatRoom, deleteChatConversation,
 } from '../services/api'
-import { getEmployees, getDepartments } from '../services/api'
+import { getEmployees, getDepartments, createTodo, getStorageConfigs, browseStorage, apiUrl } from '../services/api'
+import { useNavigate } from 'react-router-dom'
+import { mergeFetchedMessages, chatHistoryViewState } from './chatMessageState'
+import {
+  filterChatRooms,
+  formatRoomListTime,
+  presenceLabel,
+  presenceStatusOf,
+  roomLastMessagePreview,
+  roomUnreadCount,
+  sortChatRooms,
+} from './chatRoomListState'
 import './Chat.css'
 
 const PAGE_SIZE = 50
-const ALLOWED_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'xlsx', 'pdf', 'doc', 'docx']
+const ALLOWED_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'xlsx', 'pdf', 'doc', 'docx', 'webm', 'ogg', 'm4a', 'mp3']
 const MAX_SIZE = 10 * 1024 * 1024
 const TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
@@ -106,6 +119,10 @@ function isImageType(type) {
   return ['jpg', 'jpeg', 'png', 'webp'].includes((type || '').toLowerCase().split('/').pop())
 }
 
+function isAudioType(type) {
+  return ['webm', 'ogg', 'm4a', 'mp3', 'wav'].includes((type || '').toLowerCase().split('/').pop())
+}
+
 function formatFileSize(bytes) {
   if (!bytes && bytes !== 0) return ''
   if (bytes < 1024) return `${bytes} B`
@@ -119,93 +136,504 @@ function attachmentFileName(m) {
   return parts[parts.length - 1] || 'Tệp đính kèm'
 }
 
-const PresenceDot = React.memo(({ online, title }) => (
-  <span
-    className={`presence-dot${online ? '' : ' offline'}`}
-    title={title || (online ? 'Đang trực tuyến' : 'Đang ngoại tuyến')}
-  />
-))
+const PresenceDot = React.memo(({ online, status, title }) => {
+  const resolvedStatus = status || (online ? 'online' : 'offline')
+  const label = title || (
+    resolvedStatus === 'online'
+      ? 'Đang trực tuyến'
+      : resolvedStatus === 'recent'
+        ? 'Vừa mới hoạt động'
+        : 'Đang ngoại tuyến'
+  )
+  return (
+    <span
+      className={`presence-dot ${resolvedStatus}`}
+      title={label}
+      aria-label={label}
+    />
+  )
+})
 
 // ─── MEMOIZED SUB-COMPONENTS ───────────────────────────────────
 
-// 1. Tách khung nhập liệu (Ngăn chặn gõ phím làm giật toàn bộ khung chat)
-const ChatInput = React.memo(({ wsStatus, uploading, attachment, setAttachment, onFileChange, handlePaste, onSend, attachError }) => {
-  const [text, setText] = useState('')
-  const fileInputRef = useRef(null)
 
-  const handleSubmit = (e) => {
+const QUICK_MESSAGES = ['Đã nhận, cảm ơn anh/chị.', 'Em đang kiểm tra, sẽ phản hồi ngay.', 'Anh/chị gửi giúp em file/ảnh rõ hơn nhé.', 'Đã hoàn thành.', 'Nhờ anh/chị xác nhận giúp em.']
+function parseSpecialMessage(content) {
+  if (!content || typeof content !== 'string') return null
+  const lines = content.split('\n')
+  const head = lines[0]
+  if (head.startsWith('📍 Vị trí:')) return { kind:'location', title:'Vị trí đã chia sẻ', lines:lines.slice(1) }
+  if (head.startsWith('⏰ Nhắc hẹn:')) return { kind:'reminder', title:head.replace('⏰ Nhắc hẹn:','').trim(), lines:lines.slice(1) }
+  if (head.startsWith('👤 Danh thiếp:')) return { kind:'contact', title:head.replace('👤 Danh thiếp:','').trim(), lines:lines.slice(1) }
+  if (head.startsWith('📁 My Documents:')) return { kind:'documents', title:'My Documents', lines:lines.slice(1) }
+  return null
+}
+function SpecialMessageCard({ content, senderName, mine }) {
+  const special = parseSpecialMessage(content)
+  if (!special) return <div className="chat-msg-text">{content}</div>
+  const Icon = special.kind === 'location' ? MapPin : special.kind === 'reminder' ? AlarmClock : special.kind === 'contact' ? ContactRound : FolderOpen
+  if (special.kind === 'location') {
+    const coord = content.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/)
+    const mapUrl = content.match(/https?:\/\/\S+/)?.[0] || (coord ? `https://www.google.com/maps?q=${coord[1]},${coord[2]}` : '#')
+    const label = mine ? 'Vị trí của bạn' : `Vị trí của ${senderName || 'thành viên'}`
+    const initial = (mine ? 'B' : (senderName || '?').trim().charAt(0) || '?').toUpperCase()
+    const accuracy = special.lines.find(l => l.includes('Độ chính xác'))
+    let embed = ''
+    if (coord) {
+      const lat = Number(coord[1]), lon = Number(coord[2]), d = 0.006
+      embed = `https://www.openstreetmap.org/export/embed.html?bbox=${lon-d}%2C${lat-d}%2C${lon+d}%2C${lat+d}&layer=mapnik&marker=${lat}%2C${lon}`
+    }
+    return <a className="chat-location-card" href={mapUrl} target="_blank" rel="noreferrer">
+      <span className="chat-location-map">{embed ? <iframe title={label} src={embed} loading="lazy" tabIndex={-1} /> : <span className="chat-location-fallback"><MapPin size={34} /></span>}<span className="chat-location-pin"><span>{initial}</span></span></span>
+      <span className="chat-location-label">{label}</span>
+      {accuracy && <span className="chat-location-accuracy">{accuracy}</span>}
+    </a>
+  }
+  return <div className={`chat-special-card ${special.kind}`}>
+    <div className="chat-special-head"><span><Icon size={18} /></span><strong>{special.title}</strong></div>
+    {special.lines.map((line,i) => {
+      const url = line.match(/https?:\/\/\S+/)?.[0]
+      return <div className="chat-special-line" key={i}>{url ? <a href={url} target="_blank" rel="noreferrer">{line.replace(url,'').trim() || 'Mở liên kết'}</a> : line}</div>
+    })}
+  </div>
+}
+
+// 1. Tách khung nhập liệu (Ngăn chặn gõ phím làm giật toàn bộ khung chat)
+const EMOJIS = ['😀','😆','❤️','👍','🙏','🎉','🔥','👏','😮','😢','😡','✅']
+const REACTIONS = ['❤️','👍','😆','😮','😢','😡']
+const ChatInput = React.memo(({ wsStatus, uploading, attachment, setAttachment, onFileChange, onPickCloudFile, onSendFiles, handlePaste, onSend, attachError, replyTo, setReplyTo, onTyping, onScreenshot, employees, userCode, userName, userDept }) => {
+  const [text, setText] = useState('')
+  const [showEmoji, setShowEmoji] = useState(false)
+  const [showAttachMenu, setShowAttachMenu] = useState(false)
+  const [attachPanel, setAttachPanel] = useState(null)
+  const [panelBusy, setPanelBusy] = useState(false)
+  const [panelError, setPanelError] = useState('')
+  const [contactQuery, setContactQuery] = useState('')
+  const [reminderTitle, setReminderTitle] = useState('')
+  const [reminderAt, setReminderAt] = useState('')
+  const [manualLocation, setManualLocation] = useState('')
+  const [cloudConfigs, setCloudConfigs] = useState(null)
+  const [cloudConfig, setCloudConfig] = useState(null)
+  const [cloudPath, setCloudPath] = useState('/')
+  const [cloudEntries, setCloudEntries] = useState([])
+  const [showPhotoPicker, setShowPhotoPicker] = useState(false)
+  const [recentPhotos, setRecentPhotos] = useState([])
+  const [webPhotos, setWebPhotos] = useState([])
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState([])
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoError, setPhotoError] = useState('')
+  const [recording, setRecording] = useState(false)
+  const [recordSecs, setRecordSecs] = useState(0)
+  const recorderRef = useRef(null)
+  const recordChunksRef = useRef([])
+  const recordStreamRef = useRef(null)
+  const recordTimerRef = useRef(null)
+  const recordCancelRef = useRef(false)
+  const userRole = sessionStorage.getItem('user_role') || 'user'
+  const navigate = useNavigate()
+  const closePanels = () => { setShowAttachMenu(false); setAttachPanel(null); setPanelError('') }
+  // Panel tự ẩn: chạm vùng trống khung tin nhắn hoặc ô nhập thì đóng
+  // emoji/ảnh/... — trừ khi đã chọn ảnh (giữ panel + lựa chọn để gửi).
+  useEffect(() => {
+    if (!showEmoji && !showAttachMenu && !attachPanel && !showPhotoPicker) return
+    if (selectedPhotoIds.length) return
+    const onPointerDown = (e) => {
+      const t = e.target
+      const inComposerInput = t.closest?.('.chat-input-text')
+      const inMessages = t.closest?.('.chat-messages')
+      const onMessage = t.closest?.('.chat-bubble, .chat-msg-meta, button, a, input, textarea, select')
+      if (inComposerInput || (inMessages && !onMessage)) {
+        setShowEmoji(false); setShowAttachMenu(false); setAttachPanel(null); setShowPhotoPicker(false); setPanelError('')
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [showEmoji, showAttachMenu, attachPanel, showPhotoPicker, selectedPhotoIds.length])
+  const sendSpecial = (content) => { onSend(content); closePanels() }
+  const sendCoords = (latitude, longitude, accuracy) => {
+    sendSpecial(`📍 Vị trí: ${Number(latitude).toFixed(6)}, ${Number(longitude).toFixed(6)}\nĐộ chính xác khoảng ${Math.round(accuracy || 0)} m\nMở bản đồ: https://www.google.com/maps?q=${latitude},${longitude}`)
+  }
+  const locationFailed = () => {
+    setPanelBusy(false)
+    setPanelError('Chưa lấy được vị trí. Anh/chị bật quyền vị trí cho app/trình duyệt, hoặc dán link bản đồ bên dưới.')
+    setAttachPanel('location')
+  }
+  const shareLocation = async () => {
+    setPanelError(''); setPanelBusy(true)
+    // App native: dùng plugin Geolocation nếu APK đã có; chưa có thì rơi xuống web geolocation.
+    try {
+      const geo = window.Capacitor?.Plugins?.Geolocation
+      if (window.Capacitor?.isNativePlatform?.() && geo?.getCurrentPosition) {
+        try { await geo.requestPermissions?.() } catch (_) {}
+        const pos = await geo.getCurrentPosition({ enableHighAccuracy:true, timeout:12000, maximumAge:60000 })
+        setPanelBusy(false); sendCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy); return
+      }
+    } catch (_) { /* thử web geolocation bên dưới */ }
+    if (!navigator.geolocation) { locationFailed(); return }
+    navigator.geolocation.getCurrentPosition(pos => {
+      setPanelBusy(false); sendCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy)
+    }, () => {
+      // Thử lại độ chính xác thấp (GPS yếu/trong nhà) trước khi báo lỗi.
+      navigator.geolocation.getCurrentPosition(pos => {
+        setPanelBusy(false); sendCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy)
+      }, locationFailed, { enableHighAccuracy:false, timeout:10000, maximumAge:300000 })
+    }, { enableHighAccuracy:true, timeout:12000, maximumAge:60000 })
+  }
+  const sendManualLocation = (e) => {
     e.preventDefault()
+    const v = manualLocation.trim(); if (!v) return
+    const m = v.match(/(-?\d{1,3}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)/)
+    if (m) { sendCoords(parseFloat(m[1]), parseFloat(m[2]), 0) }
+    else if (/^https?:\/\//i.test(v)) { sendSpecial(`📍 Vị trí: link bản đồ\nMở bản đồ: ${v}`) }
+    else { setPanelError('Dán link Google Maps hoặc tọa độ dạng 10.123456, 106.123456.'); return }
+    setManualLocation('')
+  }
+  // Tài liệu của tôi: chỉ cloud user được cấp quyền (scope=mine, admin cũng không thấy toàn bộ).
+  const openMyCloud = async () => {
+    setAttachPanel('cloud'); setPanelError(''); setCloudConfig(null); setCloudEntries([]); setCloudPath('/')
+    if (cloudConfigs) return
+    setPanelBusy(true)
+    try {
+      const r = await getStorageConfigs(userCode, userRole, 'mine')
+      setCloudConfigs(r.data?.data || [])
+    } catch (_) { setPanelError('Không tải được Tài liệu của tôi.'); setCloudConfigs([]) }
+    finally { setPanelBusy(false) }
+  }
+  const browseMyCloud = async (cfg, path) => {
+    setPanelBusy(true); setPanelError('')
+    try {
+      const r = await browseStorage(cfg.id, path, userCode, userRole, 'mine')
+      setCloudConfig(cfg); setCloudPath(path); setCloudEntries(r.data?.data || [])
+    } catch (err) { setPanelError(err.response?.data?.detail || 'Không mở được thư mục này.') }
+    finally { setPanelBusy(false) }
+  }
+  const pickCloudFile = async (entry) => {
+    if (!cloudConfig || panelBusy) return
+    const filePath = cloudPath === '/' ? entry.name : `${cloudPath.replace(/\/$/, '')}/${entry.name}`
+    setPanelBusy(true); setPanelError('')
+    try {
+      let url = apiUrl(`/documents/download?config_id=${cloudConfig.id}&file_path=${encodeURIComponent(filePath)}&user_code=${encodeURIComponent(userCode)}&user_role=${encodeURIComponent(userRole)}&scope=mine`)
+      if (cloudConfig.type === 'gdrive' && entry.id) url += `&file_id=${encodeURIComponent(entry.id)}`
+      const res = await fetch(url)
+      if (!res.ok) throw new Error('download')
+      const blob = await res.blob()
+      const ok = await onPickCloudFile?.(new File([blob], entry.name, { type: blob.type }))
+      if (ok) closePanels()
+    } catch (_) { setPanelError('Không tải được file từ Tài liệu của tôi.') }
+    finally { setPanelBusy(false) }
+  }
+  const createReminder = async (e) => {
+    e.preventDefault(); if (!reminderTitle.trim() || !reminderAt || panelBusy) return
+    setPanelBusy(true); setPanelError('')
+    try {
+      const due = reminderAt.slice(0,10)
+      await createTodo({ title:reminderTitle.trim(), description:'Nhắc hẹn tạo từ Chat GoldenFarm', scope:'personal', department:'', assignee_code:userCode, assignee_name:userName || userCode, priority:'medium', due_date:due, start_date:due, tags:'chat-reminder', subtasks:[] })
+      const when = new Date(reminderAt).toLocaleString('vi-VN',{timeZone:TIME_ZONE})
+      sendSpecial(`⏰ Nhắc hẹn: ${reminderTitle.trim()}
+Thời gian: ${when}
+Đã tạo trong Công việc của ${userName || userCode}`)
+      setReminderTitle(''); setReminderAt('')
+    } catch (err) { setPanelError(err.response?.data?.detail || 'Không tạo được nhắc hẹn.') }
+    finally { setPanelBusy(false) }
+  }
+  const contactResults = (employees || []).filter(emp => {
+    const q = noAccent(contactQuery.trim()); if (!q) return true
+    return noAccent(`${emp.full_name || ''} ${emp.employee_code || ''} ${emp.department || ''}`).includes(q)
+  }).slice(0,30)
+  const fileInputRef = useRef(null)
+  const cameraInputRef = useRef(null)
+  const galleryInputRef = useRef(null)
+  const pickerCameraInputRef = useRef(null)
+  const nativePhotoPlugin = () => window.Capacitor?.isNativePlatform?.() ? window.Capacitor?.Plugins?.RecentPhotos : null
+  const closePhotoPicker = () => {
+    setShowPhotoPicker(false); setSelectedPhotoIds([]); setPhotoError('')
+    setWebPhotos(prev => { prev.forEach(x => URL.revokeObjectURL(x.url)); return [] })
+  }
+  const openPhotoPicker = async () => {
+    setShowEmoji(false); closePanels(); setPhotoError(''); setSelectedPhotoIds([]); setShowPhotoPicker(true)
+    const plugin = nativePhotoPlugin()
+    if (!plugin?.getRecentPhotos) { setRecentPhotos([]); return }
+    setPhotoBusy(true)
+    try {
+      const r = await plugin.getRecentPhotos({ limit: 60 })
+      setRecentPhotos(r?.photos || [])
+      if (!r?.photos?.length) setPhotoError('Chưa thấy ảnh gần đây. Anh/chị có thể chụp ảnh hoặc chọn từ thư viện.')
+    } catch (err) {
+      setRecentPhotos([])
+      setPhotoError(err?.message || 'Chưa được cấp quyền xem ảnh. Anh/chị cấp quyền rồi mở lại, hoặc chọn từ thư viện.')
+    } finally { setPhotoBusy(false) }
+  }
+  const togglePhoto = (id) => setSelectedPhotoIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+  const base64ToFile = (data, name, mimeType) => {
+    const binary = atob(data); const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+    return new File([bytes], name || `anh-${Date.now()}.jpg`, { type: mimeType || 'image/jpeg' })
+  }
+  const sendSelectedPhotos = async () => {
+    if (!selectedPhotoIds.length || photoBusy || uploading) return
+    setPhotoBusy(true); setPhotoError('')
+    try {
+      const files = []
+      const plugin = nativePhotoPlugin()
+      for (const id of selectedPhotoIds) {
+        const web = webPhotos.find(x => x.id === id)
+        if (web) { files.push(web.file); continue }
+        const photo = recentPhotos.find(x => String(x.id) === String(id))
+        if (!photo || !plugin?.getPhotoData) continue
+        const r = await plugin.getPhotoData({ id: String(photo.id) })
+        files.push(base64ToFile(r.data, photo.name, r.mimeType || photo.mimeType))
+      }
+      if (!files.length) throw new Error('Không lấy được ảnh đã chọn.')
+      const ok = await onSendFiles?.(files)
+      if (ok) closePhotoPicker()
+      return Boolean(ok)
+    } catch (err) { setPhotoError(err?.message || 'Không gửi được ảnh đã chọn.'); return false }
+    finally { setPhotoBusy(false) }
+  }
+  const onWebPhotosChange = (e) => {
+    const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/'))
+    e.target.value = ''
+    if (!files.length) return
+    const stamp = Date.now()
+    const items = files.map((file, i) => ({ id: `web-${stamp}-${i}`, file, url: URL.createObjectURL(file), name: file.name }))
+    setWebPhotos(prev => { prev.forEach(x => URL.revokeObjectURL(x.url)); return items })
+    setSelectedPhotoIds(items.map(x => x.id))
+    setShowPhotoPicker(true); setPhotoError('')
+  }
+  const onPickerCameraChange = async (e) => {
+    const file = e.target.files?.[0]; e.target.value = ''
+    if (!file) return
+    setPhotoBusy(true)
+    try { if (await onSendFiles?.([file])) closePhotoPicker() }
+    catch (_) { setPhotoError('Không gửi được ảnh vừa chụp.') }
+    finally { setPhotoBusy(false) }
+  }
+  const stopRecordStream = () => {
+    clearInterval(recordTimerRef.current)
+    recordStreamRef.current?.getTracks().forEach(t => t.stop())
+    recordStreamRef.current = null
+  }
+  const toggleRecording = async () => {
+    if (recording) { recorderRef.current?.stop(); return }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setPanelError('Thiết bị/trình duyệt chưa hỗ trợ ghi âm. Anh/chị cấp quyền micro rồi thử lại.'); return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported?.(m)) || ''
+      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+      recordChunksRef.current = []; recordCancelRef.current = false
+      rec.ondataavailable = (e) => { if (e.data?.size) recordChunksRef.current.push(e.data) }
+      rec.onstop = async () => {
+        stopRecordStream(); setRecording(false)
+        const secs = recordSecs; setRecordSecs(0)
+        if (recordCancelRef.current || !recordChunksRef.current.length) return
+        const type = rec.mimeType || mime || 'audio/webm'
+        const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm'
+        const blob = new Blob(recordChunksRef.current, { type })
+        if (blob.size < 1000) { setPanelError('Đoạn ghi quá ngắn, chưa gửi.'); return }
+        const ok = await onSendFiles?.([new File([blob], `tin-thoai-${Date.now()}.${ext}`, { type })])
+        if (!ok) setPanelError('Không gửi được tin thoại. Anh/chị thử lại.')
+      }
+      recorderRef.current = rec; recordStreamRef.current = stream
+      rec.start(); setRecording(true); setRecordSecs(0); setPanelError('')
+      recordTimerRef.current = setInterval(() => setRecordSecs(v => v + 1), 1000)
+    } catch (_) {
+      stopRecordStream(); setRecording(false)
+      setPanelError('Chưa được cấp quyền micro. Anh/chị bật quyền micro cho app/trình duyệt rồi thử lại.')
+    }
+  }
+  const cancelRecording = () => { recordCancelRef.current = true; recorderRef.current?.stop() }
+  const textRef = useRef(null)
+  const submit = async () => {
     const content = text.trim()
-    if ((!content && !attachment) || uploading || wsStatus !== 'open') return
+    if (uploading || photoBusy || wsStatus !== 'open') return
+    if (selectedPhotoIds.length) {
+      const ok = await sendSelectedPhotos()
+      if (!ok || (!content && !attachment)) return
+    }
+    if (!content && !attachment) return
     onSend(content)
     setText('')
+    setShowEmoji(false); closePanels()
+    if (textRef.current) textRef.current.style.height = 'auto'
   }
-
   return (
     <>
-      {(attachment || uploading) && (
-        <div className="chat-pending-attach">
-          {attachment && isImageType(attachment.type) && (
-            <img className="chat-pending-thumb" src={chatFileUrl(attachment.url)} alt="" />
-          )}
-          <span className="chat-pending-icon">
-            {attachment && !isImageType(attachment.type) && (
-              (() => {
-                const t = (attachment.type || '').toLowerCase()
-                if (t === 'pdf') return <FileText size={18} />
-                if (t === 'xlsx' || t === 'xls') return <FileSpreadsheet size={18} />
-                return <FileIcon size={18} />
-              })()
-            )}
-            {uploading && !attachment && <Loader2 size={18} className="chat-spin" />}
-          </span>
-          <div className="chat-pending-meta">
-            <span className="chat-pending-name">
-              {uploading && !attachment ? 'Đang tải file lên...' : attachment.name}
-            </span>
-            {attachment && <span className="chat-pending-size">{formatFileSize(attachment.size)}</span>}
-          </div>
-          {!uploading && (
-            <button type="button" className="chat-pending-remove" onClick={() => setAttachment(null)} title="Bỏ đính kèm">
-              <X size={16} />
-            </button>
-          )}
+      {replyTo && (
+        <div className="chat-reply-bar">
+          <Reply size={15} />
+          <span className="chat-reply-meta"><strong>{replyTo.sender_name || 'Tin nhắn'}</strong>{replyTo.content || replyTo.attachment_name || 'Tệp đính kèm'}</span>
+          <button type="button" onClick={() => setReplyTo(null)} title="Bỏ trả lời"><X size={16} /></button>
         </div>
       )}
-      <form className="chat-input-bar" onSubmit={handleSubmit}>
-        <button
-          type="button"
-          className="chat-attach-btn"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={wsStatus !== 'open' || uploading}
-          title="Đính kèm ảnh / PDF / Excel"
-        >
-          <Paperclip size={18} />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".jpg,.jpeg,.png,.webp,.xlsx,.pdf,.doc,.docx,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          hidden
-          onChange={onFileChange}
-        />
-        <input
-          className="chat-input-text"
-          type="text"
-          value={text}
-          onChange={e => setText(e.target.value)}
-          onPaste={handlePaste}
-          placeholder="Nhập tin nhắn... (Ctrl+V để dán ảnh)"
-          disabled={wsStatus !== 'open'}
-        />
-        <button
-          type="submit"
-          className="chat-send-btn"
-          disabled={wsStatus !== 'open' || uploading || (!text.trim() && !attachment)}
-          title="Gửi tin nhắn"
-        >
-          <Send size={18} />
-        </button>
+      {(attachment || uploading) && (
+        <div className="chat-pending-attach">
+          {attachment && isImageType(attachment.type) && <img className="chat-pending-thumb" src={chatFileUrl(attachment.url)} alt="" />}
+          <span className="chat-pending-icon">{attachment && !isImageType(attachment.type) && <FileIcon size={18} />}{uploading && !attachment && <Loader2 size={18} className="chat-spin" />}</span>
+          <div className="chat-pending-meta">
+            <span className="chat-pending-name">{uploading && !attachment ? 'Đang tải file lên...' : attachment.name}</span>
+            {attachment && <span className="chat-pending-size">{formatFileSize(attachment.size)}</span>}
+          </div>
+          {!uploading && <button type="button" className="chat-pending-remove" onClick={() => setAttachment(null)} title="Bỏ đính kèm"><X size={16} /></button>}
+        </div>
+      )}
+      {showEmoji && (
+        <div className="chat-emoji-picker">
+          {EMOJIS.map(e => <button key={e} type="button" disabled={wsStatus !== 'open' || uploading} title="Gửi ngay" onClick={() => { onSend(e); setShowEmoji(false) }}>{e}</button>)}
+        </div>
+      )}
+
+      {(panelBusy || panelError) && attachPanel !== 'reminder' && (
+        <div className={`chat-attach-banner${panelError ? ' error' : ''}`} role={panelError ? 'alert' : 'status'}>
+          {panelBusy && <Loader2 size={15} className="chat-spin" />}
+          <span>{panelError || 'Đang xử lý…'}</span>
+          {panelError && <button type="button" onClick={() => setPanelError('')} aria-label="Đóng thông báo"><X size={15} /></button>}
+        </div>
+      )}
+      {showAttachMenu && !attachPanel && (
+        <div className="chat-attach-menu" role="menu" aria-label="Menu đính kèm">
+          {[
+            ['location', MapPin, 'Vị trí', shareLocation],
+            ['document', Paperclip, 'Tài liệu của tôi', openMyCloud],
+            ['reminder', AlarmClock, 'Nhắc hẹn', () => setAttachPanel('reminder')],
+            ['quick', Zap, 'Tin nhắn nhanh', () => setAttachPanel('quick')],
+            ['contact', ContactRound, 'Danh thiếp', () => setAttachPanel('contact')],
+            ['documents', FolderOpen, 'My Documents', () => { closePanels(); navigate('/documents?scope=mine') }],
+            ['screenshot', MonitorUp, 'Chụp màn hình', () => { closePanels(); onScreenshot?.() }],
+          ].map(([key, Icon, label, action]) => (
+            <button key={key} type="button" className="chat-attach-menu-item" onClick={action} disabled={panelBusy || wsStatus !== 'open'}>
+              <span className={`chat-attach-menu-icon ${key}`}><Icon size={23} /></span><span>{label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {attachPanel === 'quick' && (
+        <div className="chat-attach-panel">
+          <div className="chat-attach-panel-head"><strong>Tin nhắn nhanh</strong><button type="button" onClick={closePanels}><X size={17} /></button></div>
+          <div className="chat-quick-list">{[...QUICK_MESSAGES, ...JSON.parse(localStorage.getItem('gf_chat_quick') || '[]')].map(msg => <button key={msg} type="button" onClick={() => sendSpecial(msg)}>{msg}</button>)}</div>
+        </div>
+      )}
+      {attachPanel === 'reminder' && (
+        <form className="chat-attach-panel" onSubmit={createReminder}>
+          <div className="chat-attach-panel-head"><strong>Tạo nhắc hẹn</strong><button type="button" onClick={closePanels}><X size={17} /></button></div>
+          <input className="chat-attach-field" value={reminderTitle} onChange={e=>setReminderTitle(e.target.value)} placeholder="Nội dung nhắc hẹn" required />
+          <input className="chat-attach-field" type="datetime-local" value={reminderAt} onChange={e=>setReminderAt(e.target.value)} required />
+          {panelError && <div className="chat-attach-error">{panelError}</div>}
+          <button className="chat-attach-primary" disabled={panelBusy}>{panelBusy ? 'Đang tạo…' : 'Tạo và gửi vào chat'}</button>
+        </form>
+      )}
+      {attachPanel === 'contact' && (
+        <div className="chat-attach-panel">
+          <div className="chat-attach-panel-head"><strong>Gửi danh thiếp</strong><button type="button" onClick={closePanels}><X size={17} /></button></div>
+          <input className="chat-attach-field" value={contactQuery} onChange={e=>setContactQuery(e.target.value)} placeholder="Tìm tên, mã NV, phòng ban" />
+          <div className="chat-contact-list">
+            {contactResults.map(emp => <button key={emp.employee_code} type="button" onClick={() => sendSpecial(`👤 Danh thiếp: ${emp.full_name || emp.employee_code}\nMã NV: ${emp.employee_code || ''}${emp.department ? `\nPhòng ban: ${emp.department}` : ''}${emp.position ? `\nChức vụ: ${emp.position}` : ''}${emp.phone ? `\nĐiện thoại: ${emp.phone}` : ''}${emp.email ? `\nEmail: ${emp.email}` : ''}`)}>
+              <span className="chat-contact-avatar">{(emp.full_name || '?').trim().slice(0,1).toUpperCase()}</span>
+              <span><strong>{emp.full_name || emp.employee_code}</strong><small>{emp.employee_code}{emp.department ? ` · ${emp.department}` : ''}</small></span>
+            </button>)}
+            {!contactResults.length && <div className="chat-attach-panel-note">Không tìm thấy nhân viên.</div>}
+          </div>
+        </div>
+      )}
+      {attachPanel === 'location' && (
+        <form className="chat-attach-panel" onSubmit={sendManualLocation}>
+          <div className="chat-attach-panel-head"><strong>Gửi vị trí thủ công</strong><button type="button" onClick={closePanels}><X size={17} /></button></div>
+          <input className="chat-attach-field" value={manualLocation} onChange={e=>setManualLocation(e.target.value)} placeholder="Dán link Google Maps hoặc tọa độ 10.123456, 106.123456" />
+          <button className="chat-attach-primary" disabled={!manualLocation.trim()}>Gửi vị trí</button>
+          <button type="button" className="chat-attach-secondary" onClick={shareLocation} disabled={panelBusy}>Thử lấy vị trí lại</button>
+        </form>
+      )}
+      {attachPanel === 'cloud' && (
+        <div className="chat-attach-panel">
+          <div className="chat-attach-panel-head"><strong>Tài liệu của tôi</strong><button type="button" onClick={closePanels}><X size={17} /></button></div>
+          {!cloudConfig && (cloudConfigs || []).map(cfg => (
+            <button key={cfg.id} type="button" className="chat-cloud-row" onClick={() => browseMyCloud(cfg, cfg.type === 'gdrive' ? (cfg.remote_path || 'root') : '/')} disabled={panelBusy}>
+              <FolderOpen size={18} /><span>{cfg.name}</span>
+            </button>
+          ))}
+          {!cloudConfig && cloudConfigs && !cloudConfigs.length && !panelBusy && <div className="chat-attach-panel-note">Anh/chị chưa được cấp cloud tài liệu nào.</div>}
+          {cloudConfig && <>
+            <button type="button" className="chat-cloud-row back" onClick={() => {
+              if (cloudPath === '/' || cloudPath === 'root' || cloudPath === cloudConfig.remote_path) { setCloudConfig(null); setCloudEntries([]) }
+              else browseMyCloud(cloudConfig, cloudPath.replace(/\/[^/]+$/, '') || '/')
+            }} disabled={panelBusy}><ArrowLeft size={16} /><span>{cloudConfig.name}{cloudPath !== '/' ? ` · ${cloudPath}` : ''}</span></button>
+            {cloudEntries.map(entry => (
+              <button key={`${entry.id || entry.name}`} type="button" className="chat-cloud-row" disabled={panelBusy}
+                onClick={() => entry.is_dir ? browseMyCloud(cloudConfig, cloudConfig.type === 'gdrive' ? entry.id : (cloudPath === '/' ? `/${entry.name}` : `${cloudPath}/${entry.name}`)) : pickCloudFile(entry)}>
+                {entry.is_dir ? <FolderOpen size={18} /> : <FileIcon size={18} />}<span>{entry.name}</span>
+                {!entry.is_dir && entry.size ? <small>{formatFileSize(entry.size)}</small> : null}
+              </button>
+            ))}
+            {!cloudEntries.length && !panelBusy && <div className="chat-attach-panel-note">Thư mục trống.</div>}
+          </>}
+        </div>
+      )}
+      {showPhotoPicker && (
+        <div className="chat-photo-picker" role="dialog" aria-label="Chọn ảnh gửi vào chat">
+          {photoError && <div className="chat-photo-error" role="alert">{photoError}</div>}
+          <div className="chat-photo-grid">
+            <button type="button" className="chat-photo-tile chat-photo-camera-tile" onClick={() => pickerCameraInputRef.current?.click()} disabled={photoBusy || uploading || wsStatus !== 'open'}>
+              <Camera size={30} /><span>Chụp ảnh</span>
+            </button>
+            {webPhotos.map(photo => {
+              const order = selectedPhotoIds.indexOf(photo.id)
+              return <button key={photo.id} type="button" className={`chat-photo-tile${order >= 0 ? ' selected' : ''}`} onClick={() => togglePhoto(photo.id)} aria-pressed={order >= 0}>
+                <img src={photo.url} alt={photo.name || 'Ảnh đã chọn'} />
+                <span className="chat-photo-check">{order >= 0 ? order + 1 : ''}</span>
+              </button>
+            })}
+            {!webPhotos.length && recentPhotos.map(photo => {
+              const id = String(photo.id); const order = selectedPhotoIds.indexOf(id)
+              return <button key={id} type="button" className={`chat-photo-tile${order >= 0 ? ' selected' : ''}`} onClick={() => togglePhoto(id)} aria-pressed={order >= 0}>
+                <img src={photo.thumbnail} alt={photo.name || 'Ảnh'} loading="lazy" />
+                <span className="chat-photo-check">{order >= 0 ? order + 1 : ''}</span>
+              </button>
+            })}
+            {!webPhotos.length && !recentPhotos.length && !photoBusy && (
+              <button type="button" className="chat-photo-tile chat-photo-gallery-tile" onClick={() => galleryInputRef.current?.click()}>
+                <ImageIcon size={30} /><span>Chọn ảnh</span>
+              </button>
+            )}
+            {photoBusy && !recentPhotos.length && !webPhotos.length && <div className="chat-photo-loading"><Loader2 size={22} className="chat-spin" /><span>Đang tải ảnh…</span></div>}
+          </div>
+        </div>
+      )}
+      {recording && (
+        <div className="chat-record-bar" role="status">
+          <span className="chat-record-dot" />
+          <span>Đang ghi âm {Math.floor(recordSecs / 60)}:{String(recordSecs % 60).padStart(2, '0')} — chạm mic để gửi</span>
+          <button type="button" onClick={cancelRecording}>Hủy</button>
+        </div>
+      )}
+      <form className="chat-input-bar" onSubmit={e => { e.preventDefault(); submit() }}>
+        <input ref={fileInputRef} type="file" accept=".jpg,.jpeg,.png,.webp,.xlsx,.pdf,.doc,.docx,image/*,application/pdf" hidden onChange={onFileChange} />
+        <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" hidden onChange={onFileChange} />
+        <input ref={galleryInputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={onWebPhotosChange} />
+        <input ref={pickerCameraInputRef} type="file" accept="image/*" capture="environment" hidden onChange={onPickerCameraChange} />
+        <div className="chat-input-box">
+          <button type="button" className={`chat-inside-btn${showEmoji ? ' active' : ''}`} onClick={() => { setShowEmoji(v => !v); closePanels(); setShowPhotoPicker(false) }} title="Biểu cảm" aria-label="Biểu cảm"><Smile size={22} /></button>
+          <textarea
+            ref={textRef} className="chat-input-text" rows={1} value={text}
+            onChange={e => { setText(e.target.value); onTyping?.(); e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px' }}
+            onPaste={handlePaste}
+            enterKeyHint="enter"
+            onKeyDown={e => {
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent?.isComposing) return
+              const isMobile = window.matchMedia?.('(max-width: 768px), (pointer: coarse)').matches
+              if (!isMobile) { e.preventDefault(); submit() }
+            }}
+            placeholder="Tin nhắn"
+            disabled={wsStatus !== 'open'}
+          />
+          <button type="button" className={`chat-inside-btn chat-more-btn${showAttachMenu ? ' active' : ''}`} onClick={() => { setShowAttachMenu(v=>!v); setAttachPanel(null); setShowEmoji(false); setShowPhotoPicker(false) }} disabled={wsStatus !== 'open' || uploading} title="Thêm vị trí, tài liệu, nhắc hẹn…" aria-label="Mở menu đính kèm"><MoreHorizontal size={22} /></button>
+        </div>
+        {(text.trim() || attachment || selectedPhotoIds.length) ? (
+          <button type="submit" className="chat-send-btn" disabled={wsStatus !== 'open' || uploading || photoBusy} title={selectedPhotoIds.length ? `Gửi ${selectedPhotoIds.length} ảnh đã chọn` : 'Gửi tin nhắn'} aria-label={selectedPhotoIds.length ? `Gửi ${selectedPhotoIds.length} ảnh đã chọn` : 'Gửi tin nhắn'}>{photoBusy && selectedPhotoIds.length ? <Loader2 size={18} className="chat-spin" /> : <Send size={18} />}</button>
+        ) : (<>
+          <button type="button" className={`chat-outside-btn chat-mic-btn${recording ? ' recording' : ''}`} onClick={toggleRecording} disabled={wsStatus !== 'open' || uploading} title={recording ? 'Dừng và gửi tin thoại' : 'Ghi âm tin thoại'} aria-label={recording ? 'Dừng và gửi tin thoại' : 'Ghi âm tin thoại'}><Mic size={22} /></button>
+          <button type="button" className={`chat-outside-btn chat-image-btn${showPhotoPicker ? ' active' : ''}`} onClick={() => showPhotoPicker ? closePhotoPicker() : openPhotoPicker()} disabled={wsStatus !== 'open' || uploading} title="Gửi ảnh" aria-label="Mở lưới chọn ảnh"><ImageIcon size={22} /></button>
+        </>)}
       </form>
       {attachError && <div className="chat-attach-error">{attachError}</div>}
     </>
@@ -213,7 +641,39 @@ const ChatInput = React.memo(({ wsStatus, uploading, attachment, setAttachment, 
 })
 
 // 2. Tách bóng chat (Ngăn chặn re-render hàng loạt 50+ tin nhắn)
-const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, setPreview, senderName }) => {
+const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, setPreview, senderName, onReply, onForward, onRecall, onReact, selectMode, selected, onToggleSelect, onSaveMyDocuments, onDeleteLocal, onSelectMany, onCreateQuick }) => {
+  const [showActions, setShowActions] = useState(false)
+  const [showDetail, setShowDetail] = useState(false)
+  const [editImg, setEditImg] = useState(null)
+  const pressTimer = useRef(null)
+  const longPressed = useRef(false)
+  const recalled = Boolean(m.recalled_at)
+  const actionable = !recalled && !String(m.id).startsWith('temp-') && !selectMode
+  const isImage = Boolean(m.attachment_url && isImageType(m.attachment_type))
+  const openActions = () => { if (actionable) setShowActions(true) }
+  const startPress = () => {
+    if (!actionable) return
+    longPressed.current = false
+    clearTimeout(pressTimer.current)
+    pressTimer.current = setTimeout(() => { longPressed.current = true; setShowActions(true) }, 450)
+  }
+  const endPress = () => clearTimeout(pressTimer.current)
+  const handleBubbleClick = (e) => {
+    if (longPressed.current) { longPressed.current = false; return }
+    if (e.target.closest('a')) return
+    openActions()
+  }
+  const runAction = (fn) => { setShowActions(false); fn() }
+  const copyText = async () => {
+    try { await navigator.clipboard.writeText(m.content || attachmentFileName(m) || ''); window.alert('Đã sao chép.') }
+    catch (_) { window.alert('Không sao chép được trên thiết bị này.') }
+  }
+  const saveImage = () => {
+    const a = document.createElement('a')
+    a.href = chatFileUrl(m.attachment_url); a.download = attachmentFileName(m) || 'anh.jpg'
+    document.body.appendChild(a); a.click(); a.remove()
+  }
+  const reactionCounts = Object.values(m.reactions || {}).reduce((a, e) => ({ ...a, [e]: (a[e] || 0) + 1 }), {})
   return (
     <React.Fragment>
       {showDay && (
@@ -221,23 +681,49 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
           <span>{formatDay(m.created_at)}</span>
         </div>
       )}
-      <div className={`chat-msg${mine ? ' mine' : ''}`}>
-        <div className="chat-bubble">
+      <div className={`chat-msg${mine ? ' mine' : ''}${selected ? ' selected' : ''}`} id={`chat-msg-${m.id}`}>
+        {selectMode && !recalled && (
+          <button type="button" className="chat-select-check" onClick={() => onToggleSelect(m.id)} title="Chọn tin nhắn">
+            {selected ? <CheckSquare size={20} /> : <Square size={20} />}
+          </button>
+        )}
+        <div
+          className="chat-bubble"
+          onClick={handleBubbleClick}
+          onContextMenu={(e) => { if (actionable) { e.preventDefault(); openActions() } }}
+          onTouchStart={startPress}
+          onTouchEnd={endPress}
+          onTouchMove={endPress}
+          onMouseDown={startPress}
+          onMouseUp={endPress}
+          onMouseLeave={endPress}
+        >
           {!mine && <div className="chat-msg-sender">{senderName}</div>}
-          {m.content && <div className="chat-msg-text">{m.content}</div>}
+          {m.forwarded_from && !recalled && <div className="chat-forwarded"><Forward size={11} /> Đã chuyển tiếp từ {m.forwarded_from}</div>}
+          {m.reply_preview?.content !== undefined && m.reply_to_id && !recalled && (
+            <div className="chat-quote"><strong>{m.reply_preview.sender_name || ''}</strong><span>{m.reply_preview.content || m.reply_preview.attachment_name || 'Tệp đính kèm'}</span></div>
+          )}
+          {recalled
+            ? <div className="chat-msg-text chat-recalled">Tin nhắn đã bị thu hồi</div>
+            : m.content && <SpecialMessageCard content={m.content} senderName={senderName} mine={mine} />}
           {m.failed && <div role="alert" className="chat-attach-error">Gửi thất bại — hãy sao chép nội dung và gửi lại.</div>}
           {m.is_sent === false && !m.failed && <small>{m.uncertain ? 'Mất kết nối trước xác nhận. Kiểm tra lịch sử trước khi gửi lại.' : 'Đang chờ xác nhận lưu…'}</small>}
-          {m.attachment_url && isImageType(m.attachment_type) ? (
+          {!recalled && m.attachment_url && isImageType(m.attachment_type) ? (
             <button
               type="button"
               className="chat-msg-img-btn"
-              onClick={() => setPreview({ url: m.attachment_url, name: attachmentFileName(m), type: m.attachment_type })}
-              title="Xem ảnh"
+              onClick={(e) => { e.stopPropagation(); if (longPressed.current) { longPressed.current = false; return } openActions() }}
+              title="Chạm để xem tùy chọn"
             >
               <img className="chat-msg-img" src={chatFileUrl(m.attachment_url)} alt={attachmentFileName(m)} loading="lazy" />
             </button>
+          ) : !recalled && m.attachment_url && isAudioType(m.attachment_type) ? (
+            <span className="chat-audio-msg" onClick={(e) => e.stopPropagation()}>
+              <Mic size={16} />
+              <audio controls preload="metadata" src={chatFileUrl(m.attachment_url)} />
+            </span>
           ) : (
-            m.attachment_url && (
+            !recalled && m.attachment_url && (
               <a className="chat-msg-attach" href={chatFileUrl(m.attachment_url)} target="_blank" rel="noreferrer">
                 <span className="chat-file-card">
                   <span className="chat-file-icon">
@@ -264,17 +750,120 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
         <div className="chat-msg-meta">
           {m.is_pinned && <span className="chat-msg-pinned-flag" title="Tin nhắn đã ghim"><Pin size={11} /></span>}
           <span className="chat-msg-time">{formatDayShort(m.created_at)} · {formatTime(m.created_at)}</span>
-          <button
-            type="button"
-            className={`chat-msg-pin${m.is_pinned ? ' active' : ''}`}
-            onClick={() => handleTogglePin(m)}
-            disabled={pinBusy === m.id}
-            title={m.is_pinned ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn quan trọng'}
-          >
-            {pinBusy === m.id ? <Loader2 size={13} className="chat-spin" /> : (m.is_pinned ? <PinOff size={13} /> : <Pin size={13} />)}
-          </button>
+          {Object.keys(reactionCounts).length > 0 && (
+            <span className="chat-reaction-chips">{Object.entries(reactionCounts).map(([e, n]) => <span key={e}>{e}{n > 1 ? ` ${n}` : ''}</span>)}</span>
+          )}
+          {mine && !recalled && (m.read_by?.length > 0) && <span className="chat-read-receipt">Đã xem{m.read_by.length > 1 ? ` ${m.read_by.length}` : ''}</span>}
         </div>
       </div>
+      {showActions && (
+        <div className="chat-sheet-overlay" onClick={() => setShowActions(false)}>
+          <div className="chat-sheet" role="dialog" aria-label="Tùy chọn tin nhắn" onClick={(e) => e.stopPropagation()}>
+            <div className="chat-sheet-reactions">
+              {REACTIONS.map(e => (
+                <button key={e} type="button" aria-label={`Thả cảm xúc ${e}`} onClick={() => runAction(() => onReact(m, e))}>{e}</button>
+              ))}
+            </div>
+            <div className="chat-sheet-grid">
+              {isImage && (
+                <button type="button" onClick={() => runAction(() => setPreview({ url: m.attachment_url, name: attachmentFileName(m), type: m.attachment_type }))}>
+                  <span className="chat-sheet-icon"><Camera size={20} /></span><span>Xem ảnh</span>
+                </button>
+              )}
+              <button type="button" onClick={() => runAction(() => onReply(m))}>
+                <span className="chat-sheet-icon"><Reply size={20} /></span><span>Trả lời</span>
+              </button>
+              <button type="button" onClick={() => runAction(() => onForward([m.id]))}>
+                <span className="chat-sheet-icon"><Forward size={20} /></span><span>Chuyển tiếp</span>
+              </button>
+              <button type="button" onClick={() => runAction(() => onSaveMyDocuments?.(m))}>
+                <span className="chat-sheet-icon"><FolderOpen size={20} /></span><span>Lưu My Documents</span>
+              </button>
+              {mine && (
+                <button type="button" onClick={() => runAction(() => onRecall(m))}>
+                  <span className="chat-sheet-icon"><Undo2 size={20} /></span><span>Thu hồi</span>
+                </button>
+              )}
+              {m.content && (
+                <button type="button" onClick={() => runAction(copyText)}>
+                  <span className="chat-sheet-icon"><Copy size={20} /></span><span>Sao chép</span>
+                </button>
+              )}
+              <button type="button" disabled={pinBusy === m.id} onClick={() => runAction(() => handleTogglePin(m))}>
+                <span className="chat-sheet-icon">{m.is_pinned ? <PinOff size={20} /> : <Pin size={20} />}</span><span>{m.is_pinned ? 'Bỏ ghim' : 'Ghim'}</span>
+              </button>
+              {isImage && (
+                <button type="button" onClick={() => runAction(saveImage)}>
+                  <span className="chat-sheet-icon"><Download size={20} /></span><span>Lưu ảnh</span>
+                </button>
+              )}
+              {isImage && (
+                <button type="button" onClick={() => runAction(() => setEditImg({ rotate: 0, flip: 1 }))}>
+                  <span className="chat-sheet-icon"><Pencil size={20} /></span><span>Sửa ảnh</span>
+                </button>
+              )}
+              <button type="button" onClick={() => runAction(() => onSelectMany?.(m))}>
+                <span className="chat-sheet-icon"><CheckSquare size={20} /></span><span>Chọn nhiều</span>
+              </button>
+              {m.content && (
+                <button type="button" onClick={() => runAction(() => onCreateQuick?.(m))}>
+                  <span className="chat-sheet-icon"><Zap size={20} /></span><span>Tạo tin nhắn nhanh</span>
+                </button>
+              )}
+              <button type="button" onClick={() => runAction(() => setShowDetail(true))}>
+                <span className="chat-sheet-icon"><Info size={20} /></span><span>Chi tiết</span>
+              </button>
+              <button type="button" className="danger" onClick={() => runAction(() => onDeleteLocal?.(m))}>
+                <span className="chat-sheet-icon"><Trash2 size={20} /></span><span>Xóa</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showDetail && (
+        <div className="chat-sheet-overlay" onClick={() => setShowDetail(false)}>
+          <div className="chat-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="chat-detail-list">
+              <p><strong>Người gửi:</strong> {senderName}</p>
+              <p><strong>Thời gian:</strong> {formatDay(m.created_at)} {formatTime(m.created_at)}</p>
+              {m.content && <p><strong>Nội dung:</strong> {m.content}</p>}
+              {m.attachment_url && <p><strong>Tệp:</strong> {attachmentFileName(m)}{m.attachment_size ? ` · ${formatFileSize(m.attachment_size)}` : ''}</p>}
+              {m.is_pinned && <p><strong>Đã ghim</strong></p>}
+              {(m.read_by?.length > 0) && <p><strong>Đã xem:</strong> {m.read_by.length}</p>}
+            </div>
+            <button type="button" className="chat-sheet-close" onClick={() => setShowDetail(false)}>Đóng</button>
+          </div>
+        </div>
+      )}
+      {editImg && isImage && (
+        <div className="chat-sheet-overlay" onClick={() => setEditImg(null)}>
+          <div className="chat-sheet chat-edit-sheet" onClick={(e) => e.stopPropagation()}>
+            <img src={chatFileUrl(m.attachment_url)} alt={attachmentFileName(m)}
+              style={{ transform: `rotate(${editImg.rotate}deg) scaleX(${editImg.flip})` }} />
+            <div className="chat-edit-actions">
+              <button type="button" onClick={() => setEditImg(v => ({ ...v, rotate: (v.rotate + 90) % 360 }))}>Xoay</button>
+              <button type="button" onClick={() => setEditImg(v => ({ ...v, flip: -v.flip }))}>Lật ngang</button>
+              <button type="button" onClick={async () => {
+                try {
+                  const img = new Image(); img.crossOrigin = 'anonymous'
+                  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = chatFileUrl(m.attachment_url) })
+                  const swap = editImg.rotate % 180 !== 0
+                  const c = document.createElement('canvas')
+                  c.width = swap ? img.naturalHeight : img.naturalWidth
+                  c.height = swap ? img.naturalWidth : img.naturalHeight
+                  const ctx = c.getContext('2d')
+                  ctx.translate(c.width / 2, c.height / 2)
+                  ctx.rotate(editImg.rotate * Math.PI / 180); ctx.scale(editImg.flip, 1)
+                  ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2)
+                  const a = document.createElement('a')
+                  a.href = c.toDataURL('image/jpeg', 0.92); a.download = 'anh-da-sua.jpg'; a.click()
+                } catch (_) { window.alert('Không lưu được ảnh đã sửa.') }
+              }}>Lưu ảnh đã sửa</button>
+            </div>
+            <button type="button" className="chat-sheet-close" onClick={() => setEditImg(null)}>Đóng</button>
+          </div>
+        </div>
+      )}
     </React.Fragment>
   )
 })
@@ -294,12 +883,16 @@ export default function Chat() {
   const [employees, setEmployees] = useState([])
   const [departments, setDepartments] = useState([])
   const [nameMap, setNameMap] = useState({})
-  const [onlineUsers, setOnlineUsers] = useState([])
+  const [presenceByCode, setPresenceByCode] = useState({})
+  const [presenceNow, setPresenceNow] = useState(Date.now())
+  const [roomSearch, setRoomSearch] = useState('')
   const [activeRoomId, setActiveRoomId] = useState(null)
   const [messages, setMessages] = useState([])
   const [hasMore, setHasMore] = useState(false)
   const [loadingRooms, setLoadingRooms] = useState(true)
   const [loadingMsgs, setLoadingMsgs] = useState(false)
+  const [loadedRoomId, setLoadedRoomId] = useState(null)
+  const [messageLoadError, setMessageLoadError] = useState('')
   const [wsStatus, setWsStatus] = useState('connecting')
 
   const [attachment, setAttachment] = useState(null)
@@ -311,6 +904,15 @@ export default function Chat() {
   const [pinnedMessages, setPinnedMessages] = useState([])
   const [showPinsList, setShowPinsList] = useState(false)
   const [pinBusy, setPinBusy] = useState(null)
+  const [replyTo, setReplyTo] = useState(null)
+  const [typingUsers, setTypingUsers] = useState({})
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedMsgIds, setSelectedMsgIds] = useState([])
+  const [forwardIds, setForwardIds] = useState(null)
+  const [msgSearch, setMsgSearch] = useState('')
+  const [showMsgSearch, setShowMsgSearch] = useState(false)
+  const [searchResults, setSearchResults] = useState(null)
+  const typingSentRef = useRef(0)
 
   // Modals
   const [showCreate, setShowCreate] = useState(false)
@@ -332,6 +934,12 @@ export default function Chat() {
 
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [roomMenu, setRoomMenu] = useState(null)
+  const [roomActionConfirm, setRoomActionConfirm] = useState(null)
+  const [roomActionBusy, setRoomActionBusy] = useState(false)
+  const roomPressTimerRef = useRef(null)
+  const roomLongPressedRef = useRef(false)
+  const roomPressStartRef = useRef(null)
 
   const [showArchive, setShowArchive] = useState(false)
   const [archiveMode, setArchiveMode] = useState('month')
@@ -357,8 +965,18 @@ export default function Chat() {
   const heartbeatRef = useRef(null)
   const pollTimerRef = useRef(null)
   const lastMsgTimestampRef = useRef(null)
+  const isAtBottomRef = useRef(true)
+  const roomLoadSeqRef = useRef(0)
+  const seenWsMessageIdsRef = useRef(new Set())
 
   useEffect(() => { activeRoomIdRef.current = activeRoomId }, [activeRoomId])
+
+  // Nhãn "Vừa mới hoạt động / Hoạt động X phút trước" tự già theo thời gian,
+  // kể cả khi không có sự kiện presence mới từ server.
+  useEffect(() => {
+    const timer = window.setInterval(() => setPresenceNow(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     const isMobile = /Mobi|Android/i.test(navigator.userAgent)
@@ -378,16 +996,45 @@ export default function Chat() {
     return others.map(displayNameOf).join(', ') || 'Chat 1-1'
   }, [userCode, displayNameOf])
 
+  const presenceOf = useCallback((code, room) => {
+    return presenceByCode[code] || room?.member_presence?.[code] || null
+  }, [presenceByCode])
+
+  const roomPresence = useCallback((room) => {
+    if (!room || room.type !== 'direct') return null
+    const other = (room.member_codes || []).find(c => c !== userCode)
+    return other ? presenceOf(other, room) : null
+  }, [userCode, presenceOf])
+
+  const roomPresenceStatus = useCallback((room) => {
+    return presenceStatusOf(roomPresence(room), presenceNow)
+  }, [roomPresence, presenceNow])
+
+  const roomOnline = useCallback((room) => {
+    if (!room) return false
+    if (room.type === 'direct') return roomPresenceStatus(room) !== 'offline'
+    return (room.member_codes || [])
+      .filter(c => c !== userCode)
+      .some(c => presenceStatusOf(presenceOf(c, room), presenceNow) !== 'offline')
+  }, [userCode, presenceOf, presenceNow, roomPresenceStatus])
+
   const roomSubtitle = useCallback((room) => {
     if (!room) return ''
-    if (room.type === 'department') return `${room.member_count || 0} thành viên phòng ban`
-    if (room.type === 'group') return `${room.member_count || 0} thành viên`
-    const others = (room.member_codes || []).filter(c => c !== userCode)
-    const base = others.map(displayNameOf).join(', ')
-    if (!others.length) return base
-    const anyOnline = others.some(c => onlineUsers.includes(c))
-    return `${base} — ${anyOnline ? '● Trực tuyến' : '○ Ngoại tuyến'}`
-  }, [userCode, displayNameOf, onlineUsers])
+    if (room.type === 'department' || room.type === 'group') {
+      const statuses = (room.member_codes || [])
+        .filter(c => c !== userCode)
+        .map(c => presenceStatusOf(presenceOf(c, room), presenceNow))
+      const onlineCount = statuses.filter(status => status === 'online').length
+      const recentCount = statuses.filter(status => status === 'recent').length
+      const presenceText = onlineCount
+        ? ` · ${onlineCount} trực tuyến`
+        : recentCount
+          ? ` · ${recentCount} vừa mới hoạt động`
+          : ''
+      return `${room.member_count || 0} thành viên${presenceText}`
+    }
+    return presenceLabel(roomPresence(room), presenceNow)
+  }, [userCode, presenceOf, presenceNow, roomPresence])
 
   const refreshRooms = useCallback(async () => {
     try {
@@ -396,32 +1043,66 @@ export default function Chat() {
     } catch (_) { }
   }, [])
 
-  // Auto-select first room with recent activity or department room
-  const autoSelectRoom = useCallback(async (roomList) => {
-    if (!roomList?.length) return
-    // Ưu tiên: 1) phòng có tin nhắn mới nhất, 2) phòng phòng ban, 3) phòng đầu tiên
-    let targetRoom = roomList.find(r => r.last_message) || roomList.find(r => r.type === 'department') || roomList[0]
-    if (!targetRoom || activeRoomIdRef.current) return // Đã có phòng được chọn rồi
-    
-    activeRoomIdRef.current = targetRoom.id
-    setActiveRoomId(targetRoom.id)
+  const selectRoom = useCallback(async (roomId) => {
+    const loadSeq = ++roomLoadSeqRef.current
+    activeRoomIdRef.current = roomId
+    isAtBottomRef.current = true
+    setActiveRoomId(roomId)
+    setNewMessageRooms(prev => {
+      const newSet = new Set(prev)
+      newSet.delete(roomId)
+      return newSet
+    })
+    setRooms(prev => prev.map(room => (
+      room.id === roomId ? { ...room, unread_count: 0 } : room
+    )))
+    setMessages([])
+    setHasMore(false)
+    setLoadedRoomId(null)
+    setMessageLoadError('')
     setLoadingMsgs(true)
+    setPinnedMessages([])
+    setShowPinsList(false)
     try {
       const [msgRes, pinRes] = await Promise.allSettled([
-        getChatMessages(targetRoom.id, PAGE_SIZE, 0),
-        getChatPinnedMessages(targetRoom.id),
+        getChatMessages(roomId, PAGE_SIZE, 0),
+        getChatPinnedMessages(roomId),
       ])
-      if (activeRoomIdRef.current !== targetRoom.id) return
-      if (msgRes.status === 'fulfilled') {
-        setMessages(msgRes.value.data?.data || [])
-        setHasMore(Boolean(msgRes.value.data?.has_more))
-      }
+      if (activeRoomIdRef.current !== roomId || roomLoadSeqRef.current !== loadSeq) return
       if (pinRes.status === 'fulfilled') setPinnedMessages(pinRes.value.data?.data || [])
+      if (msgRes.status !== 'fulfilled') throw msgRes.reason
+      const rows = msgRes.value.data?.data || []
+      setMessages(prev => mergeFetchedMessages(rows, prev, roomId))
+      setHasMore(Boolean(msgRes.value.data?.has_more))
+      setLoadedRoomId(roomId)
+      markChatRoomRead(roomId).catch(() => {})
     } catch (_) {
-      if (activeRoomIdRef.current === targetRoom.id) setMessages([])
+      if (activeRoomIdRef.current === roomId && roomLoadSeqRef.current === loadSeq) {
+        setMessageLoadError('Không tải được tin nhắn. Kiểm tra kết nối rồi thử lại.')
+      }
     } finally {
-      if (activeRoomIdRef.current === targetRoom.id) setLoadingMsgs(false)
+      if (activeRoomIdRef.current === roomId && roomLoadSeqRef.current === loadSeq) setLoadingMsgs(false)
     }
+  }, [])
+
+  // Desktop hai cột tự mở hội thoại hoạt động mới nhất. Mobile hiện danh
+  // sách trước như Zalo, không tự nhảy vào phòng khi vừa bấm tab Chat.
+  const autoSelectRoom = useCallback(async (roomList) => {
+    if (!roomList?.length || activeRoomIdRef.current) return
+    if (!window.matchMedia('(min-width: 769px)').matches) return
+    const targetRoom = sortChatRooms(roomList, roomDisplayName)[0]
+    if (targetRoom) await selectRoom(targetRoom.id)
+  }, [selectRoom, roomDisplayName])
+
+  const closeRoom = useCallback(() => {
+    roomLoadSeqRef.current += 1
+    activeRoomIdRef.current = null
+    setActiveRoomId(null)
+    setMessages([])
+    setPinnedMessages([])
+    setLoadedRoomId(null)
+    setMessageLoadError('')
+    setLoadingMsgs(false)
   }, [])
 
   useEffect(() => {
@@ -441,7 +1122,33 @@ export default function Chat() {
       const deptList = deptRes.status === 'fulfilled' ? (deptRes.value.data?.data || []) : []
       setDepartments(deptList)
       const onlineList = onlineRes.status === 'fulfilled' ? (onlineRes.value.data?.data || []) : []
-      setOnlineUsers(onlineList.map(u => u.employee_code).filter(Boolean))
+      const initialPresence = {}
+      roomList.forEach(room => Object.assign(initialPresence, room.member_presence || {}))
+      contacts.forEach(contact => {
+        if (contact.employee_code && contact.presence_status) {
+          initialPresence[contact.employee_code] = {
+            employee_code: contact.employee_code,
+            status: contact.presence_status,
+            online: Boolean(contact.online),
+            connected: contact.presence_status === 'online',
+            last_seen_at: contact.last_seen_at || null,
+            grace_seconds: 300,
+          }
+        }
+      })
+      onlineList.forEach(user => {
+        if (!user.employee_code) return
+        initialPresence[user.employee_code] = {
+          employee_code: user.employee_code,
+          status: user.presence_status || (user.online ? 'online' : 'offline'),
+          online: Boolean(user.online),
+          connected: Boolean(user.connected),
+          last_seen_at: user.last_seen_at || null,
+          grace_seconds: user.grace_seconds || 300,
+        }
+      })
+      setPresenceByCode(initialPresence)
+      setPresenceNow(Date.now())
       setDeptSelect(prev => prev || userDept || deptList[0]?.name || '')
       setLoadingRooms(false)
       
@@ -475,17 +1182,59 @@ export default function Chat() {
       if (msg.room_id === activeRoomIdRef.current) setPinnedMessages(msg.pinned || [])
       return
     }
+    if (msg.event === 'typing') {
+      if (msg.room_id === activeRoomIdRef.current && msg.employee_code !== userCode) {
+        setTypingUsers(prev => ({ ...prev, [msg.employee_code]: { name: msg.full_name, until: Date.now() + 3500 } }))
+      }
+      return
+    }
+    if (msg.event === 'message_updated') {
+      if (msg.room_id === activeRoomIdRef.current) {
+        setMessages(prev => prev.map(m => m.id === msg.message.id ? { ...m, ...msg.message } : m))
+      }
+      return
+    }
+    if (msg.event === 'read_updated') {
+      if (msg.room_id === activeRoomIdRef.current) {
+        setMessages(prev => prev.map(m => msg.message_ids?.includes(m.id)
+          ? { ...m, read_by: Array.from(new Set([...(m.read_by || []), msg.reader])) } : m))
+      }
+      return
+    }
     if (msg.event === 'presence') {
-      setOnlineUsers(Array.isArray(msg.online) ? msg.online : [])
+      if (msg.presence && typeof msg.presence === 'object') {
+        setPresenceByCode(msg.presence)
+      } else if (Array.isArray(msg.online)) {
+        const next = {}
+        msg.online.forEach(code => {
+          next[code] = { employee_code: code, status: 'online', online: true, connected: true }
+        })
+        setPresenceByCode(next)
+      }
+      setPresenceNow(Date.now())
       return
     }
     if (!msg.id) return
-    setRooms(prev => {
-      const idx = prev.findIndex(r => r.id === msg.room_id)
-      if (idx === -1) return prev
-      const room = { ...prev[idx], last_message: msg }
-      return [room, ...prev.slice(0, idx), ...prev.slice(idx + 1)]
-    })
+    if (seenWsMessageIdsRef.current.has(msg.id)) return
+    seenWsMessageIdsRef.current.add(msg.id)
+    if (seenWsMessageIdsRef.current.size > 1000) {
+      seenWsMessageIdsRef.current = new Set([...seenWsMessageIdsRef.current].slice(-500))
+    }
+    setRooms(prev => prev.map(room => {
+      if (room.id !== msg.room_id) return room
+      const isActive = msg.room_id === activeRoomIdRef.current
+      const currentUnread = roomUnreadCount(room, userCode, new Set())
+      return {
+        ...room,
+        last_message: msg,
+        unread_count: isActive || msg.sender_id === userCode
+          ? 0
+          : currentUnread + 1,
+      }
+    }))
+    if (msg.room_id === activeRoomIdRef.current && msg.sender_id !== userCode) {
+      markChatRoomRead(msg.room_id).catch(() => {})
+    }
     if (msg.room_id === activeRoomIdRef.current) {
       setMessages(prev => {
         // Replace optimistic temp msg with real server msg
@@ -552,6 +1301,24 @@ export default function Chat() {
           }
         } catch (_) {}
       }, 20000)
+      // Mở khóa/foreground: đồng bộ presence + thứ tự/unread ngay sau reconnect.
+      refreshRooms()
+      getChatOnline().then(res => {
+        const next = {}
+        ;(res.data?.data || []).forEach(user => {
+          if (!user.employee_code) return
+          next[user.employee_code] = {
+            employee_code: user.employee_code,
+            status: user.presence_status || (user.online ? 'online' : 'offline'),
+            online: Boolean(user.online),
+            connected: Boolean(user.connected),
+            last_seen_at: user.last_seen_at || null,
+            grace_seconds: user.grace_seconds || 300,
+          }
+        })
+        setPresenceByCode(next)
+        setPresenceNow(Date.now())
+      }).catch(() => {})
       // Fetch missed messages after reconnect
       const activeId = activeRoomIdRef.current
       if (activeId && lastMsgTimestampRef.current) {
@@ -582,7 +1349,7 @@ export default function Chat() {
       }
     }
     ws.onerror = (ev) => { try { ws.close() } catch (_) {} }
-  }, [handleWsMessage])
+  }, [handleWsMessage, refreshRooms])
 
   useEffect(() => {
     shouldReconnectRef.current = true
@@ -643,51 +1410,17 @@ export default function Chat() {
           // Also update rooms sidebar
           if (rows.length) {
             const lastMsg = rows[rows.length - 1]
-            setRooms(prev => {
-              const idx = prev.findIndex(r => r.id === lastMsg.room_id)
-              if (idx === -1) return prev
-              const room = { ...prev[idx], last_message: lastMsg }
-              return [room, ...prev.slice(0, idx), ...prev.slice(idx + 1)]
-            })
+            setRooms(prev => prev.map(room => (
+              room.id === lastMsg.room_id
+                ? { ...room, last_message: lastMsg, unread_count: 0 }
+                : room
+            )))
           }
         }
       }).catch(() => {})
     }, 5000)
     return () => clearInterval(pollTimerRef.current)
   }, [wsStatus, activeRoomId])
-
-  const selectRoom = useCallback(async (roomId) => {
-    activeRoomIdRef.current = roomId
-    isAtBottomRef.current = true
-    setActiveRoomId(roomId)
-    setNewMessageRooms(prev => {
-      const newSet = new Set(prev)
-      newSet.delete(roomId)
-      return newSet
-    })
-    setMessages([])
-    setHasMore(false)
-    setLoadingMsgs(true)
-    setPinnedMessages([])
-    setShowPinsList(false)
-    try {
-      const [msgRes, pinRes] = await Promise.allSettled([
-        getChatMessages(roomId, PAGE_SIZE, 0),
-        getChatPinnedMessages(roomId),
-      ])
-      if (activeRoomIdRef.current !== roomId) return
-      if (msgRes.status === 'fulfilled') {
-        const rows = msgRes.value.data?.data || []
-        setMessages(rows)
-        setHasMore(Boolean(msgRes.value.data?.has_more))
-      }
-      if (pinRes.status === 'fulfilled') setPinnedMessages(pinRes.value.data?.data || [])
-    } catch (_) {
-      if (activeRoomIdRef.current === roomId) setHasMore(false)
-    } finally {
-      if (activeRoomIdRef.current === roomId) setLoadingMsgs(false)
-    }
-  }, [])
 
   const loadOlder = async () => {
     const oldest = messages.find(m => !m.id?.startsWith('temp-'))
@@ -714,8 +1447,6 @@ export default function Chat() {
       if (activeRoomIdRef.current === roomId) setLoadingMsgs(false)
     }
   }
-
-  const isAtBottomRef = useRef(true)
 
   useEffect(() => {
     const box = msgsBoxRef.current
@@ -754,6 +1485,8 @@ export default function Chat() {
       attachment_type: attachment?.type || null,
       attachment_size: attachment?.size ?? null,
       content,
+      reply_to_id: replyTo?.id || null,
+      reply_preview: replyTo ? { sender_name: replyTo.sender_name || '', content: replyTo.content || '', attachment_name: replyTo.attachment_name || null } : {},
       sender_id: userCode,
       created_at: new Date().toISOString(),
       is_sent: false,
@@ -771,19 +1504,21 @@ export default function Chat() {
         attachment_name: attachment?.name || null,
         attachment_type: attachment?.type || null,
         attachment_size: attachment?.size ?? null,
+        reply_to_id: replyTo?.id || null,
       }))
     } catch (err) {
       setMessages(prev => prev.map(m => m.id === tempId ? { ...m, failed: true } : m))
     }
 
     setAttachment(null)
+    setReplyTo(null)
     setAttachError('')
-  }, [activeRoomId, wsStatus, attachment, userCode])
+  }, [activeRoomId, wsStatus, attachment, userCode, replyTo])
 
   const uploadAndAttach = async (file) => {
     const ext = (file.name.split('.').pop() || '').toLowerCase()
     if (!ALLOWED_EXTS.includes(ext)) {
-      setAttachError('Chỉ hỗ trợ ảnh (JPG/PNG/WebP), file Word (.doc/.docx), Excel (.xlsx) và PDF.')
+      setAttachError('Chỉ hỗ trợ ảnh (JPG/PNG/WebP), tin thoại, file Word (.doc/.docx), Excel (.xlsx) và PDF.')
       return false
     }
     if (file.size > MAX_SIZE) {
@@ -809,6 +1544,42 @@ export default function Chat() {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (file) await uploadAndAttach(file)
+  }
+
+  const handleSendFiles = async (files) => {
+    if (!activeRoomId || wsStatus !== 'open' || !files?.length) return false
+    setUploading(true); setAttachError('')
+    let sent = 0
+    try {
+      for (const file of files) {
+        const ext = (file.name.split('.').pop() || '').toLowerCase()
+        if (!['jpg', 'jpeg', 'png', 'webp', 'webm', 'ogg', 'm4a', 'mp3'].includes(ext)) { setAttachError('Chỉ hỗ trợ ảnh JPG/PNG/WebP và tin thoại.'); continue }
+        if (file.size > MAX_SIZE) { setAttachError('Có file vượt quá giới hạn 10MB.'); continue }
+        const res = await uploadChatFile(file)
+        const data = res.data?.data || {}
+        const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        const tempMsg = {
+          id: tempId, room_id: activeRoomId, content: '',
+          attachment_url: data.file_url, attachment_name: data.file_name,
+          attachment_type: data.file_type, attachment_size: data.file_size,
+          reply_to_id: null, reply_preview: {}, sender_id: userCode,
+          created_at: new Date().toISOString(), is_sent: false,
+        }
+        isAtBottomRef.current = true
+        setMessages(prev => [...prev, tempMsg])
+        wsRef.current.send(JSON.stringify({
+          room_id: activeRoomId, content: '', client_temp_id: tempId,
+          attachment_url: data.file_url, attachment_name: data.file_name,
+          attachment_type: data.file_type, attachment_size: data.file_size,
+          reply_to_id: null,
+        }))
+        sent += 1
+      }
+      return sent > 0
+    } catch (_) {
+      setAttachError('Gửi file thất bại. Vui lòng thử lại.')
+      return sent > 0
+    } finally { setUploading(false) }
   }
 
   const handlePaste = async (e) => {
@@ -842,11 +1613,138 @@ export default function Chat() {
     }
   }, [pinBusy])
 
+  const handleRecall = useCallback(async (m) => {
+    if (!window.confirm('Thu hồi tin nhắn này? Mọi người sẽ thấy tin đã bị thu hồi.')) return
+    try {
+      const res = await recallChatMessage(m.id)
+      const data = res.data?.data
+      if (data) setMessages(prev => prev.map(x => x.id === m.id ? { ...x, ...data } : x))
+    } catch (err) { window.alert(err.response?.data?.detail || 'Không thu hồi được tin nhắn.') }
+  }, [])
+  const handleReact = useCallback(async (m, emoji) => {
+    try {
+      const res = await reactChatMessage(m.id, emoji)
+      const data = res.data?.data
+      if (data) setMessages(prev => prev.map(x => x.id === m.id ? { ...x, ...data } : x))
+    } catch (_) {}
+  }, [])
+  const handleSaveMyDocuments = useCallback(async (m) => {
+    try {
+      const r = await getStorageConfigs(userCode, userRole, 'mine')
+      const configs = r.data?.data || []
+      if (!configs.length) { window.alert('Chưa có My Documents nào được cấp cho tài khoản của anh/chị.'); return }
+      let file
+      if (m.attachment_url) {
+        const res = await fetch(chatFileUrl(m.attachment_url))
+        if (!res.ok) throw new Error('download')
+        const blob = await res.blob()
+        file = new File([blob], attachmentFileName(m) || 'tep-chat', { type: blob.type })
+      } else {
+        file = new File([m.content || ''], `tin-nhan-${m.id}.txt`, { type: 'text/plain' })
+      }
+      let lastErr = null
+      for (const cfg of configs) {
+        try {
+          const fd = new FormData(); fd.append('file', file)
+          const res = await fetch(apiUrl(`/documents/upload?config_id=${cfg.id}&folder_path=${encodeURIComponent('/')}&user_code=${encodeURIComponent(userCode)}&user_role=${encodeURIComponent(userRole)}&scope=mine`), {
+            method: 'POST', headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('token') || '') }, body: fd,
+          })
+          if (res.ok) { window.alert(`Đã lưu vào My Documents (${cfg.name || 'Tài liệu của tôi'}).`); return }
+          lastErr = new Error(`HTTP ${res.status}`)
+        } catch (e) { lastErr = e }
+      }
+      throw lastErr || new Error('upload')
+    } catch (_) { window.alert('Không lưu được vào My Documents. Kiểm tra quyền ghi của mây riêng.') }
+  }, [userCode, userRole])
+  const handleDeleteLocal = useCallback((m) => {
+    if (!window.confirm('Xóa tin nhắn này khỏi màn hình của anh/chị?')) return
+    const ids = JSON.parse(localStorage.getItem('gf_chat_deleted_ids') || '[]')
+    localStorage.setItem('gf_chat_deleted_ids', JSON.stringify([...new Set([...ids, m.id])]))
+    setMessages(prev => prev.filter(x => x.id !== m.id))
+  }, [])
+  const handleCreateQuick = useCallback((m) => {
+    const text = (m.content || '').trim(); if (!text) return
+    const list = JSON.parse(localStorage.getItem('gf_chat_quick') || '[]')
+    if (!list.includes(text)) localStorage.setItem('gf_chat_quick', JSON.stringify([...list, text].slice(-20)))
+    window.alert('Đã tạo tin nhắn nhanh. Mở menu ... > Tin nhắn nhanh để dùng.')
+  }, [])
+  const handleForwardTo = async (roomId) => {
+    try {
+      await forwardChatMessages(forwardIds, roomId)
+      setForwardIds(null); setSelectMode(false); setSelectedMsgIds([])
+      window.alert('Đã chuyển tiếp tin nhắn.')
+    } catch (err) { window.alert(err.response?.data?.detail || 'Không chuyển tiếp được.') }
+  }
+  const handleTyping = useCallback(() => {
+    const now = Date.now()
+    if (now - typingSentRef.current < 2000 || wsRef.current?.readyState !== WebSocket.OPEN || !activeRoomIdRef.current) return
+    typingSentRef.current = now
+    try { wsRef.current.send(JSON.stringify({ event: 'typing', room_id: activeRoomIdRef.current })) } catch (_) {}
+  }, [])
+  const handleScreenshot = async () => {
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setAttachError('Thiết bị chưa hỗ trợ chụp màn hình trực tiếp — dùng icon máy ảnh hoặc dán ảnh Ctrl+V.')
+      return
+    }
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true })
+      const video = document.createElement('video')
+      video.srcObject = stream
+      await video.play()
+      await new Promise(r => setTimeout(r, 350))
+      const canvas = document.createElement('canvas')
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight
+      canvas.getContext('2d').drawImage(video, 0, 0)
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/png'))
+      if (blob) await uploadAndAttach(new File([blob], `chup-man-hinh-${Date.now()}.png`, { type: 'image/png' }))
+    } catch (_) { setAttachError('Đã hủy chụp màn hình.') }
+    finally { stream?.getTracks().forEach(t => t.stop()) }
+  }
+  const runMsgSearch = async () => {
+    if (!activeRoomId || !msgSearch.trim()) { setSearchResults(null); return }
+    try {
+      const res = await searchChatMessages(activeRoomId, msgSearch.trim())
+      setSearchResults(res.data?.data || [])
+    } catch (_) { setSearchResults([]) }
+  }
+  const typingNames = Object.values(typingUsers).filter(t => t.until > Date.now()).map(t => t.name)
+
   // ─── Lọc dùng useMemo ─────────────────────────────────────────
   const activeRoom = useMemo(() => rooms.find(r => r.id === activeRoomId), [rooms, activeRoomId])
-  const deptRooms = useMemo(() => rooms.filter(r => r.type === 'department'), [rooms])
-  const groupRooms = useMemo(() => rooms.filter(r => r.type === 'group'), [rooms])
-  const directRooms = useMemo(() => rooms.filter(r => r.type === 'direct'), [rooms])
+  const historyViewState = chatHistoryViewState({
+    activeRoomId,
+    loadedRoomId,
+    loading: loadingMsgs,
+    error: messageLoadError,
+    messageCount: messages.length,
+  })
+  const sortedRooms = useMemo(
+    () => sortChatRooms(rooms, roomDisplayName),
+    [rooms, roomDisplayName],
+  )
+  const visibleRooms = useMemo(() => filterChatRooms(
+    sortedRooms,
+    roomSearch,
+    (room) => {
+      const memberText = (room.member_codes || [])
+        .map(code => `${code} ${displayNameOf(code)}`)
+        .join(' ')
+      const typeText = room.type === 'department'
+        ? 'phòng ban'
+        : room.type === 'group'
+          ? 'nhóm'
+          : 'nhắn riêng'
+      return [
+        roomDisplayName(room),
+        room.name,
+        room.department,
+        typeText,
+        memberText,
+        roomLastMessagePreview(room, userCode),
+      ].filter(Boolean).join(' ')
+    },
+  ), [sortedRooms, roomSearch, roomDisplayName, displayNameOf, userCode])
 
   const availableEmps = useMemo(() => {
     const qNorm = noAccent(empSearch.trim())
@@ -918,7 +1816,23 @@ export default function Chat() {
     setMemberList([])
     try {
       const res = await getChatRoomMembers(room.id)
-      setMemberList(res.data?.data || [])
+      const members = res.data?.data || []
+      setMemberList(members)
+      setPresenceByCode(prev => {
+        const next = { ...prev }
+        members.forEach(member => {
+          if (!member.employee_code || !member.presence_status) return
+          next[member.employee_code] = {
+            employee_code: member.employee_code,
+            status: member.presence_status,
+            online: Boolean(member.online),
+            connected: member.presence_status === 'online',
+            last_seen_at: member.last_seen_at || null,
+            grace_seconds: 300,
+          }
+        })
+        return next
+      })
     } catch (_) {}
   }
 
@@ -987,16 +1901,33 @@ export default function Chat() {
     try {
       await deleteChatRoom(deleteTarget.id)
       setRooms(prev => prev.filter(r => r.id !== deleteTarget.id))
-      if (activeRoomIdRef.current === deleteTarget.id) {
-        setActiveRoomId(null)
-        setMessages([])
-      }
+      if (activeRoomIdRef.current === deleteTarget.id) closeRoom()
       setDeleteTarget(null)
     } catch (err) {
       const detail = err.response?.data?.detail
       window.alert(typeof detail === 'string' ? detail : 'Không thể xoá phòng.')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  const handleRoomMenuAction = async () => {
+    if (!roomActionConfirm) return
+    const { room, action } = roomActionConfirm
+    setRoomActionBusy(true)
+    try {
+      if (action === 'hide') await hideChatRoom(room.id)
+      else await deleteChatConversation(room.id)
+      setRooms(prev => prev.filter(r => r.id !== room.id))
+      setNewMessageRooms(prev => { const next = new Set(prev); next.delete(room.id); return next })
+      if (activeRoomIdRef.current === room.id) closeRoom()
+      setRoomActionConfirm(null)
+      setRoomMenu(null)
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      window.alert(typeof detail === 'string' ? detail : 'Không thực hiện được thao tác.')
+    } finally {
+      setRoomActionBusy(false)
     }
   }
 
@@ -1085,6 +2016,7 @@ export default function Chat() {
         ])
         if (messageRes.status === 'fulfilled') setMessages(messageRes.value.data?.data || [])
         if (pinRes.status === 'fulfilled') setPinnedMessages(pinRes.value.data?.data || [])
+        markChatRoomRead(activeRoomIdRef.current).catch(() => {})
       }
       setArchivePreview(null)
       const archivesRes = await getChatArchives()
@@ -1179,29 +2111,71 @@ export default function Chat() {
 
   const renderRoomItem = (room) => {
     const last = room.last_message
-    const lastContent = last ? (last.sender_id === userCode ? 'Bạn: ' : '') + (last.content || (last.attachment_url ? `📎 ${attachmentFileName(last)}` : '')) : 'Chưa có tin nhắn'
-    const isDirect = room.type === 'direct'
-    const otherOnline = isDirect ? (room.member_codes || []).filter(c => c !== userCode).some(c => onlineUsers.includes(c)) : false
+    const unread = room.id === activeRoomId
+      ? 0
+      : roomUnreadCount(room, userCode, newMessageRooms)
+    const presence = roomPresence(room)
+    const presenceStatus = roomPresenceStatus(room)
     return (
       <button
         key={room.id}
-        className={`chat-room-item${room.id === activeRoomId ? ' active' : ''}`}
-        onClick={() => selectRoom(room.id)}
+        type="button"
+        className={`chat-room-item${room.id === activeRoomId ? ' active' : ''}${unread ? ' unread' : ''}`}
+        aria-label={`${roomDisplayName(room)}${unread ? `, ${unread} tin chưa đọc` : ''}`}
+        onClick={() => {
+          if (roomLongPressedRef.current) { roomLongPressedRef.current = false; return }
+          selectRoom(room.id)
+        }}
+        onContextMenu={(e) => { e.preventDefault(); setRoomMenu(room) }}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'mouse') return
+          roomLongPressedRef.current = false
+          roomPressStartRef.current = { x: e.clientX, y: e.clientY }
+          clearTimeout(roomPressTimerRef.current)
+          roomPressTimerRef.current = setTimeout(() => {
+            roomLongPressedRef.current = true
+            setRoomMenu(room)
+          }, 500)
+        }}
+        onPointerMove={(e) => {
+          const start = roomPressStartRef.current
+          if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) clearTimeout(roomPressTimerRef.current)
+        }}
+        onPointerUp={() => clearTimeout(roomPressTimerRef.current)}
+        onPointerLeave={() => clearTimeout(roomPressTimerRef.current)}
+        onPointerCancel={() => clearTimeout(roomPressTimerRef.current)}
       >
-        <div className={`chat-avatar ${room.type === 'group' ? 'group' : room.type === 'department' ? 'dept' : ''}`}>
-          {room.type === 'group' ? <Users size={17} /> : room.type === 'department' ? <Building2 size={17} /> : <UserIcon size={17} />}
-        </div>
-        {newMessageRooms.has(room.id) && activeRoomId !== room.id && <span className="chat-new-bubble" title="Có tin mới"></span>}
-        <div className="chat-room-meta">
-          <div className="chat-room-name">
-            {room.type === 'direct' && <PresenceDot online={otherOnline} />}
-            {roomDisplayName(room)}
+        <span className="chat-avatar-wrap">
+          <span className={`chat-avatar ${room.type === 'group' ? 'group' : room.type === 'department' ? 'dept' : ''}`}>
+            {room.type === 'group' ? <Users size={19} /> : room.type === 'department' ? <Building2 size={19} /> : <UserIcon size={19} />}
+          </span>
+          {room.type === 'direct' && (
+            <PresenceDot
+              status={presenceStatus}
+              title={presenceLabel(presence, presenceNow)}
+            />
+          )}
+        </span>
+        <span className="chat-room-meta">
+          <span className="chat-room-name">
+            <span className="chat-room-name-text">{roomDisplayName(room)}</span>
             {room.type === 'department' && <span className="chat-room-tag">Phòng ban</span>}
             {room.type === 'group' && <span className="chat-room-tag">Nhóm</span>}
-          </div>
-          <div className="chat-room-last">{last ? lastContent : 'Chưa có tin nhắn'}</div>
-        </div>
-        {last && <div className="chat-room-time">{formatDay(last.created_at)}</div>}
+          </span>
+          <span className="chat-room-last">{roomLastMessagePreview(room, userCode)}</span>
+        </span>
+        <span className="chat-room-side">
+          {last && (
+            <span className="chat-room-time">
+              {formatRoomListTime(last.created_at, presenceNow)}
+            </span>
+          )}
+          {unread > 0 && (
+            <span className="chat-unread-badge" aria-hidden="true">
+              {unread > 99 ? '99+' : unread}
+            </span>
+          )}
+        </span>
       </button>
     )
   }
@@ -1216,9 +2190,34 @@ export default function Chat() {
             <span>Chat nội bộ</span>
           </div>
           <div className="chat-panel-actions">
-            {isAdmin && <button className="chat-icon-btn" onClick={openArchiveManager} title="Quản lý backup chat"><Archive size={17} /></button>}
-            <button className="chat-icon-btn" onClick={() => setShowCreate(true)} title="Tạo phòng chat"><Plus size={18} /></button>
+            {isAdmin && <button type="button" className="chat-icon-btn" onClick={openArchiveManager} title="Quản lý backup chat" aria-label="Quản lý backup chat"><Archive size={17} /></button>}
+            <button type="button" className="chat-icon-btn" onClick={() => setShowCreate(true)} title="Tạo phòng chat" aria-label="Tạo phòng chat"><Plus size={18} /></button>
           </div>
+        </div>
+
+        <div className="chat-room-search">
+          <Search size={18} aria-hidden="true" />
+          <input
+            type="search"
+            value={roomSearch}
+            onChange={event => setRoomSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape') setRoomSearch('')
+            }}
+            placeholder="Tìm người, nhóm, phòng ban"
+            aria-label="Tìm cuộc trò chuyện"
+            autoComplete="off"
+          />
+          {roomSearch && (
+            <button
+              type="button"
+              onClick={() => setRoomSearch('')}
+              title="Xóa tìm kiếm"
+              aria-label="Xóa tìm kiếm"
+            >
+              <X size={17} />
+            </button>
+          )}
         </div>
 
         <div className="chat-rooms-list">
@@ -1230,12 +2229,16 @@ export default function Chat() {
               <button className="chat-btn-primary" onClick={() => setShowCreate(true)}><Plus size={15} /> Tạo phòng chat</button>
             </div>
           )}
-          {deptRooms.length > 0 && <div className="chat-section-label">Phòng ban</div>}
-          {deptRooms.map(renderRoomItem)}
-          {groupRooms.length > 0 && <div className="chat-section-label">Nhóm</div>}
-          {groupRooms.map(renderRoomItem)}
-          {directRooms.length > 0 && <div className="chat-section-label">Nhắn riêng</div>}
-          {directRooms.map(renderRoomItem)}
+          {!loadingRooms && rooms.length > 0 && visibleRooms.length === 0 && (
+            <div className="chat-empty chat-search-empty">
+              <Search size={30} />
+              <p>Không tìm thấy cuộc trò chuyện phù hợp.</p>
+              <button type="button" className="chat-btn-secondary" onClick={() => setRoomSearch('')}>
+                Xóa tìm kiếm
+              </button>
+            </div>
+          )}
+          {visibleRooms.map(renderRoomItem)}
         </div>
       </aside>
 
@@ -1250,7 +2253,7 @@ export default function Chat() {
         ) : (
           <>
             <header className="chat-window-header">
-              <button className="chat-back-btn" onClick={() => setActiveRoomId(null)} title="Quay lại danh sách phòng">
+              <button className="chat-back-btn" onClick={closeRoom} title="Quay lại danh sách phòng">
                 <ArrowLeft size={18} />
               </button>
               <div className="chat-avatar-header">
@@ -1262,8 +2265,25 @@ export default function Chat() {
                   {activeRoom.type === 'department' && <span className="chat-room-tag">Phòng ban</span>}
                   {activeRoom.type === 'group' && <span className="chat-room-tag">Nhóm</span>}
                 </div>
-                <div className="chat-room-sub">{roomSubtitle(activeRoom)}</div>
+                <div className="chat-room-sub"><PresenceDot status={activeRoom.type === 'direct' ? roomPresenceStatus(activeRoom) : (roomOnline(activeRoom) ? 'online' : 'offline')} title={roomSubtitle(activeRoom)} />{roomSubtitle(activeRoom)}</div>
               </div>
+              {showMsgSearch ? (
+                <span className="chat-header-search expanded">
+                  <Search size={14} />
+                  <input autoFocus value={msgSearch} onChange={e => setMsgSearch(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') runMsgSearch(); if (e.key === 'Escape') { setShowMsgSearch(false); setSearchResults(null); setMsgSearch('') } }}
+                    placeholder="Tìm tin nhắn" />
+                  <button type="button" onClick={() => { setShowMsgSearch(false); setSearchResults(null); setMsgSearch('') }} title="Đóng tìm kiếm" aria-label="Đóng tìm kiếm"><X size={14} /></button>
+                </span>
+              ) : (
+                <button type="button" className="chat-manage-btn" onClick={() => setShowMsgSearch(true)} title="Tìm tin nhắn" aria-label="Tìm tin nhắn">
+                  <Search size={17} />
+                </button>
+              )}
+              <button type="button" className={`chat-manage-btn${selectMode ? ' active' : ''}`}
+                onClick={() => { setSelectMode(v => !v); setSelectedMsgIds([]) }} title="Chọn tin nhắn">
+                <CheckSquare size={17} />
+              </button>
               {activeRoom.can_manage && (
                 <button
                   className="chat-manage-btn"
@@ -1302,6 +2322,30 @@ export default function Chat() {
               </div>
             )}
 
+            {searchResults && (
+              <div className="chat-search-results">
+                {searchResults.length === 0 && <span>Không tìm thấy tin nhắn.</span>}
+                {searchResults.map(r => (
+                  <button key={r.id} type="button" onClick={() => document.getElementById(`chat-msg-${r.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+                    <strong>{r.sender_name}</strong> {r.content}
+                  </button>
+                ))}
+              </div>
+            )}
+            {selectMode && (
+              <div className="chat-select-bar">
+                <span>Đã chọn {selectedMsgIds.length} tin</span>
+                <button type="button" disabled={!selectedMsgIds.length} onClick={() => setForwardIds(selectedMsgIds)}><Forward size={14} /> Chuyển tiếp</button>
+                <button type="button" disabled={!selectedMsgIds.length} onClick={async () => {
+                  const mine = messages.filter(m => selectedMsgIds.includes(m.id) && m.sender_id === userCode && !m.recalled_at)
+                  if (!mine.length) { window.alert('Chỉ thu hồi được tin của mình.'); return }
+                  if (!window.confirm(`Thu hồi ${mine.length} tin đã chọn?`)) return
+                  for (const m of mine) { try { await recallChatMessage(m.id) } catch (_) {} }
+                  setSelectMode(false); setSelectedMsgIds([])
+                }}><Undo2 size={14} /> Thu hồi</button>
+                <button type="button" onClick={() => { setSelectMode(false); setSelectedMsgIds([]) }}>Hủy</button>
+              </div>
+            )}
             <div className="chat-messages" ref={msgsBoxRef}>
               {hasMore && (
                 <div className="chat-load-more">
@@ -1310,14 +2354,22 @@ export default function Chat() {
                   </button>
                 </div>
               )}
-              {loadingMsgs && messages.length === 0 && (
+              {historyViewState === 'loading' && (
                 <div className="chat-loading"><Loader2 size={18} className="chat-spin" /> Đang tải tin nhắn...</div>
               )}
-              {!loadingMsgs && messages.length === 0 && (
+              {(historyViewState === 'error' || historyViewState === 'error-with-messages') && (
+                <div className="chat-empty-mid" role="alert">
+                  <div>{messageLoadError}</div>
+                  <button type="button" className="chat-btn-secondary" onClick={() => selectRoom(activeRoomId)}>
+                    <RefreshCw size={14} /> Thử lại
+                  </button>
+                </div>
+              )}
+              {historyViewState === 'empty' && (
                 <div className="chat-empty-mid">Chưa có tin nhắn. Hãy gửi lời chào đầu tiên!</div>
               )}
 
-              {messages.map((m, i) => {
+              {messages.filter(m => !JSON.parse(localStorage.getItem('gf_chat_deleted_ids') || '[]').includes(m.id)).map((m, i) => {
                 const mine = m.sender_id === userCode
                 const showDay = i === 0 || !isSameDay(messages[i - 1].created_at, m.created_at)
                 return (
@@ -1330,20 +2382,42 @@ export default function Chat() {
                     handleTogglePin={handleTogglePin}
                     setPreview={setPreview}
                     senderName={displayNameOf(m.sender_id)}
+                    onReply={(msg) => setReplyTo({ ...msg, sender_name: displayNameOf(msg.sender_id) })}
+                    onForward={setForwardIds}
+                    onRecall={handleRecall}
+                    onReact={handleReact}
+                    selectMode={selectMode}
+                    selected={selectedMsgIds.includes(m.id)}
+                    onToggleSelect={(id) => setSelectedMsgIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])}
+                    onSaveMyDocuments={handleSaveMyDocuments}
+                    onDeleteLocal={handleDeleteLocal}
+                    onSelectMany={(msg) => { setSelectMode(true); setSelectedMsgIds([msg.id]) }}
+                    onCreateQuick={handleCreateQuick}
                   />
                 )
               })}
             </div>
 
+            {typingNames.length > 0 && <div className="chat-typing">{typingNames.join(', ')} đang nhập…</div>}
             <ChatInput
+              replyTo={replyTo}
+              setReplyTo={setReplyTo}
+              onTyping={handleTyping}
+              onScreenshot={handleScreenshot}
               wsStatus={wsStatus}
               uploading={uploading}
               attachment={attachment}
               setAttachment={setAttachment}
               onFileChange={handleFileChange}
+              onPickCloudFile={uploadAndAttach}
+              onSendFiles={handleSendFiles}
               handlePaste={handlePaste}
               onSend={handleSend}
               attachError={attachError}
+              employees={employees}
+              userCode={userCode}
+              userName={displayNameOf(userCode)}
+              userDept={userDept}
             />
             {wsStatus !== 'open' && (
               <div className="chat-offline">Kết nối chat đang mất — hệ thống đang tự kết nối lại...</div>
@@ -1352,6 +2426,23 @@ export default function Chat() {
         )}
       </section>
 
+      {forwardIds && (
+        <>
+          <div className="chat-modal-overlay" onClick={() => setForwardIds(null)} />
+          <div className="chat-modal chat-forward-modal">
+            <div className="chat-modal-header">
+              <div><div className="chat-modal-title"><Forward size={16} /> Chuyển tiếp {forwardIds.length} tin nhắn</div>
+              <div className="chat-modal-sub">Chọn phòng nhận</div></div>
+              <button className="chat-icon-btn" onClick={() => setForwardIds(null)}><X size={18} /></button>
+            </div>
+            <div className="chat-modal-body chat-forward-list">
+              {rooms.map(r => (
+                <button key={r.id} type="button" onClick={() => handleForwardTo(r.id)}>{roomDisplayName(r)}</button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
       {/* ── Modals (Dữ nguyên logic và cấu trúc UI) ── */}
       {showArchive && (
         <>
@@ -1520,7 +2611,7 @@ export default function Chat() {
                         <button key={emp.employee_code} className={`chat-emp-item${sel ? ' selected' : ''}`} onClick={() => toggleSelect(emp.employee_code)}>
                           <span className="chat-emp-check">{sel ? '✓' : ''}</span>
                           <span className="chat-emp-name">
-                            <PresenceDot online={onlineUsers.includes(emp.employee_code)} />
+                            <PresenceDot status={presenceStatusOf(presenceOf(emp.employee_code), presenceNow)} title={presenceLabel(presenceOf(emp.employee_code), presenceNow)} />
                             {emp.full_name || emp.employee_code}
                             {emp.employee_code && <span className="chat-emp-code">{emp.employee_code}</span>}
                           </span>
@@ -1577,7 +2668,7 @@ export default function Chat() {
                             <button key={emp.employee_code} className={`chat-emp-item${sel ? ' selected' : ''}`} onClick={() => toggleSelect(emp.employee_code)}>
                               <span className="chat-emp-check">{sel ? '✓' : ''}</span>
                               <span className="chat-emp-name">
-                                <PresenceDot online={onlineUsers.includes(emp.employee_code)} />
+                                <PresenceDot status={presenceStatusOf(presenceOf(emp.employee_code), presenceNow)} title={presenceLabel(presenceOf(emp.employee_code), presenceNow)} />
                                 {emp.full_name || emp.employee_code}
                                 {emp.employee_code && <span className="chat-emp-code">{emp.employee_code}</span>}
                               </span>
@@ -1601,7 +2692,7 @@ export default function Chat() {
                           <span className="chat-member-avatar">{(m.full_name || m.employee_code || '?').charAt(0).toUpperCase()}</span>
                           <div className="chat-member-info">
                             <span className="chat-member-name">
-                              <PresenceDot online={onlineUsers.includes(m.employee_code)} />
+                              <PresenceDot status={presenceStatusOf(presenceOf(m.employee_code), presenceNow)} title={presenceLabel(presenceOf(m.employee_code), presenceNow)} />
                               {m.full_name || m.employee_code}
                               {m.is_owner && <span className="chat-owner-badge"><Crown size={11} /> Chủ nhóm</span>}
                               {m.employee_code === userCode && <span className="chat-me-badge">Bạn</span>}
@@ -1631,6 +2722,49 @@ export default function Chat() {
                   </div>
                 </>
               )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {roomMenu && (
+        <div className="chat-sheet-overlay" onClick={() => setRoomMenu(null)}>
+          <div className="chat-sheet chat-room-menu-sheet" onClick={e => e.stopPropagation()}>
+            <div className="chat-room-menu-title">{roomDisplayName(roomMenu)}</div>
+            <button type="button" className="chat-room-menu-item" onClick={() => { setRoomActionConfirm({ room: roomMenu, action: 'hide' }); setRoomMenu(null) }}>
+              <EyeOff size={19} /> Ẩn cuộc trò chuyện
+            </button>
+            {roomMenu.type !== 'department' && (
+              <button type="button" className="chat-room-menu-item danger" onClick={() => { setRoomActionConfirm({ room: roomMenu, action: 'delete' }); setRoomMenu(null) }}>
+                <Trash2 size={19} /> Xóa cuộc trò chuyện
+              </button>
+            )}
+            {roomMenu.type === 'department' && <p className="chat-room-menu-note">Phòng phòng ban chỉ ẩn phía bạn, không xóa dữ liệu của người khác.</p>}
+          </div>
+        </div>
+      )}
+
+      {roomActionConfirm && (
+        <>
+          <div className="chat-modal-overlay" onClick={() => !roomActionBusy && setRoomActionConfirm(null)} />
+          <div className="chat-modal chat-confirm-modal">
+            <div className="chat-modal-body">
+              <div className="chat-confirm-title">
+                {roomActionConfirm.action === 'hide' ? <EyeOff size={20} /> : <Trash2 size={20} />}
+                {roomActionConfirm.action === 'hide' ? ' Ẩn cuộc trò chuyện' : ' Xóa cuộc trò chuyện'}
+              </div>
+              <p className="chat-confirm-text">
+                {roomActionConfirm.action === 'hide'
+                  ? <>Ẩn <strong>{roomDisplayName(roomActionConfirm.room)}</strong> khỏi danh sách của bạn? Cuộc trò chuyện tự hiện lại khi có tin nhắn mới.</>
+                  : <>Xóa lịch sử <strong>{roomDisplayName(roomActionConfirm.room)}</strong> phía bạn? Người còn lại vẫn giữ nguyên cuộc trò chuyện.</>}
+              </p>
+            </div>
+            <div className="chat-modal-footer">
+              <button className="chat-btn-secondary" onClick={() => setRoomActionConfirm(null)} disabled={roomActionBusy}>Huỷ</button>
+              <button className={roomActionConfirm.action === 'delete' ? 'chat-btn-danger-solid' : 'chat-btn-primary'} onClick={handleRoomMenuAction} disabled={roomActionBusy}>
+                {roomActionBusy ? <Loader2 size={15} className="chat-spin" /> : roomActionConfirm.action === 'hide' ? <EyeOff size={15} /> : <Trash2 size={15} />}
+                {roomActionConfirm.action === 'hide' ? ' Ẩn' : ' Xóa'}
+              </button>
             </div>
           </div>
         </>

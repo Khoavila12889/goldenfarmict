@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { formatVnDatesInText } from '../utils/date'
 import { useParams } from 'react-router-dom'
 import { FileDown, Loader2 } from 'lucide-react'
 import api from '../services/api'
@@ -22,7 +23,7 @@ function shareAuthHeaders() {
 }
 
 const KIND_LABEL = { menu: 'Menu', thumua: 'Phiếu mua hàng', xuatkho: 'Phiếu xuất kho' }
-const PDF_NAME = { menu: 'Menu.pdf', thumua: 'PhieuMuaHang.pdf', xuatkho: 'PhieuXuatKho.pdf' }
+const FILE_NAME = { menu: 'Menu.docx', thumua: 'PhieuMuaHang.docx', xuatkho: 'PhieuXuatKho.xlsx' }
 
 export default function NcudShare() {
   const { token } = useParams()
@@ -30,8 +31,8 @@ export default function NcudShare() {
   const [mode, setMode] = useState('')
   const [logoUrl, setLogoUrl] = useState('')
   const [error, setError] = useState('')
-  const [pdfBusy, setPdfBusy] = useState(false)
-  const [pdfError, setPdfError] = useState('')
+  const [fileBusy, setFileBusy] = useState(false)
+  const [fileError, setFileError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -69,21 +70,25 @@ export default function NcudShare() {
     return () => { cancelled = true }
   }, [token])
 
-  async function doPdf() {
+  async function doFile() {
     if (!data) return
-    setPdfBusy(true); setPdfError('')
+    setFileBusy(true); setFileError('')
     try {
       const r = mode === 'internal'
-        ? await api.post('/ncud/pdf', { ...data.payload, loai: data.kind },
+        ? await api.get(`/ncud/shared/${token}/file`,
             { headers: shareAuthHeaders(), responseType: 'blob' })
-        : await api.post(`/ncud/public/${token}/pdf`, {}, { responseType: 'blob' })
+        : await api.get(`/ncud/public/${token}/file`, { responseType: 'blob' })
+      let filename = FILE_NAME[data.kind] || 'Phieu.docx'
+      const cd = r.headers?.['content-disposition'] || ''
+      const m = /filename="?([^";]+)"?/i.exec(cd)
+      if (m) filename = m[1]
       const url = URL.createObjectURL(r.data)
       const a = document.createElement('a')
-      a.href = url; a.download = PDF_NAME[data.kind] || 'Phieu.pdf'; a.click()
+      a.href = url; a.download = filename; a.click()
       setTimeout(() => URL.revokeObjectURL(url), 4000)
     } catch {
-      setPdfError('Không tạo được PDF lúc này — thử lại sau ít phút.')
-    } finally { setPdfBusy(false) }
+      setFileError('Không tải được file lúc này — thử lại sau ít phút.')
+    } finally { setFileBusy(false) }
   }
 
   const shell = {
@@ -124,15 +129,15 @@ export default function NcudShare() {
         <b style={{ letterSpacing: '.08em' }}>GOLDEN FARM</b>
         <span style={{ opacity: .92, fontSize: '.9rem' }}>
           {KIND_LABEL[data.kind] || 'Tài liệu'} — chia sẻ bởi {data.created_by_name || 'Nghiên cứu ứng dụng'}
-          {data.created_at ? ` • ${data.created_at}` : ''}
+          {data.created_at ? ` • ${formatVnDatesInText(data.created_at)}` : ''}
         </span>
         <span style={{ flex: 1 }} />
-        <button onClick={doPdf} disabled={pdfBusy}
+        <button onClick={doFile} disabled={fileBusy}
           style={{ background: '#fff', color: '#14532d', border: 0, borderRadius: 8, padding: '.45rem .8rem', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', gap: '.35rem', alignItems: 'center' }}>
-          {pdfBusy ? <><Loader2 size={16} className="ncud-spin" /> Đang tạo PDF…</> : <><FileDown size={16} /> Tải PDF</>}
+          {fileBusy ? <><Loader2 size={16} className="ncud-spin" /> Đang tải…</> : <><FileDown size={16} /> {data.kind === 'xuatkho' ? 'Tải file Excel' : 'Tải file Word'}</>}
         </button>
       </div>
-      {pdfError && <p style={{ textAlign: 'center', color: '#b91c1c', margin: '.8rem 1rem 0' }}>{pdfError}</p>}
+      {fileError && <p style={{ textAlign: 'center', color: '#b91c1c', margin: '.8rem 1rem 0' }}>{fileError}</p>}
       <div style={{ maxWidth: 900, margin: '1rem auto 0', padding: '0 .5rem' }}>
         {st ? (
           data.kind === 'menu' ? (

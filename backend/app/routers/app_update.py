@@ -92,3 +92,30 @@ def download_apk():
         media_type="application/vnd.android.package-archive",
         filename="GoldenFarm-ICT.apk",
     )
+
+
+@router.post("/client-error")
+def client_error(payload: dict = Body({})):
+    """Nhận báo lỗi render từ app/web (error boundary) để chẩn đoán từ log.
+
+    Không cần đăng nhập vì lỗi có thể xảy ra trước khi login; chỉ ghi log
+    đã cắt ngắn, không lưu token/mật khẩu, không trả dữ liệu nhạy cảm.
+    """
+    import logging
+
+    def _clip(value, limit):
+        return str(value or "")[:limit].replace("\n", " | ")
+
+    logging.warning(
+        "[client-error] code=%s scope=%s version=%s user=%s path=%s message=%s stack=%s component=%s ua=%s",
+        _clip(payload.get("code"), 32),
+        _clip(payload.get("scope"), 64),
+        _clip(payload.get("app_version"), 32),
+        _clip(payload.get("user_code"), 32),
+        _clip(payload.get("path"), 200),
+        _clip(payload.get("message"), 500),
+        _clip(payload.get("stack"), 3000),
+        _clip(payload.get("component_stack"), 2000),
+        _clip(payload.get("user_agent"), 300),
+    )
+    return {"ok": True}

@@ -379,7 +379,7 @@ export default function ShareDocument({ file, isOpen, onClose }) {
                         <div className="shd-share-targets">{s.employee_name}</div>
                       )}
                       <div className="shd-share-meta">
-                        {s.expires_at ? `Hết hạn: ${s.expires_at.slice(0, 10)}` : 'Không hết hạn'}
+                        {s.expires_at ? `Hết hạn: ${formatDate(s.expires_at.slice(0, 10))}` : 'Không hết hạn'}
                         {s.expired ? ' · Đã hết hạn' : ''}
                       </div>
                       <div className="shd-share-perms">

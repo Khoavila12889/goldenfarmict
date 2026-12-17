@@ -90,3 +90,8 @@ Phân hệ Tài liệu cho phép truy cập và quản lý tệp tin từ các k
 |---------|-------|
 | **Admin** | Quản lý kho lưu trữ, phân quyền, duyệt tất cả tệp tin, quản lý mọi link chia sẻ |
 | **Nhân viên** | Duyệt và xem tệp tin theo quyền được cấp, chia sẻ file/thư mục được phép |
+
+## Thêm ổ SMB nhanh (OTA 1.0.145, 2026-12-17)
+- Ổ HỒ SƠ (id 38, share HOSO trên 10.0.0.90) đã thêm, tái dùng credential SMB đã lưu; chưa gán storage_permissions nên chỉ admin/head thấy trong danh sách — muốn cấp cho phòng ban/user thì dùng Phân quyền thư mục.
+- Form Thêm Ổ đĩa Storage: nhập Host/Username/Password (để trống password = tái dùng credential đã lưu cùng host+username) → Quét Share hoặc gõ gợi ý (typeahead share + thư mục con cấp 1, Enter/lên/xuống/Esc) → Test Connection → Lưu. Dán \\host\share\thư-mục hoặc smb://host/share tự tách Host/Share/Subpath.
+- API admin/head: POST /api/documents/scan-shares, /scan-folders, /test-connection (đều cần admin_code/token/role; password không trả về frontend).

@@ -1,0 +1,143 @@
+/* Cài đặt hệ thống (admin) — bám style module Backup dữ liệu,
+   nút chính xanh brand #0a5b35, chạm ≥44px trên mobile. */
+.admin-settings-page{padding:1.25rem;max-width:1280px;margin:auto;color:#0f172a}
+.admin-settings-page .settings-page-header{margin-bottom:1rem}
+.admin-settings-page .settings-page-header h1{display:flex;align-items:center;gap:.55rem;margin:0;font-size:1.35rem}
+.admin-settings-page .settings-page-header p{margin:.3rem 0 0;color:#64748b;font-size:.92rem}
+
+/* Thanh tab con của module Cài đặt */
+.settings-tabs{display:flex;gap:.45rem;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:.4rem;margin-bottom:1rem}
+.settings-tab{display:inline-flex;align-items:center;gap:.45rem;border:1px solid transparent;border-radius:9px;background:transparent;color:#475569;padding:.55rem .9rem;min-height:42px;font:inherit;font-size:.9rem;font-weight:600;cursor:pointer;white-space:nowrap;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+.settings-tab:hover{background:#f1f5f9;color:#0f172a}
+.settings-tab.active{background:#0a5b35;color:#fff;border-color:#0a5b35;box-shadow:0 2px 6px rgba(10,91,53,.18)}
+
+/* Vùng nội dung tab nhúng (Phân quyền / Backup / Giám sát) — bỏ padding/max-width trùng */
+.settings-tab-body.embedded .module-backups-page,
+.settings-tab-body.embedded .monitor-page{padding:0;max-width:none}
+.settings-tab-body.embedded .booking-module{border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff}
+
+.settings-panel{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:1rem;margin-bottom:1rem}
+.settings-panel h2{display:flex;align-items:center;gap:.5rem;font-size:1rem;margin:0 0 .5rem;color:#0a5b35}
+.settings-panel-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin-bottom:.5rem}
+.settings-panel-head h2{margin:0}
+.settings-dirty-badge{display:inline-flex;align-items:center;border-radius:999px;padding:.2rem .6rem;font-size:.76rem;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #fde68a}
+.settings-note{margin:0 0 .9rem;color:#64748b;font-size:.88rem}
+.settings-error{color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:.55rem .75rem;margin:.65rem 0;font-size:.9rem}
+.settings-ok{color:#047857;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:.55rem .75rem;margin:.65rem 0;font-size:.9rem}
+
+.login-bg-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.login-bg-card{display:grid;gap:.45rem;align-content:start;border:1px solid #e2e8f0;border-radius:12px;padding:.9rem}
+.login-bg-card small{color:#64748b}
+.login-bg-preview{position:relative;overflow:hidden;border-radius:10px;background:#064e3b}
+.login-bg-preview.desktop{aspect-ratio:16/9}
+.login-bg-preview.mobile{aspect-ratio:9/16;max-height:340px;justify-self:center;width:min(100%,191px)}
+.login-bg-preview img{width:100%;height:100%;object-fit:cover;display:block}
+.login-bg-badge{position:absolute;left:.55rem;bottom:.55rem;background:rgba(3,46,28,.72);color:#fff;font-size:.72rem;font-weight:700;padding:.25rem .55rem;border-radius:999px}
+.login-bg-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.3rem}
+.login-bg-actions button{display:inline-flex;align-items:center;gap:.4rem;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding:.55rem .8rem;cursor:pointer;min-height:40px;font:inherit}
+.login-bg-actions button.primary{background:#0a5b35;border-color:#0a5b35;color:#fff;font-weight:700}
+.login-bg-actions button.primary:hover{background:#084729}
+.login-bg-actions button:disabled{opacity:.55;cursor:not-allowed}
+
+/* Trợ lý AI (LLM) — tab nhà cung cấp + form key/model, chạm ≥44px */
+.llm-switch{display:flex;align-items:center;gap:.6rem;font-weight:700;color:#0a5b35;min-height:44px;cursor:pointer}
+.llm-switch input{width:20px;height:20px;accent-color:#0a5b35}
+.llm-provider-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:.4rem 0 .8rem}
+.llm-provider-tabs button{display:grid;gap:.15rem;justify-items:start;border:1px solid #cbd5e1;border-radius:10px;background:#fff;padding:.65rem .8rem;cursor:pointer;min-height:52px;font-weight:700;color:#334155;text-align:left}
+.llm-provider-tabs button small{font-weight:500;color:#64748b}
+.llm-provider-tabs button.active{border-color:#0a5b35;background:#e8f5ee;color:#0a5b35;box-shadow:inset 0 0 0 1px #0a5b35}
+.llm-fields{display:grid;gap:.7rem;margin-bottom:.8rem}
+.llm-fields label{display:grid;gap:.35rem;font-weight:600;color:#334155}
+.llm-fields label small{font-weight:500;color:#64748b}
+.llm-fields input[type="text"],
+.llm-fields input:not([type]),
+.llm-fields input[type="password"],
+.llm-fields input[type="number"],
+.llm-fields textarea{border:1px solid #cbd5e1;border-radius:10px;padding:.65rem .8rem;font:inherit;font-weight:500;color:#0f172a;background:#fff;min-height:44px;box-sizing:border-box;width:100%}
+.llm-fields input:focus,.llm-fields textarea:focus{outline:2px solid #7ed957;outline-offset:1px;border-color:#0a5b35}
+.llm-fields input[type="range"]{accent-color:#0a5b35;min-height:32px}
+.llm-check{display:flex!important;grid-template-columns:auto 1fr;align-items:center;gap:.55rem;font-weight:500!important;min-height:44px;cursor:pointer}
+.llm-check input{width:19px;height:19px;accent-color:#b91c1c}
+.llm-status{display:flex;flex-wrap:wrap;gap:.35rem .9rem;align-items:center;border:1px solid #cbd5e1;border-radius:12px;padding:.65rem .8rem;margin:.2rem 0 .8rem;font-size:.9rem;color:#334155;background:#f8fafc}
+.llm-status.on{border-color:#0a5b35;background:#e8f5ee}
+.llm-status strong{color:#0a5b35}
+.llm-status.off strong{color:#64748b}
+.llm-two{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+
+/* Tổng hợp Chấm công GPS trong Cài đặt — chỉ nguồn GPS */
+.gps-filters{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem;margin-bottom:.7rem}
+.gps-filters label{display:grid;gap:.35rem;font-weight:600;color:#334155;font-size:.9rem}
+.gps-filters input,.gps-filters select{border:1px solid #cbd5e1;border-radius:10px;padding:.6rem .75rem;font:inherit;font-weight:500;color:#0f172a;background:#fff;min-height:44px;box-sizing:border-box;width:100%}
+.gps-filters input:focus,.gps-filters select:focus{outline:2px solid #7ed957;outline-offset:1px;border-color:#0a5b35}
+.gps-actions{margin-bottom:.9rem}
+.gps-kpis{display:grid;grid-template-columns:repeat(7,1fr);gap:.55rem;margin-bottom:.9rem}
+.gps-kpi{border:1px solid #e2e8f0;border-top:3px solid #0a5b35;border-radius:12px;padding:.65rem .5rem;text-align:center;background:#f8fafc}
+.gps-kpi strong{display:block;font-size:1.35rem;color:#0a5b35;font-variant-numeric:tabular-nums}
+.gps-kpi span{font-size:.76rem;color:#64748b;font-weight:600}
+.gps-groups{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem;margin-bottom:.9rem}
+.gps-group{border:1px solid #e2e8f0;border-radius:12px;padding:.75rem}
+.gps-group h3,.gps-detail-title{margin:0 0 .55rem;font-size:.92rem;color:#0a5b35}
+.gps-group-row{display:grid;gap:.1rem;padding:.45rem 0;border-top:1px solid #f1f5f9}
+.gps-group-row:first-of-type{border-top:0}
+.gps-group-row span{font-weight:700;color:#0f172a}
+.gps-group-row small{color:#64748b}
+.gps-table-wrap{overflow-x:auto;border:1px solid #e2e8f0;border-radius:12px}
+.gps-table{border-collapse:collapse;width:100%;min-width:860px;font-size:.88rem}
+.gps-table th{background:#e8f5ee;color:#0a5b35;text-align:left;padding:.6rem .7rem;white-space:nowrap}
+.gps-table td{padding:.6rem .7rem;border-top:1px solid #f1f5f9;vertical-align:top;color:#1e293b}
+.gps-table td small{display:block;color:#64748b}
+.gps-state{display:inline-block;border-radius:999px;padding:.15rem .55rem;font-size:.76rem;font-weight:700;background:#e8f5ee;color:#0a5b35;margin:.1rem .2rem .1rem 0;white-space:nowrap}
+.gps-state.closed{background:#f1f5f9;color:#475569}
+.gps-state.missing_checkout,.gps-state.outside{background:#fef3c7;color:#92400e}
+
+@media(max-width:900px){
+  .gps-kpis{grid-template-columns:repeat(4,1fr)}
+  .gps-groups{grid-template-columns:1fr}
+}
+@media(max-width:768px){
+  .admin-settings-page{padding:12px;padding-bottom:max(env(safe-area-inset-bottom,0px),16px);box-sizing:border-box}
+  .admin-settings-page .settings-page-header h1{font-size:1.15rem}
+  .settings-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .settings-tabs::-webkit-scrollbar{display:none}
+  .settings-tab{min-height:44px;flex:0 0 auto}
+  .settings-panel{padding:12px}
+  .login-bg-grid{grid-template-columns:1fr}
+  .login-bg-actions button{min-height:44px;flex:1;justify-content:center}
+  .llm-provider-tabs{grid-template-columns:1fr}
+  .llm-two{grid-template-columns:1fr}
+}
+@media(max-width:767px){
+  .gps-filters{grid-template-columns:1fr 1fr}
+  .gps-kpis{grid-template-columns:repeat(2,1fr)}
+  .gps-actions button{min-height:48px}
+}
+
+/* Gợi ý Trợ lý AI theo phòng ban (2026-12-17) */
+.ai-suggestions-admin{border:1px solid #bcd2c2;border-radius:14px;padding:14px;margin:14px 0;background:#f7faf8}
+.ai-suggestions-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:10px}
+.ai-suggestions-head h3{margin:0 0 4px;color:#0a5b35;font-size:1rem}
+.ai-suggestions-head p{margin:0;color:#64748b;font-size:.88rem;line-height:1.45}
+.ai-suggestions-head button,.ai-suggestion-actions button{display:inline-flex;align-items:center;gap:6px;min-height:44px;border:1px solid #0a5b35;background:#0a5b35;color:#fff;border-radius:10px;padding:0 14px;font:inherit;font-weight:750;cursor:pointer;white-space:nowrap}
+.ai-suggestion-row{display:grid;grid-template-columns:1fr 1.4fr 110px 150px;gap:10px;background:#fff;border:1px solid #dce6df;border-radius:12px;padding:12px;margin-bottom:10px}
+.ai-suggestion-row label{display:grid;gap:5px;font-weight:650;color:#334155;font-size:.88rem}
+.ai-suggestion-row input,.ai-suggestion-row select{border:1px solid #cbd5e1;border-radius:10px;padding:.6rem .75rem;font:inherit;font-weight:500;min-height:44px;box-sizing:border-box;width:100%;background:#fff}
+.ai-suggestion-depts{grid-column:1/-1}
+.ai-suggestion-depts strong{display:block;color:#334155;font-size:.88rem}
+.ai-suggestion-depts small{display:block;color:#0a5b35;font-weight:700;margin:2px 0 7px}
+.ai-suggestion-depts>div{display:flex;flex-wrap:wrap;gap:6px}
+.ai-suggestion-depts label{display:inline-flex;align-items:center;gap:6px;border:1px solid #dce6df;border-radius:999px;padding:7px 10px;min-height:36px;cursor:pointer;background:#fff}
+.ai-suggestion-depts input{width:17px;height:17px;min-height:0;accent-color:#0a5b35}
+.ai-suggestion-actions{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ai-suggestion-actions button.danger{background:#fff;color:#b91c1c;border-color:#fecaca}
+@media(max-width:900px){.ai-suggestion-row{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){
+  .ai-suggestions-head{display:grid}
+  .ai-suggestions-head button{justify-content:center}
+  .ai-suggestion-row{grid-template-columns:1fr}
+}
+
+/* Thống kê vận hành Trợ lý AI trong tab Trợ lý AI (LLM) */
+.ai-analytics-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:.55rem;margin-bottom:.9rem}
+.ai-analytics-groups{grid-template-columns:1fr 1fr}
+@media(max-width:900px){.ai-analytics-kpis{grid-template-columns:repeat(3,1fr)}.ai-analytics-groups{grid-template-columns:1fr}}
+@media(max-width:767px){.ai-analytics-kpis{grid-template-columns:repeat(2,1fr)}}

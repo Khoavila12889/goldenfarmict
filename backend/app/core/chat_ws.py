@@ -18,10 +18,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-import weakref
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import (
-    Any,
     Awaitable,
     Callable,
     Dict,
@@ -29,6 +28,7 @@ from typing import (
     List,
     Optional,
     Set,
+    Tuple,
 )
 
 from fastapi import WebSocket
@@ -45,6 +45,11 @@ HEARTBEAT_INTERVAL_SEC = 25.0
 HEARTBEAT_TIMEOUT_SEC = 60.0
 # Chu kỳ quét dead connection (giây).
 SWEEP_INTERVAL_SEC = 15.0
+# Khóa máy / app xuống nền làm WebView ngừng heartbeat hoặc bị OS đóng socket.
+# Giữ trạng thái "Vừa mới hoạt động" trong khoảng này thay vì nhảy offline ngay.
+PRESENCE_GRACE_SEC = 300.0
+# Chỉ giữ last_seen đủ lâu để hiển thị "Hoạt động X ngày trước"; tránh phình bộ nhớ.
+PRESENCE_RETENTION_SEC = 30 * 24 * 60 * 60.0
 
 
 @dataclass(slots=True, eq=False)
@@ -53,21 +58,28 @@ class ConnectionMeta:
 
     ws: WebSocket
     employee_code: str
+    client_id: str = ""
     connected_at: float = field(default_factory=time.monotonic)
     last_seen: float = field(default_factory=time.monotonic)
+    last_seen_wall: float = field(default_factory=time.time)
     # id() của ws — dùng làm key reverse map, tránh giữ strong ref vòng.
     ws_id: int = 0
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def __post_init__(self) -> None:
         self.ws_id = id(self.ws)
+        if not self.client_id:
+            self.client_id = f"ws-{self.ws_id:x}"
 
     def touch(self) -> None:
         self.last_seen = time.monotonic()
+        self.last_seen_wall = time.time()
 
 
 # Callback khi cần publish ra cluster (Redis). Signature: (payload, codes) -> None|Awaitable
 BroadcastHook = Callable[[dict, List[str]], Awaitable[None] | None]
+# Callback khi presence tự chuyển trạng thái do hết grace / socket chết.
+PresenceHook = Callable[[List[str]], Awaitable[None] | None]
 
 
 class ConnectionManager:
@@ -89,14 +101,23 @@ class ConnectionManager:
         heartbeat_interval: float = HEARTBEAT_INTERVAL_SEC,
         heartbeat_timeout: float = HEARTBEAT_TIMEOUT_SEC,
         sweep_interval: float = SWEEP_INTERVAL_SEC,
+        presence_grace: float = PRESENCE_GRACE_SEC,
+        presence_retention: float = PRESENCE_RETENTION_SEC,
     ) -> None:
         self._by_code: Dict[str, Set[ConnectionMeta]] = {}
         self._by_ws: Dict[int, ConnectionMeta] = {}
+        # Server là nguồn sự thật presence: last_seen theo từng client/thiết bị.
+        # Nhiều thiết bị cùng user chỉ offline khi mọi client đều hết grace.
+        self._last_seen_by_client: Dict[Tuple[str, str], float] = {}
+        self._announced_presence: Dict[str, str] = {}
+        self._presence_hook: Optional[PresenceHook] = None
         self._lock = asyncio.Lock()
         self._sem = asyncio.Semaphore(max(1, broadcast_concurrency))
         self._heartbeat_interval = heartbeat_interval
         self._heartbeat_timeout = heartbeat_timeout
         self._sweep_interval = sweep_interval
+        self._presence_grace = max(0.0, presence_grace)
+        self._presence_retention = max(self._presence_grace, presence_retention)
         self._bg_tasks: List[asyncio.Task] = []
         self._started = False
         # Hook cluster (Redis): nếu set, local broadcast chỉ gửi local sockets;
@@ -111,6 +132,10 @@ class ConnectionManager:
         """Gắn hook publish Redis (hoặc None để tắt)."""
         self._cluster_publish = hook
 
+    def set_presence_hook(self, hook: Optional[PresenceHook]) -> None:
+        """Gắn callback broadcast khi presence tự hết grace / socket chết."""
+        self._presence_hook = hook
+
     async def start(self) -> None:
         """Khởi động background tasks (heartbeat + dead-conn sweeper)."""
         if self._started:
@@ -120,12 +145,14 @@ class ConnectionManager:
         self._bg_tasks = [
             loop.create_task(self._heartbeat_loop(), name="chat-ws-heartbeat"),
             loop.create_task(self._sweep_loop(), name="chat-ws-sweep"),
+            loop.create_task(self._presence_sweep_loop(), name="chat-presence-sweep"),
         ]
         logger.info(
-            "ConnectionManager started (concurrency=%s, heartbeat=%.0fs, timeout=%.0fs)",
+            "ConnectionManager started (concurrency=%s, heartbeat=%.0fs, timeout=%.0fs, presence_grace=%.0fs)",
             self._sem._value,  # type: ignore[attr-defined]
             self._heartbeat_interval,
             self._heartbeat_timeout,
+            self._presence_grace,
         )
 
     async def stop(self) -> None:
@@ -139,13 +166,31 @@ class ConnectionManager:
 
     # ── Connect / Disconnect ───────────────────────────────────────────────
 
-    async def connect(self, websocket: WebSocket, employee_code: str) -> ConnectionMeta:
+    def _record_seen(self, employee_code: str, client_id: str, seen_at: Optional[float] = None) -> None:
+        if not employee_code:
+            return
+        key = (employee_code, client_id or "unknown")
+        value = seen_at if seen_at is not None else time.time()
+        if value > self._last_seen_by_client.get(key, 0.0):
+            self._last_seen_by_client[key] = value
+
+    async def connect(
+        self,
+        websocket: WebSocket,
+        employee_code: str,
+        client_id: str = "",
+    ) -> ConnectionMeta:
         """Accept connection và đăng ký theo employee_code (multi-tab OK)."""
         await websocket.accept()
-        meta = ConnectionMeta(ws=websocket, employee_code=employee_code)
+        meta = ConnectionMeta(
+            ws=websocket,
+            employee_code=employee_code,
+            client_id=(client_id or "")[:80],
+        )
         async with self._lock:
             self._by_code.setdefault(employee_code, set()).add(meta)
             self._by_ws[meta.ws_id] = meta
+            self._record_seen(employee_code, meta.client_id, meta.last_seen_wall)
         logger.debug("WS connect %s (tabs=%d)", employee_code, len(self._by_code.get(employee_code, ())))
         return meta
 
@@ -153,39 +198,40 @@ class ConnectionManager:
         """
         Ngắt *một* WebSocket cụ thể.
 
-        Trả về True nếu employee_code không còn tab nào online sau khi disconnect
-        (dùng để broadcast presence offline).
+        Trả về True nếu employee_code không còn socket nào. Đây chưa phải
+        offline ngay: presence chuyển sang "recent" trong grace period,
+        vì khóa máy/app xuống nền cũng làm socket bị đóng.
         """
         ws_id = id(websocket)
         async with self._lock:
             meta = self._by_ws.pop(ws_id, None)
             if meta is None:
-                # Fallback: tìm theo employee_code nếu caller chỉ truyền code (legacy).
-                if employee_code:
-                    bucket = self._by_code.get(employee_code)
-                    if bucket:
-                        # Không biết ws cụ thể → không xoá cả user (an toàn multi-tab).
-                        pass
+                # Không biết ws cụ thể → không xoá cả user (an toàn multi-tab).
                 return not bool(self._by_code.get(employee_code or "", None))
 
             code = meta.employee_code
+            self._record_seen(code, meta.client_id, meta.last_seen_wall)
             bucket = self._by_code.get(code)
             if bucket is not None:
                 bucket.discard(meta)
                 if not bucket:
                     self._by_code.pop(code, None)
-                    return True  # user fully offline
+                    return True
             return False
 
     async def disconnect_employee(self, employee_code: str) -> None:
-        """Force-close mọi tab của một employee (admin / kick)."""
+        """Force-close mọi tab của một employee (admin / kick) và offline ngay."""
         async with self._lock:
             bucket = self._by_code.pop(employee_code, None)
-            if not bucket:
-                return
-            metas = list(bucket)
+            metas = list(bucket or ())
             for m in metas:
                 self._by_ws.pop(m.ws_id, None)
+            self._last_seen_by_client = {
+                key: value
+                for key, value in self._last_seen_by_client.items()
+                if key[0] != employee_code
+            }
+            self._announced_presence[employee_code] = "offline"
         for m in metas:
             try:
                 if m.ws.client_state == WebSocketState.CONNECTED:
@@ -193,11 +239,41 @@ class ConnectionManager:
             except Exception:
                 pass
 
+    async def mark_client_offline(self, employee_code: str, client_id: str) -> bool:
+        """
+        Logout tường minh từ một client: bỏ last_seen của đúng client đó.
+
+        Nếu user còn socket/client khác đang online hoặc trong grace thì vẫn
+        giữ presence; chỉ offline ngay khi không còn client nào.
+        """
+        client_id = (client_id or "")[:80]
+        if not employee_code or not client_id:
+            return False
+        async with self._lock:
+            removed = self._last_seen_by_client.pop((employee_code, client_id), None) is not None
+            bucket = self._by_code.get(employee_code) or set()
+            metas = [m for m in bucket if m.client_id == client_id]
+            for meta in metas:
+                bucket.discard(meta)
+                self._by_ws.pop(meta.ws_id, None)
+            if bucket:
+                self._by_code[employee_code] = bucket
+            else:
+                self._by_code.pop(employee_code, None)
+        for meta in metas:
+            try:
+                if meta.ws.client_state == WebSocketState.CONNECTED:
+                    await meta.ws.close(code=1000)
+            except Exception:
+                pass
+        return removed or bool(metas)
+
     def touch(self, websocket: WebSocket) -> None:
         """Cập nhật last_seen khi nhận frame từ client (pong / message)."""
         meta = self._by_ws.get(id(websocket))
         if meta:
             meta.touch()
+            self._record_seen(meta.employee_code, meta.client_id, meta.last_seen_wall)
 
     # ── Send primitives ────────────────────────────────────────────────────
 
@@ -221,28 +297,30 @@ class ConnectionManager:
 
     async def _drop_dead(self, dead: Iterable[ConnectionMeta]) -> List[str]:
         """
-        Gỡ dead connections. Trả về list employee_code vừa offline hoàn toàn
-        (hữu ích cho presence).
+        Gỡ dead connections. Trả về employee_code vừa mất socket cuối cùng;
+        presence của họ là "recent" trong grace, chưa offline ngay.
         """
-        fully_offline: List[str] = []
+        fully_disconnected: List[str] = []
         dead_list = list(dead)
         if not dead_list:
-            return fully_offline
+            return fully_disconnected
         async with self._lock:
             for meta in dead_list:
+                self._record_seen(meta.employee_code, meta.client_id, meta.last_seen_wall)
                 self._by_ws.pop(meta.ws_id, None)
                 bucket = self._by_code.get(meta.employee_code)
                 if bucket is not None:
                     bucket.discard(meta)
                     if not bucket:
                         self._by_code.pop(meta.employee_code, None)
-                        fully_offline.append(meta.employee_code)
+                        if meta.employee_code not in fully_disconnected:
+                            fully_disconnected.append(meta.employee_code)
         for meta in dead_list:
             try:
                 await asyncio.wait_for(meta.ws.close(code=1011), timeout=2)
             except Exception:
                 pass
-        return fully_offline
+        return fully_disconnected
 
     async def send_personal_message(self, message: dict, employee_code: str) -> None:
         """Gửi song song tới mọi tab của một employee_code."""
@@ -332,20 +410,112 @@ class ConnectionManager:
     # ── Introspection ──────────────────────────────────────────────────────
 
     def active_connections(self) -> List[str]:
-        """Danh sách employee_code đang có ≥1 WebSocket (debug/monitor/presence)."""
+        """Danh sách employee_code đang có ≥1 WebSocket thật (debug/monitor)."""
         return list(self._by_code.keys())
 
     def is_online(self, employee_code: str) -> bool:
         return bool(self._by_code.get(employee_code))
+
+    def presence_snapshot(
+        self,
+        codes: Optional[Iterable[str]] = None,
+        *,
+        now: Optional[float] = None,
+    ) -> Dict[str, dict]:
+        """
+        Snapshot presence từ server.
+
+        - online: còn ít nhất một socket/heartbeat đang sống.
+        - recent: mất socket (khóa máy, xuống nền, rớt mạng) nhưng last_seen
+          còn trong grace period.
+        - offline: mọi client đã hết grace; last_seen giữ để hiện tuổi hoạt động.
+        """
+        current = time.time() if now is None else now
+        requested = set(codes) if codes is not None else None
+        known = set(self._by_code.keys())
+        known.update(code for code, _client in self._last_seen_by_client.keys())
+        if requested is not None:
+            known = requested
+
+        result: Dict[str, dict] = {}
+        for code in sorted(known):
+            metas = list(self._by_code.get(code) or ())
+            seen_values = [
+                value
+                for (seen_code, _client), value in self._last_seen_by_client.items()
+                if seen_code == code
+            ]
+            seen_values.extend(meta.last_seen_wall for meta in metas)
+            last_seen = max(seen_values) if seen_values else None
+            connected = bool(metas)
+            if connected:
+                status = "online"
+            elif last_seen is not None and current - last_seen <= self._presence_grace:
+                status = "recent"
+            else:
+                status = "offline"
+            result[code] = {
+                "employee_code": code,
+                "status": status,
+                "online": status in ("online", "recent"),
+                "connected": connected,
+                "last_seen_at": (
+                    datetime.fromtimestamp(last_seen, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+                    if last_seen is not None else None
+                ),
+                "grace_seconds": int(self._presence_grace),
+            }
+        return result
+
+    def visible_presence_codes(self, *, now: Optional[float] = None) -> List[str]:
+        """User đang online hoặc vừa mới hoạt động trong grace."""
+        return [
+            code
+            for code, item in self.presence_snapshot(now=now).items()
+            if item["status"] in ("online", "recent")
+        ]
+
+    def mark_presence_announced(self, snapshot: Optional[Dict[str, dict]] = None) -> None:
+        current = snapshot or self.presence_snapshot()
+        self._announced_presence.update(
+            {code: item["status"] for code, item in current.items()}
+        )
+
+    async def _notify_presence_transitions(self) -> List[str]:
+        snapshot = self.presence_snapshot()
+        changed = [
+            code
+            for code, item in snapshot.items()
+            if self._announced_presence.get(code) != item["status"]
+            and (
+                code in self._announced_presence
+                or item["status"] in ("online", "recent")
+            )
+        ]
+        if not changed:
+            return []
+        if self._presence_hook is not None:
+            try:
+                maybe = self._presence_hook(changed)
+                if asyncio.iscoroutine(maybe) or asyncio.isfuture(maybe):
+                    await maybe  # type: ignore[misc]
+            except Exception as exc:
+                logger.warning("presence hook failed: %s", exc)
+                return changed
+        self.mark_presence_announced(snapshot)
+        return changed
 
     def connection_count(self) -> int:
         """Tổng số WebSocket (mỗi tab = 1)."""
         return len(self._by_ws)
 
     def stats(self) -> dict:
+        snapshot = self.presence_snapshot()
         return {
             "workers": self.worker_id,
             "online_users": len(self._by_code),
+            "recent_users": sum(1 for item in snapshot.values() if item["status"] == "recent"),
+            "presence_grace_seconds": int(self._presence_grace),
             "total_sockets": len(self._by_ws),
             "cluster_enabled": self._cluster_publish is not None,
         }
@@ -369,9 +539,13 @@ class ConnectionManager:
                 )
                 dead = [r for r in results if isinstance(r, ConnectionMeta)]
                 if dead:
-                    offline = await self._drop_dead(dead)
-                    if offline:
-                        logger.info("Heartbeat dropped dead sockets; offline=%s", offline)
+                    disconnected = await self._drop_dead(dead)
+                    if disconnected:
+                        logger.info(
+                            "Heartbeat dropped dead sockets; recent=%s",
+                            disconnected,
+                        )
+                        await self._notify_presence_transitions()
             except asyncio.CancelledError:
                 break
             except Exception as exc:
@@ -390,13 +564,35 @@ class ConnectionManager:
                     elif meta.ws.client_state != WebSocketState.CONNECTED:
                         stale.append(meta)
                 if stale:
-                    offline = await self._drop_dead(stale)
+                    disconnected = await self._drop_dead(stale)
                     logger.info(
-                        "Sweep removed %d dead conn; fully offline=%s",
+                        "Sweep removed %d dead conn; recent=%s",
                         len(stale),
-                        offline,
+                        disconnected,
                     )
+                    if disconnected:
+                        await self._notify_presence_transitions()
             except asyncio.CancelledError:
                 break
             except Exception as exc:
                 logger.warning("sweep loop error: %s", exc)
+
+    async def _presence_sweep_loop(self) -> None:
+        """Broadcast khi recent hết grace; dọn last_seen quá retention."""
+        while True:
+            try:
+                await asyncio.sleep(self._sweep_interval)
+                now = time.time()
+                expired_keys = [
+                    key
+                    for key, seen_at in self._last_seen_by_client.items()
+                    if now - seen_at > self._presence_retention
+                    and not self._by_code.get(key[0])
+                ]
+                for key in expired_keys:
+                    self._last_seen_by_client.pop(key, None)
+                await self._notify_presence_transitions()
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.warning("presence sweep loop error: %s", exc)

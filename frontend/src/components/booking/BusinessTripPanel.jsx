@@ -108,7 +108,7 @@ export default function BusinessTripPanel({ employee, openDialog, type = 'busine
         const created = await createApprovalRequest({
           template_id: template.id,
           title: `Đơn đăng ký công tác: ${data.full_name || ''} - ${data.destination || ''}`,
-          description: `Nơi đến: ${data.destination}\nMục đích: ${data.purpose}\nTừ ${data.start_date} đến ${data.end_date}`,
+          description: `Nơi đến: ${data.destination}\nMục đích: ${data.purpose}\nTừ ${formatDateDDMM(data.start_date)} đến ${formatDateDDMM(data.end_date)}`,
           requester_code: data.employee_code || '',
           metadata: {
             kind: 'business_trip',

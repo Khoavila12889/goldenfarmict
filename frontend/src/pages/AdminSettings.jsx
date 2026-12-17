@@ -1,0 +1,1084 @@
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import {
+  Activity, Archive, Bot, Download, Image as ImageIcon, KeyRound,
+  MapPin, Plus, RotateCcw, Save, Search, Settings, Shield, Trash2, Upload, Zap,
+} from 'lucide-react'
+import {
+  apiUrl, exportGpsSummaryCsv, getAiLlmAnalytics, getAiLlmSettings, getGpsSummary,
+  getLoginBackground, resetLoginBackground, saveAiLlmSettings,
+  testAiLlmSettings, uploadLoginBackground,
+} from '../services/api'
+import './AdminSettings.css'
+
+const PermissionsPage = lazy(() => import('./Permissions'))
+const AdminBackupsPage = lazy(() => import('./AdminBackups'))
+const MonitorPage = lazy(() => import('./MonitorPage'))
+
+// ─── Cấu trúc tab trong module Cài đặt (/admin/settings?tab=...) ──
+// Admin thấy đủ 6 tab; người có attendance.can_edit chỉ thấy tab Chấm công GPS.
+// Mỗi tab chỉ mount khi đang mở để tránh gọi API thừa và dừng polling Giám sát khi rời tab.
+const SETTINGS_TABS = [
+  { key: 'login-bg', label: 'Nền đăng nhập', icon: ImageIcon, adminOnly: true },
+  { key: 'ai-llm', label: 'Trợ lý AI (LLM)', icon: Bot, adminOnly: true },
+  { key: 'gps', label: 'Chấm công GPS', icon: MapPin, adminOnly: false },
+  { key: 'permissions', label: 'Phân quyền', icon: Shield, adminOnly: true, embedded: true },
+  { key: 'backups', label: 'Backup dữ liệu', icon: Archive, adminOnly: true, embedded: true },
+  { key: 'monitor', label: 'Giám sát', icon: Activity, adminOnly: true, embedded: true },
+]
+
+const VARIANTS = [
+  {
+    key: 'desktop',
+    label: 'Nền Desktop (ngang)',
+    hint: 'Ảnh ngang, gợi ý 1920×1080 trở lên. Áp dụng cho web/máy tính.',
+    defaultSrc: '/assets/backgroud.webp',
+    defaultLabel: 'Mặc định: nền 2026',
+  },
+  {
+    key: 'mobile',
+    label: 'Nền Mobile (dọc)',
+    hint: 'Ảnh dọc, gợi ý 1080×1920. Áp dụng cho điện thoại/app.',
+    defaultSrc: '/assets/backgroud-2027.webp',
+    defaultLabel: 'Mặc định: nền 2027 Đinh Mùi',
+  },
+]
+
+const LLM_PROVIDERS = [
+  {
+    key: 'goldenfarm', label: 'GoldenFarm Gateway (9Router)',
+    hint: 'Gateway LLM nội bộ Golden Farm (api.goldenfarm.com.vn). Dùng key 9Router, model mặc định ag/gemini-3-flash.',
+    models: ['ag/gemini-3-flash'],
+  },
+  {
+    key: 'google', label: 'Google Gemini',
+    hint: 'API key lấy ở Google AI Studio (aistudio.google.com → Get API key).',
+    models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'],
+  },
+  {
+    key: 'openai', label: 'ChatGPT (OpenAI)',
+    hint: 'API key lấy ở OpenAI Platform (platform.openai.com → API keys). Có thể dùng gateway tương thích OpenAI qua Base URL.',
+    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini'],
+  },
+]
+
+const GPS_STATE_LABEL = {
+  open: 'Đang trong ca', closed: 'Đã ra', missing_checkout: 'Thiếu check-out',
+}
+
+const errorText = (error, fallback) =>
+  typeof error?.response?.data?.detail === 'string' ? error.response.data.detail : fallback
+
+const fmtDate = stamp => {
+  if (!stamp) return ''
+  let date = null
+  if (typeof stamp === 'string' && /^\d{14}/.test(stamp)) {
+    const [y, mo, d, h, mi] = [
+      stamp.slice(0, 4), stamp.slice(4, 6), stamp.slice(6, 8),
+      stamp.slice(8, 10), stamp.slice(10, 12),
+    ]
+    date = new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi))
+  } else {
+    date = new Date(stamp)
+  }
+  if (!date || Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit',
+    year: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
+}
+
+const vnToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
+
+const fmtVnTime = iso => iso ? new Date(iso).toLocaleString('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+}) : '—'
+
+function readStoredPermissions() {
+  try {
+    return JSON.parse(sessionStorage.getItem('user_permissions') || '{}')
+  } catch {
+    return {}
+  }
+}
+
+// ─── Tab 1: Nền màn hình đăng nhập ─────────────────────────────────
+function LoginBackgroundPanel() {
+  const [bg, setBg] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const fileRefs = { desktop: useRef(null), mobile: useRef(null) }
+
+  const refresh = async () => setBg((await getLoginBackground()).data?.data || {})
+  useEffect(() => {
+    refresh().catch(() => setError('Không tải được cấu hình nền đăng nhập.'))
+  }, [])
+
+  const upload = variant => async event => {
+    const file = event.target.files?.[0]; event.target.value = ''; if (!file) return
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return setError('Chỉ chấp nhận ảnh JPG, PNG hoặc WebP.')
+    if (file.size > 12 * 1024 * 1024) return setError('Ảnh tối đa 12 MB.')
+    setBusy(variant); setError(''); setMessage('')
+    try {
+      await uploadLoginBackground(variant, file)
+      await refresh()
+      setMessage(`Đã thay ${variant === 'desktop' ? 'nền Desktop' : 'nền Mobile'}. Mọi máy mở trang đăng nhập sẽ thấy nền mới ngay.`)
+    } catch (err) {
+      setError(errorText(err, 'Không thể tải ảnh nền.'))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const reset = async variant => {
+    if (!confirm(`Đặt lại ${variant === 'desktop' ? 'nền Desktop' : 'nền Mobile'} về ảnh mặc định? Ảnh hiện tại được sao lưu trên server.`)) return
+    setBusy(variant); setError(''); setMessage('')
+    try {
+      await resetLoginBackground(variant)
+      await refresh()
+      setMessage('Đã đặt lại nền mặc định.')
+    } catch (err) {
+      setError(errorText(err, 'Không thể đặt lại nền mặc định.'))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return (
+    <section className="settings-panel">
+      <h2><ImageIcon size={18} /> Nền màn hình đăng nhập</h2>
+      <p className="settings-note">
+        Tải ảnh riêng cho Desktop và Mobile. Ảnh tự nén WebP vừa màn hình để đăng nhập tải nhanh;
+        ảnh cũ tự sao lưu trên server trước khi thay.
+      </p>
+      {error && <div className="settings-error">{error}</div>}
+      {message && <div className="settings-ok">{message}</div>}
+      <div className="login-bg-grid">
+        {VARIANTS.map(item => {
+          const info = bg?.[item.key]
+          const custom = !!info?.custom
+          return (
+            <div className="login-bg-card" key={item.key}>
+              <div className={`login-bg-preview ${item.key}`}>
+                <img src={custom ? apiUrl(info.url) : item.defaultSrc} alt={item.label} />
+                <span className="login-bg-badge">{custom ? 'Ảnh admin tải' : item.defaultLabel}</span>
+              </div>
+              <strong>{item.label}</strong>
+              <small>{item.hint}</small>
+              {custom && (
+                <small>
+                  {info.width}×{info.height} · {Math.ceil((info.size || 0) / 1024)} KB
+                  {info.updated_at ? ` · cập nhật ${fmtDate(info.updated_at)}` : ''}
+                  {info.updated_by ? ` bởi ${info.updated_by}` : ''}
+                </small>
+              )}
+              <div className="login-bg-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => fileRefs[item.key].current?.click()}
+                  disabled={!!busy || !bg}
+                >
+                  <Upload size={16} /> {busy === item.key ? 'Đang tải...' : 'Tải ảnh lên'}
+                </button>
+                <input
+                  ref={fileRefs[item.key]}
+                  hidden
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={upload(item.key)}
+                />
+                {custom && (
+                  <button type="button" onClick={() => reset(item.key)} disabled={!!busy}>
+                    <RotateCcw size={16} /> Mặc định
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+// ─── Tab 2: Trợ lý AI (LLM) ────────────────────────────────────────
+function buildLlmForm(data) {
+  return {
+    enabled: !!data.enabled,
+    company_scope_enabled: data.company_scope_enabled !== false,
+    company_scope_refusal: data.company_scope_refusal || '',
+    provider: data.provider || 'goldenfarm',
+    temperature: data.temperature ?? 0.2,
+    timeout_seconds: data.timeout_seconds ?? 30,
+    hourly_limit: data.hourly_limit ?? 60,
+    extra_instructions: data.extra_instructions || '',
+    suggestions: (data.suggestions || []).map(item => ({
+      id: item.id || '', label: item.label || '', question: item.question || '',
+      departments: item.departments || [], sort_order: item.sort_order ?? 0,
+      enabled: item.enabled !== false, icon: item.icon || 'sparkles',
+    })),
+    providers: Object.fromEntries(LLM_PROVIDERS.map(item => [item.key, {
+      model: data.providers?.[item.key]?.model || '',
+      base_url: data.providers?.[item.key]?.base_url || '',
+      api_key: '',
+      clear_key: false,
+    }])),
+  }
+}
+
+function AiAnalyticsPanel() {
+  const [days, setDays] = useState(30)
+  const [stats, setStats] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = async (nextDays = days) => {
+    setBusy(true); setError('')
+    try {
+      const res = await getAiLlmAnalytics(nextDays)
+      setStats(res.data?.data || null)
+    } catch (err) {
+      setError(errorText(err, 'Không tải được thống kê Trợ lý AI.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => { load(30) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const changeDays = d => { setDays(d); load(d) }
+  const t = stats?.totals || {}
+  const kpis = [
+    ['Lượt hỏi', t.questions ?? 0],
+    ['Phiên chat', t.conversations ?? 0],
+    ['Người dùng', t.active_users ?? 0],
+    ['Hài lòng (👍)', t.satisfaction_pct != null ? `${t.satisfaction_pct}%` : '—'],
+    ['LLM / Fallback', `${t.llm_used ?? 0} / ${t.llm_fallback ?? 0}`],
+    ['Đoạn RAG', (t.indexed_chunks ?? 0).toLocaleString('vi-VN')],
+  ]
+
+  return (
+    <section className="settings-panel">
+      <div className="settings-panel-head">
+        <h2><Activity size={18} /> Thống kê vận hành Trợ lý AI</h2>
+        <div className="login-bg-actions" style={{ marginTop: 0 }}>
+          {[7, 30].map(d => (
+            <button
+              key={d}
+              type="button"
+              className={days === d ? 'primary' : ''}
+              onClick={() => changeDays(d)}
+              disabled={busy}
+            >
+              {d} ngày
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="settings-note">
+        Số liệu tổng hợp hoạt động Trợ lý Golden Farm (không hiển thị nội dung câu hỏi cá nhân).
+        Đã lập chỉ mục {(t.indexed_files ?? 0).toLocaleString('vi-VN')} tài liệu · {(t.indexed_chunks ?? 0).toLocaleString('vi-VN')} đoạn trích dẫn RAG.
+      </p>
+      {error && <div className="settings-error">{error}</div>}
+      {stats && (
+        <>
+          <div className="ai-analytics-kpis">
+            {kpis.map(([label, val]) => (
+              <div className="gps-kpi" key={label}>
+                <strong>{val}</strong>
+                <span>{label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="gps-groups ai-analytics-groups">
+            <div className="gps-group">
+              <h3>Theo phòng ban ({days} ngày)</h3>
+              {(stats.by_department || []).length === 0 && <p className="settings-note">Chưa có dữ liệu.</p>}
+              {(stats.by_department || []).map(r => (
+                <div className="gps-group-row" key={r.department}>
+                  <span>{r.department}</span>
+                  <small>{r.questions} lượt hỏi · {r.users} nhân viên</small>
+                </div>
+              ))}
+            </div>
+            <div className="gps-group">
+              <h3>Xu hướng 7 ngày gần nhất</h3>
+              {(stats.by_day || []).length === 0 && <p className="settings-note">Chưa có dữ liệu.</p>}
+              {(stats.by_day || []).map(r => (
+                <div className="gps-group-row" key={r.day}>
+                  <span>Ngày {r.day}</span>
+                  <small>{r.questions} lượt hỏi · {r.users} nhân viên</small>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function AiLlmSettings() {
+  const [cfg, setCfg] = useState(null)
+  const [form, setForm] = useState(null)
+  const [savedSnapshot, setSavedSnapshot] = useState('')
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  const apply = data => {
+    const nextForm = buildLlmForm(data)
+    setCfg(data)
+    setForm(nextForm)
+    setSavedSnapshot(JSON.stringify(nextForm))
+  }
+
+  useEffect(() => {
+    getAiLlmSettings()
+      .then(res => apply(res.data?.data || {}))
+      .catch(() => setError('Không tải được cấu hình Trợ lý AI.'))
+  }, [])
+
+  const isDirty = useMemo(
+    () => !!form && savedSnapshot !== '' && JSON.stringify(form) !== savedSnapshot,
+    [form, savedSnapshot],
+  )
+
+  if (!form) {
+    return (
+      <section className="settings-panel">
+        <h2><Bot size={18} /> Trợ lý AI (LLM)</h2>
+        {error ? <div className="settings-error">{error}</div> : <p className="settings-note">Đang tải cấu hình…</p>}
+      </section>
+    )
+  }
+
+  const setProviderField = (provider, field, value) => setForm(f => {
+    const next = { ...f.providers[provider], [field]: value }
+    if (field === 'api_key' && value) next.clear_key = false
+    if (field === 'clear_key' && value) next.api_key = ''
+    return { ...f, providers: { ...f.providers, [provider]: next } }
+  })
+
+  const validate = () => {
+    const temp = Number(form.temperature)
+    const timeout = Number(form.timeout_seconds)
+    const limit = Number(form.hourly_limit)
+    if (!Number.isFinite(temp) || temp < 0 || temp > 1) {
+      return 'Độ sáng tạo (temperature) phải nằm trong khoảng 0 đến 1.'
+    }
+    if (!Number.isFinite(timeout) || timeout < 5 || timeout > 60) {
+      return 'Thời gian chờ tối đa phải từ 5 đến 60 giây.'
+    }
+    if (!Number.isFinite(limit) || limit < 1 || limit > 600) {
+      return 'Hạn mức mỗi người/giờ phải từ 1 đến 600.'
+    }
+    const seen = new Set()
+    for (const item of form.suggestions || []) {
+      if (!item.label.trim() || item.label.trim().length > 80) {
+        return 'Nhãn gợi ý phải từ 1 đến 80 ký tự.'
+      }
+      if (!item.question.trim() || item.question.trim().length > 300) {
+        return 'Câu hỏi gợi ý phải từ 1 đến 300 ký tự.'
+      }
+      const key = `${item.label.trim().toLowerCase()}|${item.question.trim().toLowerCase()}|${[...item.departments].sort().join(',')}`
+      if (seen.has(key)) return `Gợi ý bị trùng: ${item.label}`
+      seen.add(key)
+    }
+    return ''
+  }
+
+  const payload = () => ({
+    enabled: form.enabled,
+    company_scope_enabled: form.company_scope_enabled,
+    company_scope_refusal: form.company_scope_refusal,
+    provider: form.provider,
+    temperature: Number(form.temperature),
+    timeout_seconds: Math.round(Number(form.timeout_seconds)),
+    hourly_limit: Math.round(Number(form.hourly_limit)),
+    extra_instructions: form.extra_instructions,
+    suggestions: form.suggestions,
+    providers: form.providers,
+  })
+
+  const save = async () => {
+    const invalid = validate()
+    if (invalid) return setError(invalid)
+    setBusy('save'); setError(''); setMessage('')
+    try {
+      const res = await saveAiLlmSettings(payload())
+      apply(res.data?.data?.config || res.data?.data || {})
+      setMessage('Đã lưu cấu hình LLM. Trợ lý AI áp dụng ngay, không cần cập nhật app.')
+    } catch (err) {
+      setError(errorText(err, 'Không lưu được cấu hình LLM.'))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const test = async () => {
+    const invalid = validate()
+    if (invalid) return setError(invalid)
+    setBusy('test'); setError(''); setMessage('')
+    try {
+      const res = await testAiLlmSettings(payload())
+      const data = res.data?.data
+      apply(data?.config || data || {})
+      if (data?.test?.ok) {
+        setMessage(`Kết nối OK (${data.test.provider} · ${data.test.model}): ${data.test.message}`)
+      } else {
+        setError(`Kết nối chưa được (${data?.test?.provider || ''} · ${data?.test?.model || ''}): ${data?.test?.message || 'lỗi không rõ'}`)
+      }
+    } catch (err) {
+      setError(errorText(err, 'Không kiểm tra được kết nối LLM.'))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const setSuggestion = (index, field, value) => setForm(f => ({
+    ...f,
+    suggestions: f.suggestions.map((item, i) =>
+      i === index ? { ...item, [field]: value } : item),
+  }))
+  const toggleSuggestionDept = (index, dept) => setForm(f => ({
+    ...f,
+    suggestions: f.suggestions.map((item, i) => {
+      if (i !== index) return item
+      const departments = item.departments.includes(dept)
+        ? item.departments.filter(d => d !== dept)
+        : [...item.departments, dept]
+      return { ...item, departments }
+    }),
+  }))
+  const addSuggestion = () => setForm(f => ({
+    ...f,
+    suggestions: [...f.suggestions, {
+      id: '', label: '', question: '', departments: [],
+      sort_order: (f.suggestions.length + 1) * 10,
+      enabled: true, icon: 'sparkles',
+    }],
+  }))
+  const removeSuggestion = index => setForm(f => ({
+    ...f, suggestions: f.suggestions.filter((_, i) => i !== index),
+  }))
+
+  return (
+    <section className="settings-panel">
+      <div className="settings-panel-head">
+        <h2><Bot size={18} /> Trợ lý AI (LLM)</h2>
+        {isDirty && <span className="settings-dirty-badge">Có thay đổi chưa lưu</span>}
+      </div>
+      <p className="settings-note">
+        Đây là nơi quản trị duy nhất của Trợ lý AI: chọn provider/model/base URL,
+        gán key và kiểm tra kết nối tại đây, áp dụng ngay không cần sửa code.
+        Mặc định dùng GoldenFarm Gateway (9Router); Google/OpenAI cần API key riêng
+        (không phải đăng nhập Google AI Pro hay ChatGPT Plus). Key chỉ lưu trên
+        server, trang này chỉ hiện dạng che ••••1234; để trống ô key khi lưu là
+        giữ key cũ. Chưa bật hoặc lỗi LLM, trợ lý tự trả bản truy hồi như cũ.
+      </p>
+      {error && <div className="settings-error">{error}</div>}
+      {message && <div className="settings-ok">{message}</div>}
+
+      <label className="llm-switch">
+        <input
+          type="checkbox"
+          checked={form.enabled}
+          onChange={e => setForm(f => ({ ...f, enabled: e.target.checked }))}
+        />
+        <span>Bật LLM cho Trợ lý AI</span>
+      </label>
+
+      {cfg && (
+        <div className={`llm-status ${cfg.enabled ? 'on' : 'off'}`} role="status">
+          <strong>{cfg.enabled ? 'LLM đang bật' : 'LLM đang tắt'}</strong>
+          <span>{cfg.providers?.[cfg.provider]?.label || cfg.provider} · {cfg.providers?.[cfg.provider]?.model || ''}</span>
+          <span>
+            {cfg.providers?.[cfg.provider]?.key_set
+              ? `Key đã lưu ${cfg.providers[cfg.provider].key_masked}`
+              : 'Chưa có key'}
+          </span>
+          {cfg.last_test && (
+            <span>
+              Test gần nhất: {cfg.last_test.ok ? 'OK' : 'lỗi'}
+              {cfg.last_test.at ? ` · ${fmtDate(cfg.last_test.at)}` : ''}
+              {cfg.last_test.message ? ` · ${cfg.last_test.message}` : ''}
+            </span>
+          )}
+          <span>Giới hạn phạm vi công ty: {cfg.company_scope_enabled !== false ? 'đang bật' : 'đang tắt'}</span>
+        </div>
+      )}
+
+      <label className="llm-switch">
+        <input
+          type="checkbox"
+          checked={form.company_scope_enabled}
+          onChange={e => setForm(f => ({ ...f, company_scope_enabled: e.target.checked }))}
+        />
+        <span>Giới hạn phạm vi công ty</span>
+      </label>
+      <div className="llm-fields">
+        <label>
+          Nội dung từ chối câu hỏi ngoài phạm vi
+          <textarea
+            rows="3"
+            value={form.company_scope_refusal}
+            maxLength={500}
+            disabled={!form.company_scope_enabled}
+            onChange={e => setForm(f => ({ ...f, company_scope_refusal: e.target.value }))}
+            placeholder="Để trống để dùng nội dung mặc định"
+          />
+          <small>
+            Mặc định bật. Câu hỏi cá nhân/không liên quan sản phẩm hoặc công việc
+            Golden Farm bị chặn trước khi tra dữ liệu và gọi LLM, nên không tốn token.
+            Câu mơ hồ sẽ được hỏi làm rõ; follow-up trong hội thoại công ty vẫn được phép.
+          </small>
+        </label>
+      </div>
+
+      <div className="llm-provider-tabs" role="tablist" aria-label="Nhà cung cấp LLM">
+        {LLM_PROVIDERS.map(item => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={form.provider === item.key}
+            className={form.provider === item.key ? 'active' : ''}
+            onClick={() => setForm(f => ({ ...f, provider: item.key }))}
+          >
+            {item.label}
+            {cfg?.providers?.[item.key]?.key_set && <small>đã có key {cfg.providers[item.key].key_masked}</small>}
+          </button>
+        ))}
+      </div>
+
+      {LLM_PROVIDERS.filter(item => item.key === form.provider).map(item => {
+        const saved = cfg?.providers?.[item.key] || {}
+        const value = form.providers[item.key]
+        return (
+          <div className="llm-fields" key={item.key}>
+            <p className="settings-note">{item.hint}</p>
+            <label>
+              Model
+              <input
+                list={`llm-models-${item.key}`}
+                value={value.model}
+                onChange={e => setProviderField(item.key, 'model', e.target.value)}
+                placeholder={item.models[0]}
+                autoComplete="off"
+              />
+              <datalist id={`llm-models-${item.key}`}>
+                {item.models.map(model => <option key={model} value={model} />)}
+              </datalist>
+            </label>
+            <label>
+              <KeyRound size={15} /> API token / key
+              <input
+                type="password"
+                value={value.api_key}
+                autoComplete="new-password"
+                onChange={e => setProviderField(item.key, 'api_key', e.target.value)}
+                placeholder={saved.key_set ? `Đã lưu ${saved.key_masked} — để trống để giữ nguyên` : 'Dán API key vào đây'}
+              />
+            </label>
+            {saved.key_set && (
+              <label className="llm-check">
+                <input
+                  type="checkbox"
+                  checked={value.clear_key}
+                  onChange={e => setProviderField(item.key, 'clear_key', e.target.checked)}
+                />
+                <span>Xóa key đã lưu của {item.label} khi bấm Lưu</span>
+              </label>
+            )}
+            <label>
+              Base URL <small>(để trống = mặc định {saved.default_base_url || ''})</small>
+              <input
+                value={value.base_url}
+                autoComplete="off"
+                onChange={e => setProviderField(item.key, 'base_url', e.target.value)}
+                placeholder={saved.default_base_url || ''}
+              />
+            </label>
+          </div>
+        )
+      })}
+
+      <div className="llm-fields">
+        <label>
+          Độ sáng tạo (temperature): {Number(form.temperature).toFixed(2)}
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={form.temperature}
+            onChange={e => setForm(f => ({ ...f, temperature: e.target.value }))}
+          />
+          <small>Thấp (0.2) bám dữ liệu chặt — khuyến nghị cho số bán/giá/công thức.</small>
+        </label>
+        <div className="llm-two">
+          <label>
+            Thời gian chờ tối đa (giây)
+            <input
+              type="number"
+              min="5"
+              max="60"
+              step="1"
+              value={form.timeout_seconds}
+              onChange={e => setForm(f => ({ ...f, timeout_seconds: e.target.value }))}
+            />
+            <small>Quá thời gian này trợ lý tự trả bản truy hồi.</small>
+          </label>
+          <label>
+            Hạn mức mỗi người/giờ
+            <input
+              type="number"
+              min="1"
+              max="600"
+              step="1"
+              value={form.hourly_limit}
+              onChange={e => setForm(f => ({ ...f, hourly_limit: e.target.value }))}
+            />
+            <small>Chống hỏi dồn cháy quota; chạm hạn mức vẫn trả bản truy hồi.</small>
+          </label>
+        </div>
+        <label>
+          Hướng dẫn thêm cho trợ lý <small>(tùy chọn)</small>
+          <textarea
+            rows="3"
+            value={form.extra_instructions}
+            maxLength={2000}
+            onChange={e => setForm(f => ({ ...f, extra_instructions: e.target.value }))}
+            placeholder="Ví dụ: Ưu tiên gợi ý quy cách bán cho quán cà phê…"
+          />
+        </label>
+      </div>
+
+      <div className="ai-suggestions-admin">
+        <div className="ai-suggestions-head">
+          <div>
+            <h3>Gợi ý theo phòng ban</h3>
+            <p>
+              Thêm bằng tay cho từng phòng ban. Không chọn phòng ban = gợi ý chung
+              cho mọi người. User chỉ thấy gợi ý chung + phòng ban của mình;
+              admin thấy tất cả để kiểm tra. Box AI hiện tối đa 6 gợi ý/lượt
+              và tự luân phiên.
+            </p>
+          </div>
+          <button type="button" onClick={addSuggestion}>
+            <Plus size={16} /> Thêm gợi ý
+          </button>
+        </div>
+        {form.suggestions.map((item, index) => (
+          <div className="ai-suggestion-row" key={item.id || index}>
+            <label>
+              Nhãn ngắn
+              <input
+                value={item.label} maxLength={80}
+                placeholder="Ví dụ: Chứng nhận Halal"
+                onChange={e => setSuggestion(index, 'label', e.target.value)}
+              />
+            </label>
+            <label>
+              Câu hỏi khi bấm
+              <input
+                value={item.question} maxLength={300}
+                placeholder="Ví dụ: Tìm chứng nhận Halal"
+                onChange={e => setSuggestion(index, 'question', e.target.value)}
+              />
+            </label>
+            <label>
+              Thứ tự
+              <input
+                type="number" value={item.sort_order}
+                onChange={e => setSuggestion(index, 'sort_order', Number(e.target.value))}
+              />
+            </label>
+            <label>
+              Icon
+              <select
+                value={item.icon}
+                onChange={e => setSuggestion(index, 'icon', e.target.value)}
+              >
+                <option value="sparkles">Gợi ý</option>
+                <option value="shield">Chứng nhận</option>
+                <option value="factory">Sản xuất</option>
+                <option value="users">Nhân sự</option>
+                <option value="file">Tài liệu</option>
+                <option value="wallet">Lương</option>
+                <option value="todo">Todo</option>
+                <option value="calendar">Lịch</option>
+                <option value="ticket">Ticket</option>
+                <option value="clock">Chấm công</option>
+                <option value="package">Sản phẩm</option>
+                <option value="book">Công thức</option>
+              </select>
+            </label>
+            <div className="ai-suggestion-depts">
+              <strong>Phòng ban áp dụng</strong>
+              <small>{item.departments.length ? item.departments.join(' · ') : 'Tất cả phòng ban'}</small>
+              <div>
+                {(cfg?.departments || []).map(dept => (
+                  <label key={dept}>
+                    <input
+                      type="checkbox"
+                      checked={item.departments.includes(dept)}
+                      onChange={() => toggleSuggestionDept(index, dept)}
+                    />
+                    <span>{dept}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="ai-suggestion-actions">
+              <label className="llm-check">
+                <input
+                  type="checkbox" checked={item.enabled}
+                  onChange={e => setSuggestion(index, 'enabled', e.target.checked)}
+                />
+                <span>Bật gợi ý</span>
+              </label>
+              <button type="button" className="danger" onClick={() => removeSuggestion(index)}>
+                <Trash2 size={16} /> Xoá
+              </button>
+            </div>
+          </div>
+        ))}
+        {form.suggestions.length === 0 && (
+          <p className="settings-note">Chưa có gợi ý phòng ban nào. Bấm “Thêm gợi ý” để tạo.</p>
+        )}
+      </div>
+
+      <div className="login-bg-actions">
+        <button type="button" className="primary" onClick={save} disabled={!!busy}>
+          <Save size={16} /> {busy === 'save' ? 'Đang lưu…' : 'Lưu cấu hình LLM'}
+        </button>
+        <button type="button" onClick={test} disabled={!!busy}>
+          <Zap size={16} /> {busy === 'test' ? 'Đang kiểm tra…' : 'Lưu + kiểm tra kết nối'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+// ─── Tab 3: Tổng hợp Chấm công GPS ─────────────────────────────────
+function GpsSummaryPanel() {
+  const today = vnToday()
+  const [filters, setFilters] = useState({
+    date_from: today, date_to: today, q: '', department: '', office_id: 0, status: 'all',
+  })
+  const [data, setData] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const reqIdRef = useRef(0)
+
+  const load = async (next = filters) => {
+    if (next.date_from && next.date_to && next.date_from > next.date_to) {
+      setError('Khoảng ngày không hợp lệ: "Từ ngày" không được lớn hơn "Đến ngày".')
+      return
+    }
+    const reqId = ++reqIdRef.current
+    setBusy(true); setError('')
+    try {
+      const res = await getGpsSummary(next)
+      if (reqId === reqIdRef.current) setData(res.data || null)
+    } catch (err) {
+      if (reqId === reqIdRef.current) {
+        setError(errorText(err, 'Không tải được tổng hợp Chấm công GPS.'))
+      }
+    } finally {
+      if (reqId === reqIdRef.current) setBusy(false)
+    }
+  }
+  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const set = (key, value) => setFilters(f => ({ ...f, [key]: value }))
+  const quick = kind => {
+    const now = vnToday()
+    const next = kind === 'month'
+      ? { ...filters, date_from: `${now.slice(0, 8)}01`, date_to: now }
+      : { ...filters, date_from: now, date_to: now }
+    setFilters(next); load(next)
+  }
+  const exportCsv = async () => {
+    if (filters.date_from && filters.date_to && filters.date_from > filters.date_to) {
+      setError('Khoảng ngày không hợp lệ: "Từ ngày" không được lớn hơn "Đến ngày".')
+      return
+    }
+    setBusy(true); setError('')
+    try {
+      const res = await exportGpsSummaryCsv(filters)
+      const url = URL.createObjectURL(res.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `cham-cong-gps_${filters.date_from}_${filters.date_to}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(errorText(err, 'Không xuất được file CSV.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const totals = data?.totals || {}
+  const kpis = [
+    ['Lượt check-in', totals.check_ins], ['Lượt check-out', totals.check_outs],
+    ['Nhân viên đã chấm', totals.employees], ['Đang trong ca', totals.open],
+    ['Đã ra', totals.closed], ['Ngoài bán kính', totals.outside_radius],
+    ['Thiếu check-out', totals.missing_checkout],
+  ]
+  const groups = [
+    ['Theo phòng ban', data?.by_department], ['Theo địa điểm', data?.by_office],
+    ['Theo ngày', data?.by_day],
+  ]
+
+  return (
+    <section className="settings-panel gps-summary">
+      <h2><MapPin size={18} /> Chấm công GPS — Tổng hợp</h2>
+      <p className="settings-note">
+        <strong>Nguồn: GPS</strong> (APK Android / PWA iOS). <strong>Không gồm Zalo/WhatsApp</strong> —
+        dữ liệu hai nguồn kia xem ở module Chấm công Zalo, WA &amp; GPS.
+        {totals.latest_ping_at && <> Ping gần nhất: {fmtVnTime(totals.latest_ping_at)}.</>}
+      </p>
+      {error && <div className="settings-error">{error}</div>}
+
+      <div className="gps-filters">
+        <label>
+          Từ ngày
+          <input type="date" value={filters.date_from} onChange={e => set('date_from', e.target.value)} />
+        </label>
+        <label>
+          Đến ngày
+          <input type="date" value={filters.date_to} onChange={e => set('date_to', e.target.value)} />
+        </label>
+        <label>
+          Nhân viên / mã NV
+          <input
+            value={filters.q}
+            placeholder="Tìm tên hoặc mã NV"
+            onChange={e => set('q', e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && load()}
+          />
+        </label>
+        <label>
+          Phòng ban
+          <select value={filters.department} onChange={e => set('department', e.target.value)}>
+            <option value="">Tất cả</option>
+            {(data?.options?.departments || []).map(d => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </label>
+        <label>
+          Địa điểm
+          <select value={filters.office_id} onChange={e => set('office_id', Number(e.target.value))}>
+            <option value={0}>Tất cả</option>
+            {(data?.options?.offices || []).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </label>
+        <label>
+          Trạng thái
+          <select value={filters.status} onChange={e => set('status', e.target.value)}>
+            <option value="all">Tất cả</option>
+            <option value="open">Đang trong ca</option>
+            <option value="closed">Đã ra</option>
+            <option value="missing_checkout">Thiếu check-out</option>
+            <option value="outside_radius">Ngoài bán kính</option>
+          </select>
+        </label>
+      </div>
+      <div className="login-bg-actions gps-actions">
+        <button type="button" className="primary" onClick={() => load()} disabled={busy}>
+          <Search size={16} /> {busy ? 'Đang tải…' : 'Xem tổng hợp'}
+        </button>
+        <button type="button" onClick={() => quick('today')} disabled={busy}>Hôm nay</button>
+        <button type="button" onClick={() => quick('month')} disabled={busy}>Tháng này</button>
+        <button type="button" onClick={exportCsv} disabled={busy || !data}>
+          <Download size={16} /> Xuất Excel (CSV)
+        </button>
+      </div>
+
+      {!data && !error && <p className="settings-note">Đang tải dữ liệu GPS…</p>}
+      {data && (
+        <>
+          <div className="gps-kpis">
+            {kpis.map(([label, value]) => (
+              <div className="gps-kpi" key={label}>
+                <strong>{value ?? 0}</strong><span>{label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="gps-groups">
+            {groups.map(([title, rows]) => (
+              <div className="gps-group" key={title}>
+                <h3>{title}</h3>
+                {(rows || []).length === 0 && <p className="settings-note">Chưa có dữ liệu.</p>}
+                {(rows || []).map(r => (
+                  <div className="gps-group-row" key={r.name}>
+                    <span>{r.name}</span>
+                    <small>
+                      {r.sessions} lượt · {r.employees} NV · đang ca {r.open} · đã ra {r.closed}
+                      {r.outside_radius ? ` · ngoài bán kính ${r.outside_radius}` : ''}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          <h3 className="gps-detail-title">Chi tiết {data.items_total} phiên GPS</h3>
+          <div className="gps-table-wrap">
+            <table className="gps-table">
+              <thead>
+                <tr>
+                  <th>Nhân viên</th><th>Phòng ban</th><th>Địa điểm</th>
+                  <th>Giờ vào</th><th>Giờ ra</th><th>Trạng thái</th>
+                  <th>Khoảng cách</th><th>Độ chính xác</th><th>Thiết bị</th><th>Ping gần nhất</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map(i => (
+                  <tr key={i.id}>
+                    <td><strong>{i.employee_name}</strong><small>{i.employee_code}</small></td>
+                    <td>{i.department || '—'}</td>
+                    <td>{i.office_name || i.note || '—'}</td>
+                    <td>{fmtVnTime(i.check_in)}</td>
+                    <td>{fmtVnTime(i.check_out)}</td>
+                    <td>
+                      <span className={`gps-state ${i.state}`}>{GPS_STATE_LABEL[i.state] || i.state}</span>
+                      {i.outside_radius && <span className="gps-state outside">Ngoài bán kính</span>}
+                    </td>
+                    <td>
+                      {i.distance_m != null ? `${i.distance_m} m` : '—'}
+                      {i.office_radius_m ? <small>bán kính {i.office_radius_m} m</small> : null}
+                    </td>
+                    <td>
+                      {i.check_in_coords?.accuracy != null
+                        ? `±${Math.round(i.check_in_coords.accuracy)} m` : '—'}
+                    </td>
+                    <td>{i.device_platform || '—'}</td>
+                    <td>{fmtVnTime(i.last_ping_at)}</td>
+                  </tr>
+                ))}
+                {data.items.length === 0 && (
+                  <tr>
+                    <td colSpan={10}>Chưa có phiên Chấm công GPS nào trong khoảng lọc này.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function TabFallback() {
+  return (
+    <section className="settings-panel">
+      <p className="settings-note" style={{ margin: 0 }}>Đang tải mục cài đặt…</p>
+    </section>
+  )
+}
+
+export default function AdminSettings() {
+  const isAdmin = sessionStorage.getItem('user_role') === 'admin'
+  const canEditAttendance = !!readStoredPermissions()?.attendance?.can_edit
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const allowedTabs = useMemo(() => {
+    if (isAdmin) return SETTINGS_TABS
+    if (canEditAttendance) return SETTINGS_TABS.filter(t => !t.adminOnly)
+    return []
+  }, [isAdmin, canEditAttendance])
+
+  const requestedTab = searchParams.get('tab')
+  const activeTab = useMemo(() => {
+    if (requestedTab && allowedTabs.some(t => t.key === requestedTab)) return requestedTab
+    return allowedTabs[0]?.key || ''
+  }, [requestedTab, allowedTabs])
+
+  useEffect(() => {
+    if (activeTab && requestedTab && requestedTab !== activeTab) {
+      setSearchParams({ tab: activeTab }, { replace: true })
+    }
+  }, [activeTab, requestedTab, setSearchParams])
+
+  const selectTab = key => {
+    if (key === activeTab) return
+    setSearchParams({ tab: key })
+  }
+
+  const activeMeta = allowedTabs.find(t => t.key === activeTab)
+
+  return (
+    <div className="admin-settings-page">
+      <header className="settings-page-header">
+        <div>
+          <h1><Settings size={22} /> Cài đặt hệ thống</h1>
+          <p>
+            {isAdmin
+              ? 'Quản trị cấu hình giao diện, Trợ lý AI, Chấm công GPS, Phân quyền, Backup và Giám sát.'
+              : 'Tổng hợp Chấm công GPS (quyền sửa module Chấm công).'}
+          </p>
+        </div>
+      </header>
+
+      {allowedTabs.length > 1 && (
+        <nav className="settings-tabs" role="tablist" aria-label="Danh mục Cài đặt">
+          {allowedTabs.map(tab => {
+            const Icon = tab.icon
+            const selected = tab.key === activeTab
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                className={`settings-tab${selected ? ' active' : ''}`}
+                onClick={() => selectTab(tab.key)}
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span>{tab.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+      )}
+
+      <div className={`settings-tab-body${activeMeta?.embedded ? ' embedded' : ''}`} role="tabpanel">
+        {activeTab === 'login-bg' && isAdmin && <LoginBackgroundPanel />}
+        {activeTab === 'ai-llm' && isAdmin && (
+          <>
+            <AiAnalyticsPanel />
+            <AiLlmSettings />
+          </>
+        )}
+        {activeTab === 'gps' && (isAdmin || canEditAttendance) && <GpsSummaryPanel />}
+        {activeTab === 'permissions' && isAdmin && (
+          <Suspense fallback={<TabFallback />}>
+            <PermissionsPage />
+          </Suspense>
+        )}
+        {activeTab === 'backups' && isAdmin && (
+          <Suspense fallback={<TabFallback />}>
+            <AdminBackupsPage />
+          </Suspense>
+        )}
+        {activeTab === 'monitor' && isAdmin && (
+          <Suspense fallback={<TabFallback />}>
+            <MonitorPage />
+          </Suspense>
+        )}
+        {!activeTab && (
+          <section className="settings-panel">
+            <div className="settings-error">Bạn không có quyền truy cập mục Cài đặt nào.</div>
+          </section>
+        )}
+      </div>
+    </div>
+  )
+}
