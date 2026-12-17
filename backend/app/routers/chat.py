@@ -821,6 +821,31 @@ async def chat_ws(
                     if ev in ("call_end", "call_reject", "call_answer", "call_busy"):
                         _pending_calls.pop(call_id, None)
                     await manager.broadcast_to_room(relay, targets)
+                    # Đồng bộ đa thiết bị (PC Web + App điện thoại của cùng 1 user):
+                    # khi bấm Nghe / Từ chối / Kết thúc ở 1 thiết bị, lập tức tắt giao diện
+                    # đổ chuông ở các thiết bị còn lại của cùng tài khoản đó.
+                    if ev in ("call_answer", "call_reject", "call_end") and not data.get("restart"):
+                        other_metas = [
+                            m for m in list(getattr(manager, "_by_code", {}).get(code) or ())
+                            if m.ws is not websocket
+                        ]
+                        if other_metas:
+                            sync_payload = {
+                                "event": "call_handled_elsewhere",
+                                "room_id": room_id,
+                                "call_id": call_id,
+                                "action": ev,
+                            }
+                            for other in other_metas:
+                                try:
+                                    async with other.send_lock:
+                                        await other.ws.send_json(sync_payload)
+                                except Exception:
+                                    pass
+                            call_logger.info(
+                                "CALL_SYNC_OTHER_DEVICES user=%s call_id=%s action=%s others=%d",
+                                code, call_id, ev, len(other_metas),
+                            )
                 continue
             try:
                 message = await _handle_incoming_message(user, data)
@@ -2224,4 +2249,6 @@ def serve_chat_file(filename: str, expires: int = Query(0), signature: str = Que
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="File không tồn tại")
 
-    return FileResponse(file_path, filename=filename, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+    media_types = {".webm": "audio/webm", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".mp3": "audio/mpeg"}
+    media_type = media_types.get(os.path.splitext(filename)[1].lower())
+    return FileResponse(file_path, filename=filename, media_type=media_type, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})

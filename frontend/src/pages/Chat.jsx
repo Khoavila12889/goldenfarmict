@@ -2199,8 +2199,8 @@ export default function Chat() {
       const data = res.data?.data || {}
       setAttachment({ url: data.file_url, name: data.file_name, type: data.file_type, size: data.file_size })
       return true
-    } catch (_) {
-      setAttachError('Tải file lên thất bại. Vui lòng thử lại.')
+    } catch (err) {
+      setAttachError(err?.response?.data?.detail || 'Tải file lên thất bại. Vui lòng thử lại.')
       return false
     } finally {
       setUploading(false)
@@ -2243,8 +2243,8 @@ export default function Chat() {
         sent += 1
       }
       return sent > 0
-    } catch (_) {
-      setAttachError('Gửi file thất bại. Vui lòng thử lại.')
+    } catch (err) {
+      setAttachError(err?.response?.data?.detail || 'Gửi file thất bại. Vui lòng thử lại.')
       return sent > 0
     } finally { setUploading(false) }
   }
