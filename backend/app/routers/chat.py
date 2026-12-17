@@ -885,6 +885,31 @@ def get_chat_ice_servers(
     return {"success": True, "iceServers": servers}
 
 
+@router.get("/pending-call")
+def get_pending_incoming_call(
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Kiểm tra có cuộc gọi đến đang đổ chuông cho user không (dùng khi mở app từ thông báo/màn hình chính)."""
+    identity = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
+    code = identity.get("user_code") or x_user_code or ""
+    _prune_pending_calls()
+    for cid, pending in list(_pending_calls.items()):
+        if code in pending.get("targets", []) and manager.is_online(pending.get("caller", "")):
+            relay = pending.get("relay") or {}
+            return {
+                "has_call": True,
+                "call_id": cid,
+                "room_id": relay.get("room_id") or "",
+                "call_type": relay.get("call_type") or "audio",
+                "from_code": relay.get("from_code") or pending.get("caller") or "",
+                "from_name": relay.get("from_name") or pending.get("caller") or "",
+            }
+    return {"has_call": False}
+
+
 from collections import deque
 from threading import Lock
 

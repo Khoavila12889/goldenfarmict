@@ -1319,6 +1319,10 @@ export function getChatIceServers() {
   return api.get('/chat/ice-servers', { headers: chatAuthHeaders(), timeout: 2500 })
 }
 
+export function getPendingIncomingCall() {
+  return api.get('/chat/pending-call', { headers: chatAuthHeaders(), timeout: 2500 })
+}
+
 export function postChatCallLog(payload) {
   return api.post('/chat/call-log', payload, { headers: chatAuthHeaders(), timeout: 3000 }).catch(() => {})
 }

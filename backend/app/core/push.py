@@ -257,17 +257,24 @@ def _send_fcm(sub: dict, title: str, body: str, url: str, data: dict = None, ttl
             **{str(k): str(v) for k, v in (data or {}).items()},
         }
         if is_call:
-            # Cuộc gọi đến: DATA-ONLY ưu tiên HIGH để native
-            # IncomingCallMessagingService dựng full-screen Nghe/Từ chối.
-            # Kèm notification payload thì Android chỉ để khay thông báo,
-            # máy ngủ không bật màn hình gọi.
+            # Gửi kèm cả notification + data ưu tiên HIGH để MỌI máy Android
+            # (kể cả máy chỉ cập nhật OTA chưa cài APK mới có IncomingCallMessagingService,
+            # hoặc máy đã vuốt tắt app hoàn toàn) đều hiện thông báo nổi + âm báo ngay lập tức.
             message = {
                 "token": sub["endpoint"],
+                "notification": {"title": title, "body": body},
                 "data": data_payload,
                 "android": {
                     "priority": "HIGH",
                     "collapse_key": f"incoming_call_{(data or {}).get('call_id', '')}",
                     **({"ttl": f"{max(0, int(ttl))}s"} if ttl is not None else {}),
+                    "notification": {
+                        "channel_id": "gf_alerts",
+                        "sound": "default",
+                        "notification_priority": "PRIORITY_MAX",
+                        "visibility": "PUBLIC",
+                        "default_vibrate_timings": True,
+                    },
                 },
             }
         else:
@@ -288,11 +295,15 @@ def _send_fcm(sub: dict, title: str, body: str, url: str, data: dict = None, ttl
             timeout=10,
         )
         if resp.status_code == 404 and "UNREGISTERED" in resp.text:
+            logging.getLogger("chat.call").info("FCM_UNREGISTERED user=%s call_id=%s", sub.get("user_code"), (data or {}).get("call_id"))
             return False
         if resp.status_code >= 400:
             log.warning("push: fcm -> %s %s", resp.status_code, resp.text[:200])
+            if is_call:
+                logging.getLogger("chat.call").info("FCM_ERR user=%s call_id=%s status=%s body=%s", sub.get("user_code"), (data or {}).get("call_id"), resp.status_code, resp.text[:160])
         elif is_call:
             # Bằng chứng FCM đã nhận (không log token).
+            logging.getLogger("chat.call").info("FCM_OK user=%s call_id=%s", sub.get("user_code"), (data or {}).get("call_id"))
             log.info("push: fcm incoming_call accepted user=%s call_id=%s resp=%s",
                      sub.get("user_code"), (data or {}).get("call_id"), resp.text[:120])
     except Exception:

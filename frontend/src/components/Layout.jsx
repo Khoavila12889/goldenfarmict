@@ -7,7 +7,7 @@ import {
   CalendarOff, Bot, PenTool, SlidersHorizontal, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical, Smartphone, MapPin,
 } from 'lucide-react'
 import PhosphorDuotoneIcon from './PhosphorDuotoneIcon'
-import { changePassword, getProfile, getChatRooms, markChatPresenceOffline, apiUrl } from '../services/api'
+import { changePassword, getProfile, getChatRooms, getPendingIncomingCall, markChatPresenceOffline, apiUrl } from '../services/api'
 import { initPush } from '../services/push'
 import { reportDevice } from '../services/deviceReport'
 import { checkNativeUpdate } from '../services/appUpdate'
@@ -17,7 +17,7 @@ import AppUpdateButton from './AppUpdate'
 import FeedbackBot from './FeedbackBot'
 import { driver } from 'driver.js'
 import 'driver.js/dist/driver.css'
-import logoSrc from '../assets/logo.webp'
+import BrandLogo from './BrandLogo'
 
 const iconMap = {
   dashboard: LayoutDashboard,
@@ -152,6 +152,35 @@ export default function Layout() {
     try { initGpsBackgroundServices() } catch { /* GPS nền lỗi không chặn app */ }
     return () => { try { stopAllGpsBackgroundServices() } catch { /* noop */ } }
   }, [])
+
+  // Tự động kiểm tra cuộc gọi đến đang chờ khi mở app / quay lại app từ thông báo
+  // (đảm bảo kể cả khi app vừa khởi động từ trạng thái bị tắt hoặc đang ở Dashboard,
+  // hệ thống tự chuyển thẳng sang /chat để hiện giao diện Nghe / Từ chối ngay lập tức).
+  useEffect(() => {
+    let alive = true
+    const checkPendingCall = async () => {
+      if (!alive || document.hidden) return
+      if (window.location.pathname.startsWith('/chat')) return
+      try {
+        const res = await getPendingIncomingCall()
+        if (alive && res?.data?.has_call && !window.location.pathname.startsWith('/chat')) {
+          navigate('/chat?incoming_call=1')
+        }
+      } catch { /* noop */ }
+    }
+    checkPendingCall()
+    const onVisible = () => { if (!document.hidden) checkPendingCall() }
+    const onFocus = () => checkPendingCall()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onFocus)
+    const timer = setInterval(checkPendingCall, 5000)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [navigate])
 
   // Badge tin chưa đọc ở tab Chat thanh đáy mobile (thay bong bóng chat
   // nổi đã bỏ 2026-12-15): poll 30s khi màn ≤767px và tab đang hiện.
@@ -927,7 +956,7 @@ export default function Layout() {
 
         <div className="bk-topbar-center">
           <button type="button" className="bk-topbar-logo-btn" onClick={() => { closeMenu(); navigate('/') }} aria-label="Về Dashboard">
-            <img src={logoSrc} alt="GOLDENFARM ICT" className="bk-topbar-logo" />
+            <BrandLogo alt="GOLDENFARM ICT" imgClassName="bk-topbar-logo" />
           </button>
         </div>
 

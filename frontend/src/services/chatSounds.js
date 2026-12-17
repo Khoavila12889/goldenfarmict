@@ -5,8 +5,12 @@ const SETTINGS_KEY = 'gf_chat_sound_settings'
 const CUSTOM_MSG_KEY = 'gf_chat_custom_msg_sound'
 const CUSTOM_RING_KEY = 'gf_chat_custom_ring_sound'
 
+const DEFAULT_MSG_MP3_URL = '/sounds/message-default.mp3'
+const DEFAULT_RING_MP3_URL = '/sounds/ringtone-default.mp3'
+
 export const MESSAGE_SOUND_PRESETS = [
-  { id: 'chime', label: 'Chuông nhẹ (Mặc định)' },
+  { id: 'mp3_default', label: 'GoldenFarm mặc định (.mp3)' },
+  { id: 'chime', label: 'Chuông nhẹ' },
   { id: 'pop', label: 'Bong bóng nhanh' },
   { id: 'ding', label: 'Ting trong trẻo' },
   { id: 'double', label: 'Kép 2 nhịp' },
@@ -15,7 +19,8 @@ export const MESSAGE_SOUND_PRESETS = [
 ]
 
 export const RINGTONE_PRESETS = [
-  { id: 'classic', label: 'Chuông điện thoại (Mặc định)' },
+  { id: 'mp3_default', label: 'Nhạc chuông GoldenFarm (.mp3)' },
+  { id: 'classic', label: 'Chuông điện thoại' },
   { id: 'melody', label: 'Giai điệu êm dịu' },
   { id: 'urgent', label: 'Nhịp nhanh rõ ràng' },
   { id: 'zen', label: 'Chuông trầm ấm' },
@@ -25,10 +30,10 @@ export const RINGTONE_PRESETS = [
 
 export const DEFAULT_SOUND_SETTINGS = {
   msgEnabled: true,
-  msgPreset: 'chime',
+  msgPreset: 'mp3_default',
   msgCustomName: '',
   callEnabled: true,
-  callPreset: 'classic',
+  callPreset: 'mp3_default',
   callCustomName: '',
   volume: 0.75,
 }
@@ -74,9 +79,9 @@ export function clearCustomAudioData(kind) {
   } catch { /* noop */ }
   const cur = loadChatSoundSettings()
   if (kind === 'call') {
-    return saveChatSoundSettings({ ...cur, callPreset: cur.callPreset === 'custom' ? 'classic' : cur.callPreset, callCustomName: '' })
+    return saveChatSoundSettings({ ...cur, callPreset: cur.callPreset === 'custom' ? 'mp3_default' : cur.callPreset, callCustomName: '' })
   }
-  return saveChatSoundSettings({ ...cur, msgPreset: cur.msgPreset === 'custom' ? 'chime' : cur.msgPreset, msgCustomName: '' })
+  return saveChatSoundSettings({ ...cur, msgPreset: cur.msgPreset === 'custom' ? 'mp3_default' : cur.msgPreset, msgCustomName: '' })
 }
 
 function playToneNotes(notes, volume = 0.75) {
@@ -125,6 +130,17 @@ export function playMessageSound(overridePreset = null, overrideVolume = null, f
   lastMsgPlayAt = now
 
   const vol = overrideVolume != null ? overrideVolume : cfg.volume
+  if (preset === 'mp3_default') {
+    try {
+      const audio = new Audio(DEFAULT_MSG_MP3_URL)
+      audio.volume = Math.max(0.05, Math.min(1, Number(vol || 0.75)))
+      const p = audio.play()
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => playToneNotes([[880, 0, 0.14], [1174.66, 0.11, 0.22]], vol))
+      }
+      return () => { try { audio.pause(); audio.currentTime = 0 } catch { /* noop */ } }
+    } catch { /* fallback below */ }
+  }
   if (preset === 'custom') {
     const dataUrl = getCustomAudioData('msg')
     if (dataUrl) {
@@ -165,6 +181,16 @@ export function startCallRingtone(mode = 'incoming', overridePreset = null, over
   if (!overridePreset && !cfg.callEnabled) return () => {}
   const preset = overridePreset || cfg.callPreset
   if (!preset || preset === 'none') return () => {}
+
+  if (preset === 'mp3_default') {
+    try {
+      const audio = new Audio(DEFAULT_RING_MP3_URL)
+      audio.loop = true
+      audio.volume = Math.max(0.05, Math.min(1, Number(vol || 0.75)))
+      audio.play().catch(() => {})
+      return () => { try { audio.pause(); audio.currentTime = 0 } catch { /* noop */ } }
+    } catch { /* fallback below */ }
+  }
 
   if (preset === 'custom') {
     const dataUrl = getCustomAudioData('call')
