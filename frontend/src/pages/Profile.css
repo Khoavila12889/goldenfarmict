@@ -294,9 +294,6 @@ form:last-child .pf-submit {
 .pf-logout:hover { background: #fef2f2; }
 .pf-logout:active { background: #fee2e2; }
 
-/* Góp ý trong Tài khoản: chỉ mobile ≤767px (desktop giữ nút góc dưới phải) */
-.pf-feedback { display: none; }
-@media (max-width: 767px) {
-  .pf-feedback { display: block; margin-top: 1.25rem; }
-  .pf-logout { margin-top: 0.75rem; }
-}
+/* Góp ý + phiên bản trong Tài khoản: hiện cả mobile và desktop */
+.pf-feedback { display: block; margin-top: 1.25rem; }
+.pf-logout { margin-top: 0.75rem; }

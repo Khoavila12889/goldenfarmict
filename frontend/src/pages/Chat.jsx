@@ -6,11 +6,16 @@ import {
   Building2, Pencil, Trash2, Settings, Crown, UserPlus, Pin, PinOff, ChevronUp,
   Archive, RotateCcw, Upload, Camera, MonitorUp, Smile, Reply, Forward, Undo2, CheckSquare, Square, Heart,
   MoreHorizontal, Mic, EyeOff, MapPin, AlarmClock, Zap, ContactRound, FolderOpen, Copy, Info, Save, Image as ImageIcon, Check,
+  CheckCheck, ArrowDown, Wifi, WifiOff, RotateCw, Phone, Video, Volume2,
 } from 'lucide-react'
+import ChatCallModal, { createPeerConnection, logCallEvent, optimizeAudioSdp } from '../components/ChatCallModal'
+import ChatSoundSettingsModal from '../components/ChatSoundSettingsModal'
+import { playMessageSound } from '../services/chatSounds'
+import { acquireCallMedia, applyCallBitrateCaps, preferOpusAudio, setNativeCallAudio, checkFullScreenIntent, openFullScreenIntentSettings } from '../components/callMedia'
 import {
   getChatRooms, getChatMessages, createChatRoom, uploadChatFile, getChatContacts, chatWebSocketUrl,
   getChatRoomMembers, renameChatRoom, deleteChatRoom, addChatRoomMembers, removeChatRoomMember,
-  getChatPinnedMessages, pinChatMessage, unpinChatMessage, getChatOnline,
+  getChatPinnedMessages, pinChatMessage, unpinChatMessage, getChatOnline, getChatIceServers,
   previewChatArchive, createChatArchive, getChatArchives, restoreChatArchive, downloadChatArchive,
   uploadChatArchive, deleteChatArchive, chatFileUrl, recallChatMessage, reactChatMessage,
   forwardChatMessages, searchChatMessages, markChatRoomRead, hideChatRoom, deleteChatConversation,
@@ -168,9 +173,93 @@ function parseSpecialMessage(content) {
   if (head.startsWith('📁 My Documents:')) return { kind:'documents', title:'My Documents', lines:lines.slice(1) }
   return null
 }
-function SpecialMessageCard({ content, senderName, mine }) {
+function readDeletedIds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('gf_chat_deleted_ids') || '[]')
+    return Array.isArray(raw) ? raw : []
+  } catch {
+    return []
+  }
+}
+
+function readQuickMessages() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('gf_chat_quick') || '[]')
+    return Array.isArray(raw) ? raw.filter(x => typeof x === 'string' && x.trim()) : []
+  } catch {
+    return []
+  }
+}
+
+function renderInlineMarkup(text, keyPrefix) {
+  const tokenRe = /(https?:\/\/[^\s<]+|`[^`\n]+`|\*\*[^*\n]+\*\*)/g
+  const parts = String(text || '').split(tokenRe)
+  return parts.map((part, idx) => {
+    const key = `${keyPrefix}-${idx}`
+    if (!part) return null
+    if (/^https?:\/\/[^\s<]+$/.test(part)) {
+      return (
+        <a key={key} className="chat-inline-link" href={part} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>
+          {part}
+        </a>
+      )
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return <code key={key} className="chat-inline-code">{part.slice(1, -1)}</code>
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={key}>{part.slice(2, -2)}</strong>
+    }
+    return <React.Fragment key={key}>{part}</React.Fragment>
+  })
+}
+
+function CodeBlock({ code, lang, onCopied }) {
+  const [copied, setCopied] = useState(false)
+  const handleCopy = async (e) => {
+    e.stopPropagation()
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(true)
+      onCopied?.('Đã sao chép đoạn mã')
+      setTimeout(() => setCopied(false), 1600)
+    } catch { /* noop */ }
+  }
+  return (
+    <div className="chat-code-block" onClick={e => e.stopPropagation()}>
+      <div className="chat-code-head">
+        <span>{lang || 'code'}</span>
+        <button type="button" className="chat-code-copy" onClick={handleCopy} aria-label="Sao chép đoạn mã">
+          {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+          <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
+        </button>
+      </div>
+      <pre><code>{code}</code></pre>
+    </div>
+  )
+}
+
+function FormattedMessageText({ content, onCopied }) {
+  const text = String(content || '')
+  if (!text.includes('```')) {
+    return <div className="chat-msg-text">{renderInlineMarkup(text, 't')}</div>
+  }
+  const segments = text.split(/(```[a-zA-Z0-9_-]*\n[\s\S]*?```)/g)
+  return (
+    <div className="chat-msg-text">
+      {segments.map((seg, i) => {
+        if (!seg) return null
+        const m = seg.match(/^```([a-zA-Z0-9_-]*)\n([\s\S]*?)```$/)
+        if (m) return <CodeBlock key={i} lang={m[1]} code={m[2].replace(/\n$/, '')} onCopied={onCopied} />
+        return <React.Fragment key={i}>{renderInlineMarkup(seg, `s${i}`)}</React.Fragment>
+      })}
+    </div>
+  )
+}
+
+function SpecialMessageCard({ content, senderName, mine, onCopied }) {
   const special = parseSpecialMessage(content)
-  if (!special) return <div className="chat-msg-text">{content}</div>
+  if (!special) return <FormattedMessageText content={content} onCopied={onCopied} />
   const Icon = special.kind === 'location' ? MapPin : special.kind === 'reminder' ? AlarmClock : special.kind === 'contact' ? ContactRound : FolderOpen
   if (special.kind === 'location') {
     const coord = content.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/)
@@ -199,8 +288,13 @@ function SpecialMessageCard({ content, senderName, mine }) {
 }
 
 // 1. Tách khung nhập liệu (Ngăn chặn gõ phím làm giật toàn bộ khung chat)
-const EMOJIS = ['😀','😆','❤️','👍','🙏','🎉','🔥','👏','😮','😢','😡','✅']
-const REACTIONS = ['❤️','👍','😆','😮','😢','😡']
+const EMOJIS = [
+  '😀','😄','😁','😆','😅','😂','🤣','😊','😉','😍','🥰','😘','😎','🤩','🥳','🤗',
+  '🤔','😐','😮','😢','😭','😤','😡','🤯','😴','🤒','🙏','👍','👎','👏','🙌','🤝',
+  '💪','👌','✌️','❤️','🧡','💛','💚','💙','🔥','✨','🎉','🏆','✅','❌','⚠️','📌',
+  '📎','📄','📊','📅','⏰','📞','💼','🚚','📦','☕',
+]
+const REACTIONS = ['❤️','👍','😆','😮','😢','😡','🙏','🔥']
 const ChatInput = React.memo(({ wsStatus, uploading, attachment, setAttachment, onFileChange, onPickCloudFile, onSendFiles, handlePaste, onSend, attachError, replyTo, setReplyTo, onTyping, onScreenshot, employees, userCode, userName, userDept }) => {
   const [text, setText] = useState('')
   const [showEmoji, setShowEmoji] = useState(false)
@@ -479,8 +573,27 @@ Thời gian: ${when}
         </div>
       )}
       {showEmoji && (
-        <div className="chat-emoji-picker">
-          {EMOJIS.map(e => <button key={e} type="button" disabled={wsStatus !== 'open' || uploading} title="Gửi ngay" onClick={() => { onSend(e); setShowEmoji(false) }}>{e}</button>)}
+        <div className="chat-emoji-picker expanded" role="region" aria-label="Chọn biểu tượng cảm xúc">
+          <div className="chat-emoji-head">
+            <span>Biểu tượng cảm xúc</span>
+            <button type="button" onClick={() => setShowEmoji(false)} aria-label="Đóng bảng biểu cảm"><X size={15} /></button>
+          </div>
+          <div className="chat-emoji-grid">
+            {EMOJIS.map(e => (
+              <button
+                key={e}
+                type="button"
+                disabled={wsStatus !== 'open' || uploading}
+                title={`Chèn ${e}`}
+                onClick={() => {
+                  setText(prev => prev + e)
+                  textRef.current?.focus()
+                }}
+              >
+                {e}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -494,12 +607,13 @@ Thời gian: ${when}
       {showAttachMenu && !attachPanel && (
         <div className="chat-attach-menu" role="menu" aria-label="Menu đính kèm">
           {[
+            ['file', Upload, 'Tệp từ máy', () => { closePanels(); fileInputRef.current?.click() }],
+            ['camera', Camera, 'Chụp ảnh', () => { closePanels(); cameraInputRef.current?.click() }],
             ['location', MapPin, 'Vị trí', shareLocation],
-            ['document', Paperclip, 'Tài liệu của tôi', openMyCloud],
+            ['document', Paperclip, 'Tài liệu cloud', openMyCloud],
             ['reminder', AlarmClock, 'Nhắc hẹn', () => setAttachPanel('reminder')],
             ['quick', Zap, 'Tin nhắn nhanh', () => setAttachPanel('quick')],
             ['contact', ContactRound, 'Danh thiếp', () => setAttachPanel('contact')],
-            ['documents', FolderOpen, 'My Documents', () => { closePanels(); navigate('/documents?scope=mine') }],
             ['screenshot', MonitorUp, 'Chụp màn hình', () => { closePanels(); onScreenshot?.() }],
           ].map(([key, Icon, label, action]) => (
             <button key={key} type="button" className="chat-attach-menu-item" onClick={action} disabled={panelBusy || wsStatus !== 'open'}>
@@ -511,7 +625,7 @@ Thời gian: ${when}
       {attachPanel === 'quick' && (
         <div className="chat-attach-panel">
           <div className="chat-attach-panel-head"><strong>Tin nhắn nhanh</strong><button type="button" onClick={closePanels}><X size={17} /></button></div>
-          <div className="chat-quick-list">{[...QUICK_MESSAGES, ...JSON.parse(localStorage.getItem('gf_chat_quick') || '[]')].map(msg => <button key={msg} type="button" onClick={() => sendSpecial(msg)}>{msg}</button>)}</div>
+          <div className="chat-quick-list">{[...QUICK_MESSAGES, ...readQuickMessages()].map(msg => <button key={msg} type="button" onClick={() => sendSpecial(msg)}>{msg}</button>)}</div>
         </div>
       )}
       {attachPanel === 'reminder' && (
@@ -626,6 +740,7 @@ Thời gian: ${when}
             placeholder="Tin nhắn"
             disabled={wsStatus !== 'open'}
           />
+          <button type="button" className="chat-inside-btn" onClick={() => { closePanels(); setShowEmoji(false); setShowPhotoPicker(false); fileInputRef.current?.click() }} disabled={wsStatus !== 'open' || uploading} title="Đính kèm tệp (PDF, Word, Excel, Ảnh)" aria-label="Đính kèm tệp"><Paperclip size={20} /></button>
           <button type="button" className={`chat-inside-btn chat-more-btn${showAttachMenu ? ' active' : ''}`} onClick={() => { setShowAttachMenu(v=>!v); setAttachPanel(null); setShowEmoji(false); setShowPhotoPicker(false) }} disabled={wsStatus !== 'open' || uploading} title="Thêm vị trí, tài liệu, nhắc hẹn…" aria-label="Mở menu đính kèm"><MoreHorizontal size={22} /></button>
         </div>
         {(text.trim() || attachment || selectedPhotoIds.length) ? (
@@ -641,7 +756,7 @@ Thời gian: ${when}
 })
 
 // 2. Tách bóng chat (Ngăn chặn re-render hàng loạt 50+ tin nhắn)
-const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, setPreview, senderName, onReply, onForward, onRecall, onReact, selectMode, selected, onToggleSelect, onSaveMyDocuments, onDeleteLocal, onSelectMany, onCreateQuick }) => {
+const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, setPreview, senderName, onReply, onForward, onRecall, onReact, selectMode, selected, onToggleSelect, onSaveMyDocuments, onDeleteLocal, onSelectMany, onCreateQuick, onRetry, onCopied }) => {
   const [showActions, setShowActions] = useState(false)
   const [showDetail, setShowDetail] = useState(false)
   const [editImg, setEditImg] = useState(null)
@@ -660,13 +775,18 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
   const endPress = () => clearTimeout(pressTimer.current)
   const handleBubbleClick = (e) => {
     if (longPressed.current) { longPressed.current = false; return }
-    if (e.target.closest('a')) return
+    if (e.target.closest('a, button, pre, code, audio, video')) return
+    if (window.getSelection?.()?.toString()) return
     openActions()
   }
   const runAction = (fn) => { setShowActions(false); fn() }
   const copyText = async () => {
-    try { await navigator.clipboard.writeText(m.content || attachmentFileName(m) || ''); window.alert('Đã sao chép.') }
-    catch (_) { window.alert('Không sao chép được trên thiết bị này.') }
+    try {
+      await navigator.clipboard.writeText(m.content || attachmentFileName(m) || '')
+      onCopied?.('Đã sao chép tin nhắn')
+    } catch (_) {
+      onCopied?.('Không sao chép được trên thiết bị này')
+    }
   }
   const saveImage = () => {
     const a = document.createElement('a')
@@ -705,8 +825,17 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
           )}
           {recalled
             ? <div className="chat-msg-text chat-recalled">Tin nhắn đã bị thu hồi</div>
-            : m.content && <SpecialMessageCard content={m.content} senderName={senderName} mine={mine} />}
-          {m.failed && <div role="alert" className="chat-attach-error">Gửi thất bại — hãy sao chép nội dung và gửi lại.</div>}
+            : m.content && <SpecialMessageCard content={m.content} senderName={senderName} mine={mine} onCopied={onCopied} />}
+          {m.failed && (
+            <div role="alert" className="chat-attach-error chat-failed-row">
+              <span>Gửi thất bại</span>
+              {onRetry && (
+                <button type="button" className="chat-retry-btn" onClick={(e) => { e.stopPropagation(); onRetry(m) }}>
+                  <RotateCw size={12} aria-hidden="true" /> Gửi lại
+                </button>
+              )}
+            </div>
+          )}
           {m.is_sent === false && !m.failed && <small>{m.uncertain ? 'Mất kết nối trước xác nhận. Kiểm tra lịch sử trước khi gửi lại.' : 'Đang chờ xác nhận lưu…'}</small>}
           {!recalled && m.attachment_url && isImageType(m.attachment_type) ? (
             <button
@@ -747,13 +876,26 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
             )
           )}
         </div>
+        {actionable && (
+          <div className="chat-hover-actions" aria-label="Thao tác nhanh tin nhắn">
+            <button type="button" onClick={() => onReply(m)} title="Trả lời" aria-label="Trả lời"><Reply size={14} /></button>
+            {m.content && (
+              <button type="button" onClick={copyText} title="Sao chép" aria-label="Sao chép"><Copy size={14} /></button>
+            )}
+            <button type="button" onClick={openActions} title="Thêm tùy chọn" aria-label="Thêm tùy chọn"><MoreHorizontal size={14} /></button>
+          </div>
+        )}
         <div className="chat-msg-meta">
           {m.is_pinned && <span className="chat-msg-pinned-flag" title="Tin nhắn đã ghim"><Pin size={11} /></span>}
           <span className="chat-msg-time">{formatDayShort(m.created_at)} · {formatTime(m.created_at)}</span>
           {Object.keys(reactionCounts).length > 0 && (
             <span className="chat-reaction-chips">{Object.entries(reactionCounts).map(([e, n]) => <span key={e}>{e}{n > 1 ? ` ${n}` : ''}</span>)}</span>
           )}
-          {mine && !recalled && (m.read_by?.length > 0) && <span className="chat-read-receipt">Đã xem{m.read_by.length > 1 ? ` ${m.read_by.length}` : ''}</span>}
+          {mine && !recalled && !m.failed && m.is_sent !== false && (
+            m.read_by?.length > 0
+              ? <span className="chat-read-receipt seen" title={`Đã xem (${m.read_by.length})`}><CheckCheck size={13} aria-hidden="true" /> Đã xem{m.read_by.length > 1 ? ` ${m.read_by.length}` : ''}</span>
+              : <span className="chat-read-receipt sent" title="Đã gửi"><Check size={12} aria-hidden="true" /></span>
+          )}
         </div>
       </div>
       {showActions && (
@@ -912,10 +1054,380 @@ export default function Chat() {
   const [msgSearch, setMsgSearch] = useState('')
   const [showMsgSearch, setShowMsgSearch] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
+  const [deletedIds, setDeletedIds] = useState(() => readDeletedIds())
+  const [showScrollDown, setShowScrollDown] = useState(false)
+  const [pendingNewCount, setPendingNewCount] = useState(0)
+  // activeRoom phải khai báo TRƯỚC khối gọi WebRTC bên dưới: startCall
+  // đưa activeRoom vào dependency array của useCallback, mảng này được
+  // đánh giá ngay lúc render — khai báo sau gây TDZ
+  // "Cannot access 'Ha' before initialization" (GF-U28LNG, 1.0.165).
+  const activeRoom = useMemo(() => rooms.find(r => r.id === activeRoomId), [rooms, activeRoomId])
+  const [toastMsg, setToastMsg] = useState(null)
+  const toastTimerRef = useRef(null)
+  const prevMsgCountRef = useRef(0)
   const typingSentRef = useRef(0)
+
+  // WebRTC Voice / Video Call state
+  const [callState, setCallState] = useState(null)
+  const callStateRef = useRef(null)
+  const [localStream, setLocalStream] = useState(null)
+  const localStreamRef = useRef(null)
+  const [remoteStream, setRemoteStream] = useState(null)
+  const [callMuted, setCallMuted] = useState(false)
+  const [callCamOff, setCallCamOff] = useState(false)
+  const pcRef = useRef(null)
+  const pendingIceRef = useRef([])
+  const callTimeoutRef = useRef(null)
+  const iceRestartAttemptsRef = useRef(0)
+  const disconnectTimerRef = useRef(null)
+
+  const setCallStateSync = useCallback((next) => {
+    callStateRef.current = typeof next === 'function' ? next(callStateRef.current) : next
+    setCallState(callStateRef.current)
+  }, [])
+
+  const showToast = useCallback((msg, tone = 'info', duration = 2600) => {
+    setToastMsg({ text: msg, tone })
+    clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => setToastMsg(null), duration)
+  }, [])
+
+  const sendCallSignal = useCallback((payload) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      try { wsRef.current.send(JSON.stringify(payload)) } catch { /* noop */ }
+    }
+  }, [])
+
+  const cleanupCall = useCallback(() => {
+    clearTimeout(callTimeoutRef.current)
+    callTimeoutRef.current = null
+    clearTimeout(disconnectTimerRef.current)
+    disconnectTimerRef.current = null
+    iceRestartAttemptsRef.current = 0
+    pendingIceRef.current = []
+    if (pcRef.current) {
+      try { pcRef.current.close() } catch { /* noop */ }
+      pcRef.current = null
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach(t => { try { t.stop() } catch { /* noop */ } })
+      localStreamRef.current = null
+    }
+    setLocalStream(null)
+    setRemoteStream(null)
+    setCallMuted(false)
+    setCallCamOff(false)
+    setCallStateSync(null)
+  }, [setCallStateSync])
+
+  useEffect(() => () => cleanupCall(), [cleanupCall])
+
+  // Android 14+: chưa cấp quyền toàn màn hình thì máy ngủ chỉ hiện thông
+  // báo thường, không bật màn hình Nghe/Từ chối. Nhắc + mở Cài đặt một lần.
+  useEffect(() => {
+    let alive = true
+    checkFullScreenIntent().then(granted => {
+      if (!alive || granted) return
+      try {
+        if (localStorage.getItem('gf_fsi_asked')) return
+        localStorage.setItem('gf_fsi_asked', '1')
+      } catch { /* noop */ }
+      showToast('Bật "Hiển thị thông báo toàn màn hình" để máy ngủ hiện cuộc gọi đến', 'error', 6000)
+      setTimeout(() => { void openFullScreenIntentSettings() }, 1200)
+    })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Module âm thanh cuộc gọi (docs/CALL_AUDIO.md): vào kết nối bật route
+  // 'auto' (tai nghe Bluetooth nếu có, không thì loa ngoài); nút Loa trong
+  // ChatCallModal đổi route tay; kết thúc trả audio về bình thường.
+  useEffect(() => {
+    if (callState?.status === 'connected' || callState?.status === 'connecting') {
+      setNativeCallAudio(true, 'auto')
+    } else if (!callState) {
+      setNativeCallAudio(false)
+    }
+  }, [callState?.status])
+
+  const logCallHistory = useCallback((roomId, text) => {
+    if (!roomId || wsRef.current?.readyState !== WebSocket.OPEN) return
+    try {
+      wsRef.current.send(JSON.stringify({ room_id: roomId, content: text }))
+    } catch { /* noop */ }
+  }, [])
+
+  // Mạng chập (ICE disconnected/failed) KHÔNG kết thúc cuộc gọi ngay:
+  // chờ khôi phục, người gọi tự ICE-restart tối đa 3 lần. Chỉ hết lượt
+  // nối lại mới đóng cả hai phía.
+  const initiateIceRestart = useCallback(async () => {
+    const cur = callStateRef.current
+    const pc = pcRef.current
+    if (!cur || !pc || !cur.isCaller) return
+    if (iceRestartAttemptsRef.current >= 3) {
+      sendCallSignal({ event: 'call_end', room_id: cur.roomId, call_id: cur.callId, target_code: cur.targetCode, reason: 'Mất kết nối' })
+      cleanupCall()
+      showToast('Mất kết nối cuộc gọi', 'error')
+      return
+    }
+    iceRestartAttemptsRef.current += 1
+    try {
+      if (pc.restartIce) pc.restartIce()
+      const offer = await pc.createOffer({ iceRestart: true })
+      await pc.setLocalDescription(offer)
+      sendCallSignal({
+        event: 'call_offer',
+        room_id: cur.roomId,
+        call_id: cur.callId,
+        call_type: cur.callType,
+        target_code: cur.targetCode,
+        sdp: { type: offer.type, sdp: offer.sdp },
+        restart: true,
+      })
+    } catch { /* lượt sau qua disconnect timer */ }
+  }, [sendCallSignal, cleanupCall, showToast])
+
+  const handleCallConnectionState = useCallback((st) => {
+    const cur = callStateRef.current
+    if (!cur) return
+    if (st === 'connected' || st === 'completed') {
+      if (pcRef.current) void applyCallBitrateCaps(pcRef.current)
+      clearTimeout(callTimeoutRef.current)
+      clearTimeout(disconnectTimerRef.current)
+      disconnectTimerRef.current = null
+      iceRestartAttemptsRef.current = 0
+      setCallStateSync(prev => prev ? {
+        ...prev, status: 'connected', reconnecting: false,
+        connectedAt: prev.connectedAt || Date.now(),
+      } : prev)
+    } else if (st === 'disconnected') {
+      // Chập mạng ngắn thường tự hồi trong vài giây — chờ, chưa out.
+      if (cur.status === 'connected') {
+        setCallStateSync(prev => prev ? { ...prev, reconnecting: true } : prev)
+      }
+      clearTimeout(disconnectTimerRef.current)
+      disconnectTimerRef.current = setTimeout(() => {
+        const now = callStateRef.current
+        if (now && now.reconnecting) void initiateIceRestart()
+      }, 8000)
+    } else if (st === 'failed') {
+      if (cur.status === 'connected' || cur.status === 'connecting') {
+        setCallStateSync(prev => prev ? { ...prev, reconnecting: true } : prev)
+        clearTimeout(disconnectTimerRef.current)
+        disconnectTimerRef.current = setTimeout(() => {
+          const now = callStateRef.current
+          if (!now) return
+          if (now.isCaller) {
+            void initiateIceRestart()
+          } else if (now.reconnecting) {
+            // Máy nhận chờ offer ICE-restart từ người gọi; quá 25s không
+            // thấy mới đóng, tránh treo vô hạn.
+            disconnectTimerRef.current = setTimeout(() => {
+              if (callStateRef.current?.reconnecting) {
+                cleanupCall()
+                showToast('Mất kết nối cuộc gọi', 'error')
+              }
+            }, 25000)
+          }
+        }, 1500)
+      }
+    } else if (st === 'closed') {
+      cleanupCall()
+    }
+  }, [initiateIceRestart, cleanupCall, setCallStateSync, showToast])
+
+  const startCall = useCallback(async (callType) => {
+    if (!activeRoom || wsStatus !== 'open') {
+      showToast('Chưa kết nối máy chủ chat để thực hiện cuộc gọi', 'error')
+      return
+    }
+    if (callStateRef.current) {
+      showToast('Bạn đang trong một cuộc gọi khác', 'error')
+      return
+    }
+    const targetCode = activeRoom.type === 'direct'
+      ? (activeRoom.member_codes || []).find(c => c !== userCode) || ''
+      : ''
+    const callId = `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    try {
+      const [stream, iceRes] = await Promise.all([
+        acquireCallMedia(callType),
+        getChatIceServers().catch(() => null),
+      ])
+      const iceServers = iceRes?.data?.iceServers
+      logCallEvent(callId, activeRoom.id, 'caller_media_ok', `type=${callType} audio=${stream.getAudioTracks().length} video=${stream.getVideoTracks().length} iceServers=${iceServers?.length || 0}`)
+      localStreamRef.current = stream
+      setLocalStream(stream)
+      const pc = createPeerConnection({
+        iceServers,
+        onIceCandidate: (candidate) => {
+          sendCallSignal({
+            event: 'call_ice',
+            room_id: activeRoom.id,
+            call_id: callId,
+            target_code: targetCode,
+            candidate,
+          })
+        },
+        onRemoteStream: (rStream) => setRemoteStream(rStream),
+        onConnectionState: handleCallConnectionState,
+      })
+      stream.getAudioTracks().forEach(t => { t.enabled = true })
+      if (!stream.getAudioTracks().length) throw new Error('Không bật được Micro cho cuộc gọi.')
+      stream.getTracks().forEach(t => pc.addTrack(t, stream))
+      preferOpusAudio(pc)
+      void applyCallBitrateCaps(pc)
+      pcRef.current = pc
+
+      setCallStateSync({
+        callId,
+        roomId: activeRoom.id,
+        callType,
+        targetCode,
+        peerName: roomDisplayName(activeRoom),
+        status: 'calling',
+        isCaller: true,
+      })
+
+      const offer = await pc.createOffer()
+      const tunedOffer = { type: offer.type, sdp: optimizeAudioSdp(offer.sdp) }
+      await pc.setLocalDescription(tunedOffer)
+      sendCallSignal({
+        event: 'call_offer',
+        room_id: activeRoom.id,
+        call_id: callId,
+        call_type: callType,
+        target_code: targetCode,
+        sdp: tunedOffer,
+      })
+
+      callTimeoutRef.current = setTimeout(() => {
+        const cur = callStateRef.current
+        if (cur && cur.callId === callId && cur.status === 'calling') {
+          sendCallSignal({ event: 'call_end', room_id: cur.roomId, call_id: callId, target_code: cur.targetCode, reason: 'Không có phản hồi' })
+          logCallHistory(cur.roomId, `${callType === 'video' ? 'Cuộc gọi video' : 'Cuộc gọi thoại'} nhỡ (không có phản hồi)`)
+          cleanupCall()
+          showToast('Không liên lạc được — người nhận không nghe máy', 'info')
+        }
+      }, 45000)
+    } catch (err) {
+      cleanupCall()
+      showToast(err?.message || 'Không thể bật Micro/Camera', 'error', 8000)
+    }
+  }, [activeRoom, wsStatus, userCode, sendCallSignal, cleanupCall, setCallStateSync, showToast, logCallHistory, handleCallConnectionState])
+
+  const acceptIncomingCall = useCallback(async () => {
+    const cur = callStateRef.current
+    if (!cur || cur.status !== 'incoming') return
+    try {
+      setCallStateSync(prev => prev ? { ...prev, status: 'connecting' } : prev)
+      const [stream, iceRes] = await Promise.all([
+        acquireCallMedia(cur.callType),
+        getChatIceServers().catch(() => null),
+      ])
+      const iceServers = iceRes?.data?.iceServers
+      logCallEvent(cur.callId, cur.roomId, 'callee_media_ok', `type=${cur.callType} audio=${stream.getAudioTracks().length} video=${stream.getVideoTracks().length} iceServers=${iceServers?.length || 0}`)
+      localStreamRef.current = stream
+      setLocalStream(stream)
+      const pc = createPeerConnection({
+        iceServers,
+        onIceCandidate: (candidate) => {
+          sendCallSignal({
+            event: 'call_ice',
+            room_id: cur.roomId,
+            call_id: cur.callId,
+            target_code: cur.targetCode,
+            candidate,
+          })
+        },
+        onRemoteStream: (rStream) => setRemoteStream(rStream),
+        onConnectionState: handleCallConnectionState,
+      })
+      stream.getAudioTracks().forEach(t => { t.enabled = true })
+      if (!stream.getAudioTracks().length) throw new Error('Không bật được Micro cho cuộc gọi.')
+      stream.getTracks().forEach(t => pc.addTrack(t, stream))
+      preferOpusAudio(pc)
+      void applyCallBitrateCaps(pc)
+      pcRef.current = pc
+      await pc.setRemoteDescription(new RTCSessionDescription(cur.remoteSdp))
+      for (const cand of pendingIceRef.current) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(cand)) } catch { /* noop */ }
+      }
+      pendingIceRef.current = []
+      const answer = await pc.createAnswer()
+      const tunedAnswer = { type: answer.type, sdp: optimizeAudioSdp(answer.sdp) }
+      await pc.setLocalDescription(tunedAnswer)
+      sendCallSignal({
+        event: 'call_answer',
+        room_id: cur.roomId,
+        call_id: cur.callId,
+        call_type: cur.callType,
+        target_code: cur.targetCode,
+        sdp: tunedAnswer,
+      })
+      setCallStateSync(prev => prev ? { ...prev, status: 'connecting' } : prev)
+    } catch (err) {
+      sendCallSignal({ event: 'call_reject', room_id: cur.roomId, call_id: cur.callId, target_code: cur.targetCode, reason: 'Không bật được thiết bị' })
+      cleanupCall()
+      showToast(err?.message || 'Không thể bật Micro/Camera', 'error', 8000)
+    }
+  }, [sendCallSignal, cleanupCall, setCallStateSync, showToast, handleCallConnectionState])
+
+  const rejectIncomingCall = useCallback(() => {
+    const cur = callStateRef.current
+    if (cur) {
+      sendCallSignal({ event: 'call_reject', room_id: cur.roomId, call_id: cur.callId, target_code: cur.targetCode, reason: 'Đã từ chối' })
+    }
+    cleanupCall()
+  }, [sendCallSignal, cleanupCall])
+
+  const endActiveCall = useCallback((elapsedSec = 0) => {
+    const cur = callStateRef.current
+    if (cur) {
+      sendCallSignal({ event: 'call_end', room_id: cur.roomId, call_id: cur.callId, target_code: cur.targetCode })
+      if (cur.status === 'connected' && elapsedSec > 0) {
+        const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0')
+        const ss = String(elapsedSec % 60).padStart(2, '0')
+        logCallHistory(cur.roomId, `${cur.callType === 'video' ? 'Cuộc gọi video' : 'Cuộc gọi thoại'} · ${mm}:${ss}`)
+      }
+    }
+    cleanupCall()
+  }, [sendCallSignal, cleanupCall, logCallHistory])
+
+  // Cuộc gọi đến không ai huỷ (người gọi mất mạng): tự hết chuông sau 50s,
+  // không treo màn hình Nghe/Từ chối vô hạn.
+  useEffect(() => {
+    if (callState?.status !== 'incoming') return undefined
+    const timer = setTimeout(() => {
+      if (callStateRef.current?.status === 'incoming') {
+        cleanupCall()
+        showToast('Cuộc gọi nhỡ', 'info')
+      }
+    }, 50000)
+    return () => clearTimeout(timer)
+  }, [callState?.status, callState?.callId, cleanupCall, showToast])
+
+  const toggleCallMute = useCallback(() => {
+    const tracks = localStreamRef.current?.getAudioTracks() || []
+    setCallMuted(prev => {
+      const next = !prev
+      tracks.forEach(t => { t.enabled = !next })
+      return next
+    })
+  }, [])
+
+  const toggleCallCam = useCallback(() => {
+    const tracks = localStreamRef.current?.getVideoTracks() || []
+    setCallCamOff(prev => {
+      const next = !prev
+      tracks.forEach(t => { t.enabled = !next })
+      return next
+    })
+  }, [])
 
   // Modals
   const [showCreate, setShowCreate] = useState(false)
+  const [showSoundSettings, setShowSoundSettings] = useState(false)
   const [roomType, setRoomType] = useState('direct')
   const [groupName, setGroupName] = useState('')
   const [deptSelect, setDeptSelect] = useState('')
@@ -1105,6 +1617,19 @@ export default function Chat() {
     setLoadingMsgs(false)
   }, [])
 
+  // Nút Back của điện thoại: đang trong phòng chat (mobile) thì về danh
+  // sách phòng trước, chưa về Dashboard (services/backButton.js).
+  useEffect(() => {
+    const onHardwareBack = (event) => {
+      if (!activeRoomIdRef.current) return
+      if (window.matchMedia('(min-width: 769px)').matches) return
+      event.preventDefault()
+      closeRoom()
+    }
+    window.addEventListener('gf:hardware-back', onHardwareBack)
+    return () => window.removeEventListener('gf:hardware-back', onHardwareBack)
+  }, [closeRoom])
+
   useEffect(() => {
     let cancelled = false
     Promise.allSettled([
@@ -1188,6 +1713,105 @@ export default function Chat() {
       }
       return
     }
+    if (msg.event === 'call_offer') {
+      if (msg.from_code === userCode) return
+      // ICE-restart của chính cuộc gọi đang diễn ra: nhận SDP mới, trả
+      // answer, giữ nguyên stream/mic/camera — không đổ chuông lại.
+      const curCall = callStateRef.current
+      if (msg.restart && curCall?.callId === msg.call_id && pcRef.current && msg.sdp) {
+        ;(async () => {
+          try {
+            await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.sdp))
+            const answer = await pcRef.current.createAnswer()
+            await pcRef.current.setLocalDescription(answer)
+            sendCallSignal({
+              event: 'call_answer',
+              room_id: curCall.roomId,
+              call_id: curCall.callId,
+              call_type: curCall.callType,
+              target_code: curCall.targetCode,
+              sdp: { type: answer.type, sdp: answer.sdp },
+              restart: true,
+            })
+          } catch { /* người gọi sẽ thử lượt restart kế tiếp */ }
+        })()
+        return
+      }
+      // Offer giao lại khi mở app sau push / WS reconnect: cùng call_id thì
+      // bỏ qua, không báo bận chính cuộc gọi đang đổ chuông.
+      if (callStateRef.current?.callId === msg.call_id) return
+      if (callStateRef.current) {
+        sendCallSignal({ event: 'call_busy', room_id: msg.room_id, call_id: msg.call_id, target_code: msg.from_code })
+        return
+      }
+      pendingIceRef.current = []
+      setCallStateSync({
+        callId: msg.call_id,
+        roomId: msg.room_id,
+        callType: msg.call_type === 'video' ? 'video' : 'audio',
+        targetCode: msg.from_code,
+        peerName: msg.from_name || msg.from_code,
+        status: 'incoming',
+        isCaller: false,
+        remoteSdp: msg.sdp,
+      })
+      return
+    }
+    if (msg.event === 'call_answer') {
+      const cur = callStateRef.current
+      if (cur && cur.callId === msg.call_id && pcRef.current && msg.sdp) {
+        clearTimeout(callTimeoutRef.current)
+        pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.sdp))
+          .then(async () => {
+            for (const cand of pendingIceRef.current) {
+              try { await pcRef.current?.addIceCandidate(new RTCIceCandidate(cand)) } catch { /* noop */ }
+            }
+            pendingIceRef.current = []
+            setCallStateSync(prev => prev ? {
+              ...prev,
+              status: prev.status === 'connected' ? 'connected' : 'connecting',
+            } : prev)
+          })
+          .catch(() => cleanupCall())
+      }
+      return
+    }
+    if (msg.event === 'call_ice') {
+      const cur = callStateRef.current
+      if (cur && cur.callId === msg.call_id && msg.candidate) {
+        if (pcRef.current?.remoteDescription) {
+          pcRef.current.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {})
+        } else {
+          pendingIceRef.current.push(msg.candidate)
+        }
+      }
+      return
+    }
+    if (msg.event === 'call_ringing') {
+      // Máy nhận đang tắt app: server đã gửi push đánh thức và giữ cuộc gọi
+      // chờ — vẫn Đang đổ chuông, chưa kết luận không liên lạc được.
+      const cur = callStateRef.current
+      if (cur && cur.callId === msg.call_id && cur.status === 'calling') {
+        setCallStateSync(prev => prev ? { ...prev, ringingNote: msg.reason || 'Đang đổ chuông…' } : prev)
+      }
+      return
+    }
+    if (msg.event === 'call_reject' || msg.event === 'call_busy' || msg.event === 'call_unavailable' || msg.event === 'call_end') {
+      const cur = callStateRef.current
+      if (cur && (!msg.call_id || cur.callId === msg.call_id)) {
+        if (msg.event === 'call_reject') showToast(`${cur.peerName} đã từ chối cuộc gọi`, 'info')
+        else if (msg.event === 'call_busy') showToast(`${cur.peerName} đang bận cuộc gọi khác`, 'info')
+        else if (msg.event === 'call_unavailable') {
+          showToast(msg.reason || 'Không liên lạc được', 'info', 6000)
+          if (cur.isCaller) {
+            logCallHistory(cur.roomId, `${cur.callType === 'video' ? 'Cuộc gọi video' : 'Cuộc gọi thoại'} nhỡ (không liên lạc được)`)
+          }
+        }
+        else if (msg.event === 'call_end') showToast(cur.status === 'incoming' ? 'Cuộc gọi nhỡ' : 'Cuộc gọi đã kết thúc', 'info')
+        cleanupCall()
+      }
+      return
+    }
     if (msg.event === 'message_updated') {
       if (msg.room_id === activeRoomIdRef.current) {
         setMessages(prev => prev.map(m => m.id === msg.message.id ? { ...m, ...msg.message } : m))
@@ -1219,6 +1843,9 @@ export default function Chat() {
     seenWsMessageIdsRef.current.add(msg.id)
     if (seenWsMessageIdsRef.current.size > 1000) {
       seenWsMessageIdsRef.current = new Set([...seenWsMessageIdsRef.current].slice(-500))
+    }
+    if (msg.sender_id && msg.sender_id !== userCode) {
+      playMessageSound()
     }
     setRooms(prev => prev.map(room => {
       if (room.id !== msg.room_id) return room
@@ -1453,23 +2080,63 @@ export default function Chat() {
     if (!box) return
     // Auto-scroll chỉ khi đang ở gần cuối hoặc mới vào phòng
     if (isAtBottomRef.current) {
+      setPendingNewCount(0)
       requestAnimationFrame(() => {
         box.scrollTop = box.scrollHeight
       })
+    } else if (messages.length > prevMsgCountRef.current && prevMsgCountRef.current > 0) {
+      setPendingNewCount(c => c + (messages.length - prevMsgCountRef.current))
     }
+    prevMsgCountRef.current = messages.length
   }, [activeRoomId, messages.length])
+
+  useEffect(() => {
+    setShowScrollDown(false)
+    setPendingNewCount(0)
+    prevMsgCountRef.current = 0
+  }, [activeRoomId])
+
+  // Phím tắt Esc đóng reply / selectMode / tìm kiếm
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      if (showMsgSearch) { setShowMsgSearch(false); setSearchResults(null); setMsgSearch('') }
+      else if (replyTo) setReplyTo(null)
+      else if (selectMode) { setSelectMode(false); setSelectedMsgIds([]) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [showMsgSearch, replyTo, selectMode])
 
   // Track vị trí scroll để quyết định có auto-scroll không
   useEffect(() => {
     const box = msgsBoxRef.current
     if (!box) return
     const handleScroll = () => {
-      const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 100
+      const dist = box.scrollHeight - box.scrollTop - box.clientHeight
+      const atBottom = dist < 100
       isAtBottomRef.current = atBottom
+      setShowScrollDown(dist > 160)
+      if (atBottom) setPendingNewCount(0)
     }
     box.addEventListener('scroll', handleScroll)
     return () => box.removeEventListener('scroll', handleScroll)
   }, [activeRoomId])
+
+  const scrollToLatest = useCallback(() => {
+    const box = msgsBoxRef.current
+    if (!box) return
+    isAtBottomRef.current = true
+    setShowScrollDown(false)
+    setPendingNewCount(0)
+    box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' })
+  }, [])
+
+  const visibleMessages = useMemo(() => {
+    if (!deletedIds.length) return messages
+    const hidden = new Set(deletedIds)
+    return messages.filter(m => !hidden.has(m.id))
+  }, [messages, deletedIds])
 
   // ─── Tương tác tin nhắn ─────────────────────────────────────
   const handleSend = useCallback(async (content) => {
@@ -1605,13 +2272,14 @@ export default function Chat() {
       if (m.is_pinned) await unpinChatMessage(m.id)
       else await pinChatMessage(m.id)
       setMessages(prev => prev.map(x => x.id === m.id ? { ...x, is_pinned: !m.is_pinned } : x))
+      showToast(m.is_pinned ? 'Đã bỏ ghim tin nhắn' : 'Đã ghim tin nhắn', 'success')
     } catch (err) {
       const detail = err.response?.data?.detail
-      window.alert(typeof detail === 'string' ? detail : 'Không thể thao tác ghim tin nhắn.')
+      showToast(typeof detail === 'string' ? detail : 'Không thể thao tác ghim tin nhắn.', 'error')
     } finally {
       setPinBusy(null)
     }
-  }, [pinBusy])
+  }, [pinBusy, showToast])
 
   const handleRecall = useCallback(async (m) => {
     if (!window.confirm('Thu hồi tin nhắn này? Mọi người sẽ thấy tin đã bị thu hồi.')) return
@@ -1619,8 +2287,9 @@ export default function Chat() {
       const res = await recallChatMessage(m.id)
       const data = res.data?.data
       if (data) setMessages(prev => prev.map(x => x.id === m.id ? { ...x, ...data } : x))
-    } catch (err) { window.alert(err.response?.data?.detail || 'Không thu hồi được tin nhắn.') }
-  }, [])
+      showToast('Đã thu hồi tin nhắn', 'success')
+    } catch (err) { showToast(err.response?.data?.detail || 'Không thu hồi được tin nhắn.', 'error') }
+  }, [showToast])
   const handleReact = useCallback(async (m, emoji) => {
     try {
       const res = await reactChatMessage(m.id, emoji)
@@ -1632,7 +2301,7 @@ export default function Chat() {
     try {
       const r = await getStorageConfigs(userCode, userRole, 'mine')
       const configs = r.data?.data || []
-      if (!configs.length) { window.alert('Chưa có My Documents nào được cấp cho tài khoản của anh/chị.'); return }
+      if (!configs.length) { showToast('Chưa có My Documents nào được cấp cho tài khoản của anh/chị.', 'error'); return }
       let file
       if (m.attachment_url) {
         const res = await fetch(chatFileUrl(m.attachment_url))
@@ -1649,31 +2318,40 @@ export default function Chat() {
           const res = await fetch(apiUrl(`/documents/upload?config_id=${cfg.id}&folder_path=${encodeURIComponent('/')}&user_code=${encodeURIComponent(userCode)}&user_role=${encodeURIComponent(userRole)}&scope=mine`), {
             method: 'POST', headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('token') || '') }, body: fd,
           })
-          if (res.ok) { window.alert(`Đã lưu vào My Documents (${cfg.name || 'Tài liệu của tôi'}).`); return }
+          if (res.ok) { showToast(`Đã lưu vào My Documents (${cfg.name || 'Tài liệu của tôi'})`, 'success'); return }
           lastErr = new Error(`HTTP ${res.status}`)
         } catch (e) { lastErr = e }
       }
       throw lastErr || new Error('upload')
-    } catch (_) { window.alert('Không lưu được vào My Documents. Kiểm tra quyền ghi của mây riêng.') }
-  }, [userCode, userRole])
+    } catch (_) { showToast('Không lưu được vào My Documents. Kiểm tra quyền ghi của mây riêng.', 'error') }
+  }, [userCode, userRole, showToast])
   const handleDeleteLocal = useCallback((m) => {
     if (!window.confirm('Xóa tin nhắn này khỏi màn hình của anh/chị?')) return
-    const ids = JSON.parse(localStorage.getItem('gf_chat_deleted_ids') || '[]')
-    localStorage.setItem('gf_chat_deleted_ids', JSON.stringify([...new Set([...ids, m.id])]))
+    const nextIds = [...new Set([...readDeletedIds(), m.id])]
+    try { localStorage.setItem('gf_chat_deleted_ids', JSON.stringify(nextIds)) } catch { /* noop */ }
+    setDeletedIds(nextIds)
     setMessages(prev => prev.filter(x => x.id !== m.id))
-  }, [])
+    showToast('Đã xóa tin nhắn khỏi màn hình', 'info')
+  }, [showToast])
+  const handleRetryFailed = useCallback((m) => {
+    if (!m?.content || wsStatus !== 'open') return
+    setMessages(prev => prev.filter(x => x.id !== m.id))
+    void handleSend(m.content)
+  }, [wsStatus, handleSend])
   const handleCreateQuick = useCallback((m) => {
     const text = (m.content || '').trim(); if (!text) return
-    const list = JSON.parse(localStorage.getItem('gf_chat_quick') || '[]')
-    if (!list.includes(text)) localStorage.setItem('gf_chat_quick', JSON.stringify([...list, text].slice(-20)))
-    window.alert('Đã tạo tin nhắn nhanh. Mở menu ... > Tin nhắn nhanh để dùng.')
-  }, [])
+    const list = readQuickMessages()
+    if (!list.includes(text)) {
+      try { localStorage.setItem('gf_chat_quick', JSON.stringify([...list, text].slice(-20))) } catch { /* noop */ }
+    }
+    showToast('Đã lưu vào Tin nhắn nhanh', 'success')
+  }, [showToast])
   const handleForwardTo = async (roomId) => {
     try {
       await forwardChatMessages(forwardIds, roomId)
       setForwardIds(null); setSelectMode(false); setSelectedMsgIds([])
-      window.alert('Đã chuyển tiếp tin nhắn.')
-    } catch (err) { window.alert(err.response?.data?.detail || 'Không chuyển tiếp được.') }
+      showToast('Đã chuyển tiếp tin nhắn', 'success')
+    } catch (err) { showToast(err.response?.data?.detail || 'Không chuyển tiếp được.', 'error') }
   }
   const handleTyping = useCallback(() => {
     const now = Date.now()
@@ -1711,7 +2389,6 @@ export default function Chat() {
   const typingNames = Object.values(typingUsers).filter(t => t.until > Date.now()).map(t => t.name)
 
   // ─── Lọc dùng useMemo ─────────────────────────────────────────
-  const activeRoom = useMemo(() => rooms.find(r => r.id === activeRoomId), [rooms, activeRoomId])
   const historyViewState = chatHistoryViewState({
     activeRoomId,
     loadedRoomId,
@@ -2190,6 +2867,7 @@ export default function Chat() {
             <span>Chat nội bộ</span>
           </div>
           <div className="chat-panel-actions">
+            <button type="button" className="chat-icon-btn" onClick={() => setShowSoundSettings(true)} title="Cài đặt âm thanh & nhạc chuông" aria-label="Cài đặt âm thanh & nhạc chuông"><Volume2 size={17} /></button>
             {isAdmin && <button type="button" className="chat-icon-btn" onClick={openArchiveManager} title="Quản lý backup chat" aria-label="Quản lý backup chat"><Archive size={17} /></button>}
             <button type="button" className="chat-icon-btn" onClick={() => setShowCreate(true)} title="Tạo phòng chat" aria-label="Tạo phòng chat"><Plus size={18} /></button>
           </div>
@@ -2267,6 +2945,16 @@ export default function Chat() {
                 </div>
                 <div className="chat-room-sub"><PresenceDot status={activeRoom.type === 'direct' ? roomPresenceStatus(activeRoom) : (roomOnline(activeRoom) ? 'online' : 'offline')} title={roomSubtitle(activeRoom)} />{roomSubtitle(activeRoom)}</div>
               </div>
+              {activeRoom.type === 'direct' && (
+                <>
+                  <button type="button" className="chat-manage-btn chat-call-trigger" onClick={() => startCall('audio')} disabled={wsStatus !== 'open'} title="Gọi thoại" aria-label="Gọi thoại">
+                    <Phone size={17} />
+                  </button>
+                  <button type="button" className="chat-manage-btn chat-call-trigger" onClick={() => startCall('video')} disabled={wsStatus !== 'open'} title="Gọi video" aria-label="Gọi video">
+                    <Video size={17} />
+                  </button>
+                </>
+              )}
               {showMsgSearch ? (
                 <span className="chat-header-search expanded">
                   <Search size={14} />
@@ -2294,7 +2982,7 @@ export default function Chat() {
                 </button>
               )}
               <span className={`chat-ws-dot ${wsStatus}`} title={wsStatus === 'open' ? 'Đã kết nối' : 'Đang kết nối lại...'}>
-                {wsStatus === 'open' ? '● Trực tuyến' : '○ Đang kết nối...'}
+                {wsStatus === 'open' ? <><Wifi size={12} aria-hidden="true" /> Trực tuyến</> : <><WifiOff size={12} aria-hidden="true" /> Đang kết nối...</>}
               </span>
             </header>
 
@@ -2303,9 +2991,9 @@ export default function Chat() {
                 <Pin size={13} className="chat-pinned-bar-icon" />
                 <div className="chat-pinned-scroll">
                   {pinnedMessages.slice(0, 3).map(p => (
-                    <span key={p.id} className="chat-pin-item" title={`${displayNameOf(p.sender_id)}: ${p.content || '📎 file đính kèm'}`}>
+                    <span key={p.id} className="chat-pin-item" title={`${displayNameOf(p.sender_id)}: ${p.content || 'Tệp đính kèm'}`}>
                       <span className="chat-pin-sender">{displayNameOf(p.sender_id)}</span>
-                      <span className="chat-pin-content">{p.content || '📎 file đính kèm'}</span>
+                      <span className="chat-pin-content">{p.content || <><Paperclip size={11} aria-hidden="true" /> tệp đính kèm</>}</span>
                     </span>
                   ))}
                 </div>
@@ -2338,7 +3026,7 @@ export default function Chat() {
                 <button type="button" disabled={!selectedMsgIds.length} onClick={() => setForwardIds(selectedMsgIds)}><Forward size={14} /> Chuyển tiếp</button>
                 <button type="button" disabled={!selectedMsgIds.length} onClick={async () => {
                   const mine = messages.filter(m => selectedMsgIds.includes(m.id) && m.sender_id === userCode && !m.recalled_at)
-                  if (!mine.length) { window.alert('Chỉ thu hồi được tin của mình.'); return }
+                  if (!mine.length) { showToast('Chỉ thu hồi được tin của mình.', 'error'); return }
                   if (!window.confirm(`Thu hồi ${mine.length} tin đã chọn?`)) return
                   for (const m of mine) { try { await recallChatMessage(m.id) } catch (_) {} }
                   setSelectMode(false); setSelectedMsgIds([])
@@ -2369,9 +3057,9 @@ export default function Chat() {
                 <div className="chat-empty-mid">Chưa có tin nhắn. Hãy gửi lời chào đầu tiên!</div>
               )}
 
-              {messages.filter(m => !JSON.parse(localStorage.getItem('gf_chat_deleted_ids') || '[]').includes(m.id)).map((m, i) => {
+              {visibleMessages.map((m, i) => {
                 const mine = m.sender_id === userCode
-                const showDay = i === 0 || !isSameDay(messages[i - 1].created_at, m.created_at)
+                const showDay = i === 0 || !isSameDay(visibleMessages[i - 1].created_at, m.created_at)
                 return (
                   <MessageItem
                     key={m.id}
@@ -2393,10 +3081,27 @@ export default function Chat() {
                     onDeleteLocal={handleDeleteLocal}
                     onSelectMany={(msg) => { setSelectMode(true); setSelectedMsgIds([msg.id]) }}
                     onCreateQuick={handleCreateQuick}
+                    onRetry={handleRetryFailed}
+                    onCopied={showToast}
                   />
                 )
               })}
             </div>
+
+            {showScrollDown && (
+              <button
+                type="button"
+                className="chat-scroll-bottom-btn"
+                onClick={scrollToLatest}
+                aria-label="Cuộn xuống tin nhắn mới nhất"
+                title="Xuống cuối cuộc trò chuyện"
+              >
+                <ArrowDown size={18} aria-hidden="true" />
+                {pendingNewCount > 0 && <span className="chat-scroll-badge">{pendingNewCount > 99 ? '99+' : pendingNewCount}</span>}
+              </button>
+            )}
+
+            {toastMsg && <div className={`chat-toast ${toastMsg.tone || 'info'}`} role="status" aria-live="polite">{toastMsg.text}</div>}
 
             {typingNames.length > 0 && <div className="chat-typing">{typingNames.join(', ')} đang nhập…</div>}
             <ChatInput
@@ -2425,6 +3130,25 @@ export default function Chat() {
           </>
         )}
       </section>
+
+      <ChatSoundSettingsModal
+        open={showSoundSettings}
+        onClose={() => setShowSoundSettings(false)}
+      />
+
+      <ChatCallModal
+        callState={callState}
+        pcRef={pcRef}
+        localStream={localStream}
+        remoteStream={remoteStream}
+        muted={callMuted}
+        camOff={callCamOff}
+        onAccept={acceptIncomingCall}
+        onReject={rejectIncomingCall}
+        onEnd={endActiveCall}
+        onToggleMute={toggleCallMute}
+        onToggleCam={toggleCallCam}
+      />
 
       {forwardIds && (
         <>

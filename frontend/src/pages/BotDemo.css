@@ -87,6 +87,8 @@
 }
 .botdemo-head-btn:hover { background: rgba(255, 255, 255, 0.22); }
 .botdemo-head-btn:active { background: rgba(255, 255, 255, 0.28); }
+/* Nút lui về Dashboard (17/12/2026): vùng bấm tối thiểu 44px trên mobile */
+.botdemo-head-back { min-width: 44px; min-height: 44px; }
 
 /* ─── Sidebar / Drawer Lịch sử hội thoại ────────────────────────────── */
 .botdemo-drawer-backdrop {

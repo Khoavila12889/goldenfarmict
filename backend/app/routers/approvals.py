@@ -8,9 +8,33 @@ import json
 from fastapi import APIRouter, Query, HTTPException
 from ..core.db import fetchall, fetchone, execute, insert
 from ..core.events import publish_sync
-from ..core.auth import same_dept, headed_departments
+from ..core.auth import same_dept, headed_departments, deputy_departments
 
 router = APIRouter(prefix="/api", tags=["approvals"])
+
+# Danh mục loại phép — khớp frontend src/utils/leaveTypes.js
+LEAVE_TYPES = {
+    "annual": "Nghỉ phép năm",
+    "compensatory": "Nghỉ bù",
+    "sick": "Nghỉ ốm / Khám bệnh",
+    "personal_paid": "Nghỉ việc riêng có lương",
+    "unpaid": "Nghỉ không hưởng lương",
+    "maternity": "Nghỉ thai sản",
+}
+
+
+def _validate_leave_meta(meta):
+    """Đơn nghỉ phép bắt buộc chọn loại phép thuộc danh mục; chuẩn hoá nhãn lưu kèm."""
+    if not isinstance(meta, dict) or meta.get("kind") != "leave":
+        return meta
+    lt = (meta.get("leave_type") or "").strip()
+    if lt not in LEAVE_TYPES:
+        raise HTTPException(400, "Vui lòng chọn loại phép")
+    meta["leave_type"] = lt
+    meta["leave_type_label"] = LEAVE_TYPES[lt]
+    if not meta.get("destination"):
+        meta["destination"] = LEAVE_TYPES[lt]
+    return meta
 
 
 def _norm(s):
@@ -22,6 +46,64 @@ def _employee(code):
         "SELECT id, full_name, department, position, employee_code FROM employees WHERE employee_code=:code",
         {"code": code}
     )
+
+
+def _user_role(code):
+    if not code:
+        return ""
+    row = fetchone("SELECT role FROM users WHERE employee_code=:code", {"code": code})
+    return (row or {}).get("role", "") or ""
+
+
+def _approver_emp(code):
+    """Employee row của người duyệt; tài khoản admin không có hồ sơ NV vẫn duyệt được tất cả."""
+    emp = _employee(code)
+    if emp:
+        return emp
+    if _user_role(code) == "admin":
+        return {"id": None, "full_name": "Quản trị", "department": "", "position": "",
+                "employee_code": code}
+    return None
+
+
+def _notify_requester(req, title, body):
+    code = (req.get("requester_code") or "").strip()
+    if not code:
+        return
+    try:
+        from ..core.push import notify_user
+        notify_user(code, title, body[:160], "/nghiphep")
+    except Exception:
+        pass
+
+
+def _notify_approvers(req):
+    """Push cho trưởng/phó phòng của phòng người xin khi đơn được gửi duyệt."""
+    try:
+        meta = _req_meta(req)
+        if meta.get("kind") not in ("leave", "business_trip"):
+            return
+        dept = (req.get("requester_dept") or "").strip()
+        if not dept:
+            return
+        rows = fetchall(
+            "SELECT e.employee_code FROM departments d "
+            "JOIN employees e ON e.id IN (d.head_id, d.deputy_id) "
+            "WHERE LOWER(TRIM(d.name)) = LOWER(TRIM(:dept))",
+            {"dept": dept},
+        )
+        from ..core.push import notify_user
+        label = meta.get("leave_type_label") or LEAVE_TYPES.get(meta.get("leave_type") or "", "")
+        kind_text = f"nghỉ phép ({label})" if meta.get("kind") == "leave" and label else \
+            ("nghỉ phép" if meta.get("kind") == "leave" else "công tác")
+        body = (f"{req.get('requester_name') or req.get('requester_code')} xin {kind_text} "
+                f"{meta.get('start_date', '')} → {meta.get('end_date', '')}")
+        for r in rows:
+            code = (r.get("employee_code") or "").strip()
+            if code and code != (req.get("requester_code") or "").strip():
+                notify_user(code, "📥 Đơn chờ duyệt", body[:160], "/nghiphep")
+    except Exception:
+        pass
 
 
 def _req_meta(req):
@@ -46,6 +128,7 @@ def _req_event(req, extra=None):
         "session": meta.get("session") or "",
         "reason": (meta.get("reason") or "")[:160],
         "leave_type": meta.get("leave_type") or "",
+        "leave_type_label": meta.get("leave_type_label") or LEAVE_TYPES.get(meta.get("leave_type") or "", ""),
     }
     if extra:
         data.update(extra)
@@ -79,12 +162,12 @@ def _materialize_trip_from_request(req):
             print(f"  → materialize warning request #{rid}: empty dates start={start_date!r} end={end_date!r}")
         insert(
             "INSERT INTO business_trips (employee_code, full_name, department, destination, purpose, start_date, end_date, notes, status, type, approval_request_id) "
-            "VALUES (:employee_code, :full_name, :department, :destination, :purpose, :start_date, :end_date, :notes, 'active', :type, :rid)",
+            "VALUES (:employee_code, :full_name, :department, :destination, :purpose, :start_date, :end_date, :notes, 'active', :type, :rid) RETURNING id",
             {
                 "employee_code": meta.get("employee_code", ""),
                 "full_name": meta.get("full_name", "") or req.get("requester_name", ""),
                 "department": meta.get("department", "") or req.get("requester_dept", ""),
-                "destination": meta.get("destination", ""),
+                "destination": (meta.get("leave_type_label") or LEAVE_TYPES.get(meta.get("leave_type") or "", "") or meta.get("destination", "")) if kind == "leave" else meta.get("destination", ""),
                 "purpose": meta.get("purpose", "") or req.get("description", ""),
                 "start_date": start_date,
                 "end_date": end_date,
@@ -231,6 +314,7 @@ def create_request(body: dict):
     )
     if not steps:
         raise HTTPException(400, "Workflow has no steps")
+    metadata = _validate_leave_meta(body.get("metadata", {}) or {})
     requester_code = body.get("requester_code", "")
     requester_name = ""
     requester_dept = ""
@@ -244,7 +328,7 @@ def create_request(body: dict):
         {"template_id": template_id, "title": title, "description": body.get("description", ""),
          "requester_code": requester_code, "requester_name": requester_name,
          "requester_dept": requester_dept, "status": "draft", "current_step": 1,
-         "total_steps": len(steps), "metadata_json": json.dumps(body.get("metadata", {}), ensure_ascii=False)}
+         "total_steps": len(steps), "metadata_json": json.dumps(metadata, ensure_ascii=False)}
     )
     return {"success": True, "id": new_id}
 
@@ -285,10 +369,11 @@ def pending_requests(user_code: str = Query("")):
     """Get all approval requests awaiting action from the specified user (by role/dept match)."""
     if not user_code:
         raise HTTPException(400, "Missing user_code")
-    emp = _employee(user_code)
+    emp = _approver_emp(user_code)
     if not emp:
         return {"data": []}
     headed = headed_departments(user_code)
+    deputied = deputy_departments(user_code)
     rows = []
     all_reqs = fetchall(
         "SELECT * FROM approval_requests WHERE status IN ('pending','in_progress') ORDER BY id DESC"
@@ -301,7 +386,7 @@ def pending_requests(user_code: str = Query("")):
         current = next((s for s in steps if s["step_order"] == req["current_step"]), None)
         if not current:
             continue
-        if _is_approver(current, req, emp, headed):
+        if _is_approver(current, req, emp, headed, deputied):
             req["logs"] = fetchall(
                 "SELECT * FROM approval_logs WHERE request_id=:id ORDER BY id",
                 {"id": req["id"]}
@@ -311,31 +396,52 @@ def pending_requests(user_code: str = Query("")):
     return {"data": rows}
 
 
-def _is_approver(step, request, emp, headed=None):
+def _is_approver(step, request, emp, headed=None, deputied=None):
+    """Quyền duyệt một bước:
+    - admin duyệt tất cả.
+    - Trưởng/phó phòng duyệt đơn của NV thuộc phòng mình quản lý
+      (departments.head_id/deputy_id, hoặc role head/deputy + cùng phòng,
+      hoặc chức vụ Trưởng phòng/Phó phòng + cùng phòng).
+    - Không tự duyệt đơn của chính mình (trừ admin).
+    - Bước chỉ định người cụ thể / role khác giữ nguyên logic cũ.
+    """
+    code = emp.get("employee_code", "")
+    if _user_role(code) == "admin":
+        return True
+    if _norm(code) and _norm(code) == _norm(request.get("requester_code")):
+        return False
     if step["approver_type"] == "specific":
-        return _norm(emp["employee_code"]) == _norm(step["approver_value"])
-
+        return _norm(code) == _norm(step["approver_value"])
     if step["approver_type"] != "role":
         return False
 
-    # So khớp chức vụ (không phân biệt hoa/thường, khoảng trắng thừa)
     want = _norm(step["approver_value"])
-    pos_match = _norm(emp["position"]) == want
+    is_head_step = want in ("trưởng phòng", "truong phong", "phó phòng", "pho phong",
+                            "trưởng/phó phòng", "quản lý", "quan ly")
+    req_dept = request.get("requester_dept", "")
+    if headed is None:
+        headed = headed_departments(code)
+    if deputied is None:
+        deputied = deputy_departments(code)
+    managed = list(headed or []) + list(deputied or [])
+    dept_managed = any(same_dept(d, req_dept) for d in managed)
 
-    # Trưởng phòng có thể được nhận diện qua departments.head_id thay vì chuỗi
-    # chức vụ. Điều này đồng bộ với resolve_effective_identity (role=head).
-    if not pos_match and want in ("trưởng phòng", "truong phong"):
-        if headed is None:
-            headed = headed_departments(emp["employee_code"])
-        pos_match = bool(headed)
+    if is_head_step:
+        if dept_managed:
+            return True
+        # role head/deputy trong users + cùng phòng với người xin
+        if _user_role(code) in ("head", "deputy") and same_dept(emp.get("department"), req_dept):
+            return True
+        pos = _norm(emp.get("position"))
+        if (pos.startswith("trưởng phòng") or pos.startswith("phó phòng")) and \
+                same_dept(emp.get("department"), req_dept):
+            return True
+        return False
 
+    pos_match = _norm(emp.get("position")) == want
     if not step["department_match"]:
         return pos_match
-
-    if headed is None:
-        headed = headed_departments(emp["employee_code"])
-    req_dept = request.get("requester_dept", "")
-    dept_match = same_dept(emp["department"], req_dept) or any(same_dept(d, req_dept) for d in headed)
+    dept_match = same_dept(emp.get("department"), req_dept) or dept_managed
     return pos_match and dept_match
 
 
@@ -400,11 +506,14 @@ def submit_request(req_id: int):
     )
     if not req:
         raise HTTPException(400, "Request not found or not in draft status")
+    meta = _validate_leave_meta(_req_meta(req))
     execute(
-        "UPDATE approval_requests SET status='pending', updated_at=CURRENT_TIMESTAMP::text WHERE id=:id",
-        {"id": req_id}
+        "UPDATE approval_requests SET status='pending', metadata_json=:meta, updated_at=CURRENT_TIMESTAMP::text WHERE id=:id",
+        {"id": req_id, "meta": json.dumps(meta, ensure_ascii=False)}
     )
+    req["metadata_json"] = json.dumps(meta, ensure_ascii=False)
     publish_sync("request_submitted", _req_event(req, {"status": "pending"}))
+    _notify_approvers(req)
     return {"success": True}
 
 
@@ -430,10 +539,11 @@ def approve_request(req_id: int, body: dict):
     if not approver_code:
         raise HTTPException(400, "Missing approver_code")
     req, steps, current_step = _get_approval_request(req_id)
-    emp = _employee(approver_code)
+    emp = _approver_emp(approver_code)
     if not emp:
         raise HTTPException(400, "Approver not found")
-    if not _is_approver(current_step, req, emp, headed_departments(approver_code)):
+    if not _is_approver(current_step, req, emp, headed_departments(approver_code),
+                        deputy_departments(approver_code)):
         raise HTTPException(403, "User is not the assigned approver for this step")
     execute(
         "INSERT INTO approval_logs (request_id, step_order, approver_code, approver_name, action, comment) VALUES (:request_id, :step_order, :approver_code, :approver_name, :action, :comment)",
@@ -459,7 +569,10 @@ def approve_request(req_id: int, body: dict):
         "approver_code": approver_code,
         "approver_name": emp["full_name"],
     }))
-    return {"success": True}
+    if new_status == "approved":
+        _notify_requester(req, "✅ Đơn đã được duyệt",
+                          f"{req.get('title') or 'Đơn của bạn'} — {emp['full_name']} đã duyệt.")
+    return {"success": True, "status": new_status}
 
 
 @router.put("/requests/{req_id}/reject")
@@ -469,10 +582,11 @@ def reject_request(req_id: int, body: dict):
     if not approver_code:
         raise HTTPException(400, "Missing approver_code")
     req, steps, current_step = _get_approval_request(req_id)
-    emp = _employee(approver_code)
+    emp = _approver_emp(approver_code)
     if not emp:
         raise HTTPException(400, "Approver not found")
-    if not _is_approver(current_step, req, emp, headed_departments(approver_code)):
+    if not _is_approver(current_step, req, emp, headed_departments(approver_code),
+                        deputy_departments(approver_code)):
         raise HTTPException(403, "User is not the assigned approver for this step")
     execute(
         "INSERT INTO approval_logs (request_id, step_order, approver_code, approver_name, action, comment) VALUES (:request_id, :step_order, :approver_code, :approver_name, :action, :comment)",
@@ -487,5 +601,9 @@ def reject_request(req_id: int, body: dict):
         "status": "rejected",
         "approver_code": approver_code,
         "approver_name": emp["full_name"],
+        "comment": comment,
     }))
-    return {"success": True}
+    _notify_requester(req, "❌ Đơn bị từ chối",
+                      f"{req.get('title') or 'Đơn của bạn'} — {emp['full_name']} đã từ chối."
+                      + (f" Lý do: {comment}" if comment else ""))
+    return {"success": True, "status": "rejected"}

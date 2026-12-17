@@ -137,7 +137,7 @@ def _caller(employee_code, token, role):
         raise HTTPException(status_code=401, detail="Thiếu thông tin đăng nhập")
     if not verify_token(employee_code, token, role):
         raise HTTPException(status_code=401, detail="Token không hợp lệ")
-    if role not in ("head", "deputy", "admin"):
+    if role not in ("head", "deputy", "manager", "admin"):
         raise HTTPException(status_code=403, detail="Báo cáo chỉ dành cho trưởng phòng, phó phòng và quản trị viên")
     emp = fetchone("SELECT department FROM employees WHERE employee_code=:c", {"c": employee_code}) or {}
     dept = (emp.get("department") or "").strip() or None

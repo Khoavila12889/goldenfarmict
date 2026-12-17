@@ -10,9 +10,14 @@ Message path: validate → bounded batch commit → acknowledgement/fan-out.
 """
 import asyncio
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
+import re
+import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Header, Query, UploadFile, File, WebSocket, WebSocketDisconnect
@@ -33,6 +38,28 @@ from app.core.chat_ws import ConnectionManager
 from app.core.session import SessionLocal
 from app.models import ChatRoom, ChatRoomMember, ChatRoomUserState, ChatMessage, Employee, User
 from app.services.upload_service import save_chat_upload, CHAT_UPLOAD_BASE
+
+# Dedicated structured logger for Voice/Video Call diagnostics -> backend/logs/chat_call.log
+_CALL_LOG_PATH = Path(__file__).resolve().parents[2] / "logs" / "chat_call.log"
+call_logger = logging.getLogger("chat.call")
+call_logger.setLevel(logging.INFO)
+if not any(isinstance(h, RotatingFileHandler) for h in call_logger.handlers):
+    try:
+        _CALL_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _fh = RotatingFileHandler(str(_CALL_LOG_PATH), maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
+        _fh.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
+        call_logger.addHandler(_fh)
+    except Exception:
+        pass
+
+
+def _ice_candidate_summary(cand) -> str:
+    if not isinstance(cand, dict):
+        return "raw"
+    raw = str(cand.get("candidate") or "")
+    m_typ = re.search(r"\btyp\s+(\w+)", raw)
+    m_proto = re.search(r"candidate:\S+\s+\d+\s+(\w+)", raw)
+    return f"{m_proto.group(1).lower() if m_proto else '?'}/{m_typ.group(1) if m_typ else '?'}"
 from app.services.chat_archive_service import (
     CHAT_ARCHIVE_BASE,
     archive_messages,
@@ -96,6 +123,61 @@ _room_member_cache: Dict[str, Tuple[float, List[str]]] = {}
 # Membership check cache: (room_id, employee_code) → (expires, ok)
 _MEMBER_CHECK_TTL_SEC = 60.0
 _member_check_cache: Dict[Tuple[str, str], Tuple[float, bool]] = {}
+
+# Cuộc gọi đang chờ máy nhận mở app (máy tắt/màn hình khoá): giữ offer + ICE
+# trong TTL đổ chuông, đồng thời bắn push đánh thức. Máy nhận mở app (WS
+# connect) trong TTL sẽ nhận lại offer và hiện Nghe/Từ chối. Hết TTL hoặc
+# người gọi huỷ (call_end) thì xoá — không kết luận "không trực tuyến" ngay
+# khi người nhận còn thiết bị đã đăng ký push.
+_CALL_RING_TTL_SEC = 45.0
+_pending_calls: Dict[str, dict] = {}
+
+
+def _prune_pending_calls() -> None:
+    now = time.monotonic()
+    for cid in [c for c, v in _pending_calls.items() if v["expires"] <= now]:
+        _pending_calls.pop(cid, None)
+
+
+def _push_incoming_call(targets: List[str], caller_name: str, call_type: str,
+                        room_id: str, call_id: str) -> None:
+    """Push đánh thức máy nhận; bấm thông báo mở /chat, WS connect sẽ nhận
+    lại offer đang chờ. TTL push = TTL đổ chuông, hết chuông không hiện nữa."""
+    try:
+        from app.core.push import notify_user
+        label = "Cuộc gọi video" if call_type == "video" else "Cuộc gọi thoại"
+        for code in targets:
+            notify_user(
+                code,
+                caller_name or "GoldenFarm",
+                f"{label} đến — bấm để nghe máy",
+                "/chat?incoming_call=1",
+                data={"type": "incoming_call", "call_id": call_id, "room_id": room_id},
+                ttl=int(_CALL_RING_TTL_SEC),
+            )
+    except Exception as exc:  # push hỏng không được làm hỏng luồng gọi
+        print(f"Call push error: {exc}")
+
+
+async def _deliver_pending_calls(code: str) -> None:
+    """Máy vừa kết nối WS: giao lại offer đang chờ cho user này (nếu còn hạn
+    và người gọi còn online). Giao lại tối đa mỗi 8 giây/user để app bị giết
+    rồi mở lại vẫn nhận được, frontend tự bỏ qua offer trùng call_id."""
+    _prune_pending_calls()
+    now = time.monotonic()
+    for pending in list(_pending_calls.values()):
+        if code not in pending["targets"]:
+            continue
+        if not manager.is_online(pending["caller"]):
+            _pending_calls.pop(pending["relay"]["call_id"], None)
+            continue
+        last = pending["delivered"].get(code, 0.0)
+        if now - last < 1.0:
+            continue
+        pending["delivered"][code] = now
+        await manager.send_personal_message(pending["relay"], code)
+        for ice in pending["ice"]:
+            await manager.send_personal_message(ice, code)
 
 
 async def start_chat_runtime() -> None:
@@ -599,6 +681,7 @@ async def chat_ws(
     await manager.connect(websocket, code, client_id=client_id.strip())
     try:
         await _broadcast_presence(code)
+        await _deliver_pending_calls(code)
         while True:
             try:
                 data = await websocket.receive_json()
@@ -632,6 +715,113 @@ async def chat_ws(
                         [m for m in members if m != code],
                     )
                 continue
+
+            # WebRTC Voice/Video Call signaling relay (1-1 / room call)
+            if isinstance(data, dict) and data.get("event") in (
+                "call_offer", "call_answer", "call_ice", "call_reject", "call_end", "call_busy"
+            ):
+                ev = data.get("event")
+                room_id = str(data.get("room_id") or "")[:36]
+                if room_id and await loop.run_in_executor(None, _cached_is_member, room_id, code):
+                    members = await loop.run_in_executor(None, _room_member_codes, room_id)
+                    target_code = str(data.get("target_code") or "").strip()
+                    if target_code and target_code in members and target_code != code:
+                        targets = [target_code]
+                    else:
+                        targets = [m for m in members if m != code]
+                    call_id = str(data.get("call_id") or "")[:64]
+                    relay = {
+                        "event": ev,
+                        "room_id": room_id,
+                        "call_id": str(data.get("call_id") or "")[:64],
+                        "call_type": "video" if data.get("call_type") == "video" else "audio",
+                        "from_code": code,
+                        "from_name": user.get("full_name") or code,
+                    }
+                    if "sdp" in data:
+                        relay["sdp"] = data["sdp"]
+                    if "candidate" in data:
+                        relay["candidate"] = data["candidate"]
+                    if "reason" in data:
+                        relay["reason"] = str(data.get("reason") or "")[:160]
+                    if data.get("restart"):
+                        relay["restart"] = True
+                    _ice_info = f" ice={_ice_candidate_summary(data.get('candidate'))}" if ev == "call_ice" else ""
+                    call_logger.info(
+                        "WS_SIGNAL ev=%s call_id=%s room=%s from=%s to=%s type=%s%s%s",
+                        ev, call_id, room_id, code, ",".join(targets), relay["call_type"],
+                        _ice_info, f" reason={relay.get('reason')}" if relay.get("reason") else "",
+                    )
+                    _prune_pending_calls()
+                    if ev == "call_offer" and not data.get("restart"):
+                        online_any = any(manager.is_online(m) for m in targets)
+                        from app.core.push import has_push_subscription
+                        push_targets = []
+                        for m in targets:
+                            if await loop.run_in_executor(None, has_push_subscription, m):
+                                push_targets.append(m)
+                        if not online_any and not push_targets:
+                            call_logger.info("CALL_UNAVAILABLE call_id=%s targets=%s (offline & no push)", call_id, ",".join(targets))
+                            await manager.send_personal_message({
+                                "event": "call_unavailable",
+                                "room_id": room_id,
+                                "call_id": call_id,
+                                "reason": "Không liên lạc được — người nhận chưa đăng ký nhận thông báo trên thiết bị nào",
+                            }, code)
+                            continue
+                        # Luôn giữ pending call trong 45s VÀ luôn bắn push đánh thức
+                        # (kể cả khi manager.is_online=True do socket treo khi khóa màn hình
+                        # hoặc người nhận còn mở tab PC nhưng điện thoại đang tắt màn hình).
+                        _pending_calls[call_id] = {
+                            "relay": relay,
+                            "targets": targets,
+                            "caller": code,
+                            "ice": [],
+                            "delivered": {},
+                            "expires": time.monotonic() + _CALL_RING_TTL_SEC,
+                        }
+                        if push_targets:
+                            call_logger.info("CALL_PUSH call_id=%s targets=%s online=%s", call_id, ",".join(push_targets), online_any)
+                            _push_incoming_call(
+                                push_targets, relay["from_name"], relay["call_type"],
+                                room_id, call_id,
+                            )
+                            # Nhắc lại push lúc +12s/+25s nếu vẫn đang đổ chuông:
+                            # máy Xiaomi ngủ sâu/Doze có thể nuốt lượt đầu.
+                            def _repeat_call_push():
+                                for delay in (12, 13):
+                                    time.sleep(delay)
+                                    if call_id not in _pending_calls:
+                                        return
+                                    call_logger.info("CALL_PUSH_REPEAT call_id=%s targets=%s", call_id, ",".join(push_targets))
+                                    _push_incoming_call(
+                                        push_targets, relay["from_name"], relay["call_type"],
+                                        room_id, call_id,
+                                    )
+                            threading.Thread(target=_repeat_call_push, daemon=True).start()
+                        else:
+                            call_logger.info("CALL_NO_PUSH_SUB call_id=%s targets=%s online=%s", call_id, ",".join(targets), online_any)
+                        if not online_any:
+                            await manager.send_personal_message({
+                                "event": "call_ringing",
+                                "room_id": room_id,
+                                "call_id": call_id,
+                                "reason": "Đang đổ chuông…",
+                            }, code)
+                            continue
+                    if ev == "call_ice" and call_id in _pending_calls \
+                            and _pending_calls[call_id]["caller"] == code:
+                        # ICE của người gọi trong lúc máy nhận chưa mở app:
+                        # đệm lại để giao cùng offer, không mất candidate.
+                        ice_buf = _pending_calls[call_id]["ice"]
+                        if len(ice_buf) < 50:
+                            ice_buf.append(relay)
+                        if not any(manager.is_online(m) for m in targets):
+                            continue
+                    if ev in ("call_end", "call_reject", "call_answer", "call_busy"):
+                        _pending_calls.pop(call_id, None)
+                    await manager.broadcast_to_room(relay, targets)
+                continue
             try:
                 message = await _handle_incoming_message(user, data)
             except (ValueError, RuntimeError) as exc:
@@ -660,6 +850,177 @@ async def chat_ws(
         fully_disconnected = await manager.disconnect(websocket, code)
         if fully_disconnected:
             await _broadcast_presence(code)
+
+
+@router.get("/ice-servers")
+def get_chat_ice_servers(
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Trả về danh sách STUN + TURN server (coturn) cho WebRTC Voice/Video Call."""
+    verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
+    servers = [
+        {"urls": "stun:stun.l.google.com:19302"},
+        {"urls": "stun:stun1.l.google.com:19302"},
+    ]
+    turn_host = (os.getenv("TURN_PUBLIC_HOST") or os.getenv("VPS_IP") or "").strip()
+    turn_port = (os.getenv("TURN_PORT") or "3478").strip()
+    turn_user = (os.getenv("TURN_USER") or "").strip()
+    turn_pass = (os.getenv("TURN_PASS") or "").strip()
+    if turn_host and turn_host not in ("127.0.0.1", "localhost") and turn_user and turn_pass:
+        servers.append({
+            "urls": [
+                f"stun:{turn_host}:{turn_port}",
+                f"turn:{turn_host}:{turn_port}?transport=udp",
+                f"turn:{turn_host}:{turn_port}?transport=tcp",
+            ],
+            "username": turn_user,
+            "credential": turn_pass,
+        })
+        call_logger.info("ICE_SERVERS user=%s turn=%s:%s", x_user_code, turn_host, turn_port)
+    else:
+        call_logger.info("ICE_SERVERS user=%s turn=NONE (TURN_PUBLIC_HOST/VPS_IP=%s)", x_user_code, turn_host or "empty")
+    return {"success": True, "iceServers": servers}
+
+
+from collections import deque
+from threading import Lock
+
+_RECENT_CALL_TELEMETRY = deque(maxlen=80)
+_CALL_TELEMETRY_LOCK = Lock()
+
+
+def get_call_monitor_snapshot(log_lines: int = 60) -> dict:
+    """Trả thông số tần số âm thanh/video cuộc gọi gần nhất + log file cho trang Giám sát."""
+    now_ts = time.time()
+    with _CALL_TELEMETRY_LOCK:
+        items = list(_RECENT_CALL_TELEMETRY)
+    items.reverse()  # mới nhất lên đầu
+
+    active_call_ids = {
+        it["call_id"] for it in items
+        if it.get("call_id") and (now_ts - float(it.get("ts") or 0)) <= 20
+    }
+    latest = items[0] if items else None
+    latest_m = (latest or {}).get("metrics") or {}
+    summary = {
+        "active_calls": len(active_call_ids),
+        "total_samples": len(items),
+        "last_seen": latest.get("time") if latest else None,
+        "audio_sample_rate_hz": latest_m.get("audio_sample_rate_hz"),
+        "audio_codec": latest_m.get("audio_codec") or None,
+        "audio_tx_kbps": latest_m.get("audio_tx_kbps"),
+        "audio_rx_kbps": latest_m.get("audio_rx_kbps"),
+        "audio_jitter_ms": latest_m.get("audio_jitter_ms"),
+        "audio_packets_lost": latest_m.get("audio_packets_lost"),
+        "video_clock_rate_hz": latest_m.get("video_clock_rate_hz"),
+        "video_codec": latest_m.get("video_codec") or None,
+        "video_width": latest_m.get("video_width"),
+        "video_height": latest_m.get("video_height"),
+        "video_fps": latest_m.get("video_fps"),
+        "video_tx_kbps": latest_m.get("video_tx_kbps"),
+        "video_rx_kbps": latest_m.get("video_rx_kbps"),
+        "rtt_ms": latest_m.get("rtt_ms"),
+    }
+
+    recent_logs: list[str] = []
+    try:
+        if _CALL_LOG_PATH.exists():
+            lines = _CALL_LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+            recent_logs = list(reversed(lines[-max(10, min(log_lines, 200)):]))
+    except Exception:
+        recent_logs = []
+
+    return {
+        "summary": summary,
+        "telemetry": items[:40],
+        "call_logs": recent_logs,
+    }
+
+
+class CallClientLogIn(BaseModel):
+    call_id: str = ""
+    room_id: str = ""
+    stage: str = ""
+    detail: str = ""
+    platform: str = ""
+    metrics: Optional[dict] = None
+
+
+@router.post("/call-log")
+def record_chat_call_log(
+    body: CallClientLogIn,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Nhận log chẩn đoán cuộc gọi từ điện thoại / trình duyệt (mic, ICE, audio/video Hz, fps, bitrate, jitter)."""
+    identity = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
+    user_code = identity.get("user_code") or x_user_code or ""
+    call_logger.info(
+        "CLIENT user=%s call_id=%s room=%s stage=%s platform=%s detail=%s",
+        user_code,
+        (body.call_id or "")[:64],
+        (body.room_id or "")[:36],
+        (body.stage or "")[:40],
+        (body.platform or "")[:32],
+        (body.detail or "")[:400],
+    )
+    if body.metrics and isinstance(body.metrics, dict):
+        now_ts = time.time()
+        entry = {
+            "ts": now_ts,
+            "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "user_code": str(user_code)[:40],
+            "call_id": (body.call_id or "")[:64],
+            "room_id": (body.room_id or "")[:36],
+            "platform": (body.platform or "")[:32],
+            "stage": (body.stage or "media_stats")[:40],
+            "detail": (body.detail or "")[:400],
+            "metrics": {
+                "call_type": str(body.metrics.get("call_type") or "audio")[:16],
+                "ice": str(body.metrics.get("ice") or "")[:24],
+                "audio_codec": str(body.metrics.get("audio_codec") or "")[:24],
+                "audio_sample_rate_hz": int(body.metrics.get("audio_sample_rate_hz") or 0),
+                "audio_channels": int(body.metrics.get("audio_channels") or 1),
+                "audio_tx_kbps": int(body.metrics.get("audio_tx_kbps") or 0),
+                "audio_rx_kbps": int(body.metrics.get("audio_rx_kbps") or 0),
+                "audio_jitter_ms": int(body.metrics.get("audio_jitter_ms") or 0),
+                "audio_packets_lost": int(body.metrics.get("audio_packets_lost") or 0),
+                "audio_level_pct": int(body.metrics.get("audio_level_pct") or 0),
+                "video_codec": str(body.metrics.get("video_codec") or "")[:24],
+                "video_clock_rate_hz": int(body.metrics.get("video_clock_rate_hz") or 0),
+                "video_width": int(body.metrics.get("video_width") or 0),
+                "video_height": int(body.metrics.get("video_height") or 0),
+                "video_fps": int(body.metrics.get("video_fps") or 0),
+                "video_tx_kbps": int(body.metrics.get("video_tx_kbps") or 0),
+                "video_rx_kbps": int(body.metrics.get("video_rx_kbps") or 0),
+                "video_packets_lost": int(body.metrics.get("video_packets_lost") or 0),
+                "rtt_ms": int(body.metrics.get("rtt_ms") or 0),
+            },
+        }
+        with _CALL_TELEMETRY_LOCK:
+            _RECENT_CALL_TELEMETRY.append(entry)
+    return {"success": True}
+
+
+@router.get("/call-logs")
+def read_chat_call_logs(
+    lines: int = Query(100, ge=10, le=500),
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Admin xem nhanh log cuộc gọi mới nhất."""
+    _require_admin(x_user_code, x_user_role, x_user_dept, x_user_token)
+    if not _CALL_LOG_PATH.exists():
+        return {"success": True, "lines": [], "path": str(_CALL_LOG_PATH)}
+    content = _CALL_LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+    return {"success": True, "lines": content[-lines:], "path": str(_CALL_LOG_PATH)}
 
 
 @router.get("/perf-stats")

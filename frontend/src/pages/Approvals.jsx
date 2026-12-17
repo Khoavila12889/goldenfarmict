@@ -5,6 +5,7 @@ import {
   approveRequest, rejectRequest, getWorkflows, eventStreamUrl,
 } from '../services/api'
 import { formatDate } from '../utils/date'
+import { leaveTypeDisplay } from '../utils/leaveTypes'
 import {
   FileCheck, FileX, Clock, CheckCircle, XCircle, AlertTriangle,
   Send, Plus, Search, X, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Loader2,
@@ -19,6 +20,12 @@ const STATUS_MAP = {
   approved: { label: 'Đã duyệt', color: '#16a34a', bg: '#dcfce7', icon: CheckCircle },
   rejected: { label: 'Từ chối', color: '#dc2626', bg: '#fef2f2', icon: XCircle },
   cancelled: { label: 'Đã hủy', color: '#6b7280', bg: '#f3f4f6', icon: Ban },
+}
+
+function reqMeta(r) {
+  if (!r) return {}
+  if (r.metadata && typeof r.metadata === 'object') return r.metadata
+  try { return JSON.parse(r.metadata_json || '{}') || {} } catch (_) { return {} }
 }
 
 export default function Approvals() {
@@ -601,6 +608,12 @@ export default function Approvals() {
                     <div className="ap-detail-label">Bước hiện tại</div>
                     <div className="ap-detail-value">{reqDetail.current_step}/{reqDetail.total_steps}</div>
                   </div>
+                  {reqMeta(reqDetail).kind === 'leave' && (
+                    <div>
+                      <div className="ap-detail-label">Loại phép</div>
+                      <div className="ap-detail-value" style={{ fontWeight: 700, color: '#0a5b35' }}>{leaveTypeDisplay(reqMeta(reqDetail))}</div>
+                    </div>
+                  )}
                 </div>
               </div>
 

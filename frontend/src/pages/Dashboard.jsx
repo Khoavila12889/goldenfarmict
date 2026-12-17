@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { getDashboardStats, getEmployeeByCode, getTickets, getTicketQueuePosition, getPendingApprovals, listApprovalRequests, approveRequest, rejectRequest, apiUrl, eventStreamUrl } from '../services/api'
 import { formatDate } from '../utils/date'
+import { leaveTypeDisplay, leaveTypeLabel } from '../utils/leaveTypes'
 import { Ticket, Calendar, Users, Monitor, Clock, AlertCircle, CheckCircle2, XCircle, ArrowRight, CalendarOff,
   ChevronRight } from 'lucide-react'
 import PhosphorDuotoneIcon from '../components/PhosphorDuotoneIcon'
@@ -77,7 +78,7 @@ export default function Dashboard() {
   const token = sessionStorage.getItem('token') || ''
 
   const isAdmin = userRole === 'admin'
-  const isHead = userRole === 'head'
+  const isHead = userRole === 'head' || userRole === 'deputy'
 
   const [stats, setStats] = useState(null)
   const [emp, setEmp] = useState(null)
@@ -211,13 +212,20 @@ export default function Dashboard() {
 
   const handleApprove = async (req, action) => {
     if (approvingId) return
+    let comment = ''
+    if (action === 'reject') {
+      const reason = window.prompt('Lý do từ chối đơn #' + req.id + ' (gửi cho nhân viên):', '')
+      if (reason === null) return
+      comment = reason.trim()
+      if (!comment) { showToast('error', '⚠️ Vui lòng nhập lý do từ chối'); return }
+    }
     setApprovingId(req.id)
     try {
       if (action === 'approve') {
-        await approveRequest(req.id, { approver_code: userCode, comment: '' })
+        await approveRequest(req.id, { approver_code: userCode, comment })
         showToast('success', '✅ Đã phê duyệt đơn #' + req.id)
       } else {
-        await rejectRequest(req.id, { approver_code: userCode, comment: '' })
+        await rejectRequest(req.id, { approver_code: userCode, comment })
         showToast('error', '❌ Đã từ chối đơn #' + req.id)
       }
     } catch (err) {
@@ -229,6 +237,22 @@ export default function Dashboard() {
     }
   }
 
+
+  const renderAbsenceApproveBtns = (a) => a.can_approve ? (
+    <div className="btn-row" style={{ marginTop: '0.45rem' }}>
+      <button
+        onClick={(e) => { e.stopPropagation(); handleApprove({ id: a.request_id }, 'approve') }}
+        disabled={approvingId === a.request_id}
+        className="approve-btn approve-btn-yes"
+      >{approvingId === a.request_id ? 'Đang xử lý...' : a.kind === 'leave' ? '✅ Duyệt nghỉ phép' : '✅ Duyệt công tác'}</button>
+      <button
+        onClick={(e) => { e.stopPropagation(); handleApprove({ id: a.request_id }, 'reject') }}
+        disabled={approvingId === a.request_id}
+        className="approve-btn approve-btn-no"
+      >❌ Từ chối</button>
+    </div>
+  ) : null
+
   // Tạo danh sách chi tiết để mở modal (khi > 10 dòng)
   const detailRows = useCallback((kind, dept) => {
     if (kind === 'absences') {
@@ -238,7 +262,7 @@ export default function Dashboard() {
         title: dept ? `🧑‍💼 NV phòng ${dept} đang xin nghỉ / công tác` : '🧑‍💼 NV đang xin nghỉ / công tác',
         rows: list.map(a => ({
           main: a.full_name,
-          sub: `${a.kind === 'leave' ? '🏖️ Nghỉ phép' : '🧳 Công tác'} · ${a.department} · ${a.title}`,
+          sub: `${a.kind === 'leave' ? `Loại phép: ${leaveTypeDisplay(a)}` : '🧳 Công tác'} · ${a.department} · ${a.title}`,
           date: a.start_date && a.end_date ? `📅 ${formatDate(a.start_date)} → ${formatDate(a.end_date)}` : '',
           tag: '⏳ Chờ duyệt', tagColor: '#d97706', tagBg: '#fef3c7',
         })),
@@ -256,7 +280,7 @@ export default function Dashboard() {
       title: '🏖️ Nhân viên nghỉ phép / việc hôm nay',
       rows: (stats?.leaves_today || []).map(l => ({
         main: l.full_name,
-        sub: `📝 ${l.destination || 'Nghỉ phép'} · ${l.department}`,
+        sub: `📝 Loại phép: ${leaveTypeLabel(l)} · ${l.department}`,
         date: `📅 ${formatDate(l.start_date)} → ${formatDate(l.end_date)}`,
       })),
     }
@@ -630,7 +654,7 @@ export default function Dashboard() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                         <div>
                           <div className="trip-name">👤 {l.full_name} ({l.department})</div>
-                          <div className="trip-detail">📝 {l.destination || 'Nghỉ phép'}</div>
+                          <div className="trip-detail">📝 Loại phép: {leaveTypeLabel(l)}</div>
                         </div>
                         <span className="date-header">{formatDate(l.start_date)} → {formatDate(l.end_date)}</span>
                       </div>
@@ -651,7 +675,7 @@ export default function Dashboard() {
           </div>
 
           <div className="admin-card">
-            <h3 className="kanban-title">🧑💼 NV đang xin nghỉ phép / công tác ({stats?.pending_absences?.total_employees || 0} NV)</h3>
+            <h3 className="kanban-title">🧑💼 NV đang xin nghỉ phép / công tác ({stats?.pending_absences?.total_requests || 0} đơn · {stats?.pending_absences?.total_employees || 0} NV)</h3>
             {(stats?.pending_absences?.items || []).length === 0 ? (
               <p className="empty-absence">Không có ai đang xin nghỉ phép / công tác.</p>
             ) : (
@@ -667,7 +691,7 @@ export default function Dashboard() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                         <div>
                           <div className="trip-name">👤 {a.full_name} ({a.department})</div>
-                          <div className="trip-detail">{a.kind === 'leave' ? '🏖️ Nghỉ phép' : '🧳 Công tác'} · {a.title}</div>
+                          <div className="trip-detail">{a.kind === 'leave' ? `Loại phép: ${leaveTypeDisplay(a)}` : '🧳 Công tác'} · {a.title}</div>
                         </div>
                         <span className="pending-badge">⏳ Chờ duyệt</span>
                       </div>
@@ -677,6 +701,7 @@ export default function Dashboard() {
                           <strong>Lý do:</strong> {a.reason || a.description || 'Không có ghi chú'}
                         </div>
                       )}
+                      {renderAbsenceApproveBtns(a)}
                     </div>
                   ))}
                 </div>
@@ -731,6 +756,7 @@ export default function Dashboard() {
                     </div>
                     <div style={{ fontSize: '0.74rem', color: '#64748b', whiteSpace: 'pre-line', marginBottom: '0.3rem' }}>
                       👤 {r.requester_name} · {r.requester_dept} · {formatDate(meta.start_date)} → {formatDate(meta.end_date)}
+                      {isLeave && <div style={{ fontWeight: 700, color: '#0a5b35' }}>Loại phép: {leaveTypeDisplay(meta)}</div>}
                     </div>
 
                     {expandedItem === `req_${r.id}` && (
@@ -807,7 +833,7 @@ export default function Dashboard() {
 
       {isHead && (
         <div className="kanban-col" style={{ marginBottom: '1.25rem' }}>
-          <h3 className="kanban-title" style={{ margin: 0 }}>🧑💼 NV phòng đang xin nghỉ / công tác ({stats?.pending_absences?.total_employees || 0} NV)</h3>
+          <h3 className="kanban-title" style={{ margin: 0 }}>🧑💼 NV phòng đang xin nghỉ / công tác ({stats?.pending_absences?.total_requests || 0} đơn · {stats?.pending_absences?.total_employees || 0} NV)</h3>
           {(stats?.pending_absences?.items || []).length === 0 ? (
             <p className="empty-text" style={{ margin: 0 }}>Không có nhân viên nào đang xin nghỉ / công tác.</p>
           ) : (
@@ -826,7 +852,7 @@ export default function Dashboard() {
                             👤 {a.full_name} ({a.department})
                           </div>
                           <div className="trip-detail">
-                            {a.kind === 'leave' ? '🏖️ Nghỉ phép' : '🧳 Công tác'}
+                            {a.kind === 'leave' ? `Loại phép: ${leaveTypeDisplay(a)}` : '🧳 Công tác'}
                             {a.start_date && a.end_date && ` · ${formatDate(a.start_date)} → ${formatDate(a.end_date)}`}
                           </div>
                         </div>
@@ -838,6 +864,7 @@ export default function Dashboard() {
                           <strong>Lý do:</strong> {a.reason || a.description || 'Không có ghi chú'}
                         </div>
                       )}
+                      {renderAbsenceApproveBtns(a)}
                     </div>
                 ))}
               </div>
@@ -905,7 +932,7 @@ export default function Dashboard() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
                         <div>
                           <div className="trip-name">👤 {l.full_name}</div>
-                          <div className="trip-detail">📝 {l.destination || 'Nghỉ phép'} ({l.department})</div>
+                          <div className="trip-detail">📝 Loại phép: {leaveTypeLabel(l)} ({l.department})</div>
                         </div>
                         <span className="date-header">{formatDate(l.start_date)} → {formatDate(l.end_date)}</span>
                       </div>

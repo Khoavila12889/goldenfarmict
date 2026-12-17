@@ -10,6 +10,8 @@ import './AnnouncementsBox.css'
 const roleLabel = role =>
   role === 'admin' ? 'Quản trị viên'
   : role === 'head' ? 'Trưởng phòng'
+  : role === 'deputy' ? 'Phó phòng'
+  : role === 'manager' ? 'Cấp quản lý'
   : 'Nhân viên'
 
 const targetLabel = (p) => {

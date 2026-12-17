@@ -325,6 +325,9 @@ def api_create_shift(body: ShiftPayload, user: dict = Depends(_auth)):
     data = _validate_shift(body)
     if fetchone("SELECT id FROM att_shifts WHERE code = :c", {"c": data["code"]}):
         raise HTTPException(400, f"Mã ca {data['code']} đã tồn tại")
+    if fetchone("SELECT id FROM att_shifts WHERE LOWER(TRIM(name)) = LOWER(:n)",
+                {"n": data["name"]}):
+        raise HTTPException(400, f"Tên ca {data['name']} đã tồn tại")
     row = fetchone_commit("""
         INSERT INTO att_shifts (code, name, block, start_time, end_time,
             is_overnight, break_start, break_end, break_minutes, deduct_break,
@@ -350,6 +353,11 @@ def api_update_shift(shift_id: int, body: ShiftPayload, user: dict = Depends(_au
     dup = fetchone("SELECT id FROM att_shifts WHERE code = :c AND id <> :id", data)
     if dup:
         raise HTTPException(400, f"Mã ca {data['code']} đã tồn tại")
+    dup_name = fetchone(
+        "SELECT id FROM att_shifts WHERE LOWER(TRIM(name)) = LOWER(:name) AND id <> :id",
+        data)
+    if dup_name:
+        raise HTTPException(400, f"Tên ca {data['name']} đã tồn tại")
     row = fetchone_commit("""
         UPDATE att_shifts SET code=:code, name=:name, block=:block,
             start_time=:start_time, end_time=:end_time,
@@ -1338,6 +1346,34 @@ def api_export(
                         sender_key, shift_code, status, q)
     src_label = {"gps": "GPS", "zalo": "Zalo", "whatsapp": "WhatsApp"}[src]
 
+    # Loại phép đã duyệt (gồm Nghỉ bù) theo NV + ngày, từ lịch nghỉ business_trips
+    leave_map = {}
+    try:
+        leave_rows = fetchall("""
+            SELECT employee_code, destination, start_date::text AS start_date,
+                   end_date::text AS end_date
+            FROM business_trips
+            WHERE type = 'leave' AND status = 'active'
+              AND start_date <= :d_to AND end_date >= :d_from
+        """, {"d_from": d_from, "d_to": d_to})
+        for lr in leave_rows:
+            try:
+                cur = date.fromisoformat(str(lr["start_date"])[:10])
+                last = date.fromisoformat(str(lr["end_date"])[:10])
+            except Exception:
+                continue
+            while cur <= last:
+                leave_map[(lr["employee_code"], cur.isoformat())] = lr["destination"] or ""
+                cur += timedelta(days=1)
+    except Exception:
+        leave_map = {}
+
+    def _fmt_day(iso):
+        try:
+            return date.fromisoformat(str(iso)[:10]).strftime("%d/%m/%Y")
+        except Exception:
+            return iso or ""
+
     wb = Workbook()
     ws = wb.active
     header_fill = PatternFill("solid", fgColor="0A5B35")
@@ -1363,12 +1399,12 @@ def api_export(
                    "Địa điểm ra", "Trễ (phút)", "Về sớm (phút)",
                    "Giờ làm", "OT (phút)", "OT thường", "OT cuối tuần",
                    "OT lễ", "OT đêm", "Hệ số OT", "Số công", "Trạng thái",
-                   "Cờ cảnh báo", "Điều chỉnh thủ công", "Ghi chú/lý do"]
+                   "Loại phép", "Cờ cảnh báo", "Điều chỉnh thủ công", "Ghi chú/lý do"]
         write_header(headers, [12, 10, 24, 20, 10, 8, 13, 9, 24, 9, 24, 10,
-                               11, 9, 9, 10, 11, 9, 9, 9, 9, 16, 24, 14, 28])
+                               11, 9, 9, 10, 11, 9, 9, 9, 9, 16, 20, 24, 14, 28])
         for r in rows:
             ws.append([
-                r["work_date"], r["employee_code"], r["employee_name"],
+                _fmt_day(r["work_date"]), r["employee_code"], r["employee_name"],
                 r["department"], src_label, r["shift_code"] or "",
                 r["shift_time"] or "", _fmt_hm(r["first_in"]), r["in_place"],
                 _fmt_hm(r["last_out"]), r["out_place"], r["late_minutes"],
@@ -1376,7 +1412,9 @@ def api_export(
                 r["ot_minutes"], r["ot_normal_minutes"],
                 r["ot_weekend_minutes"], r["ot_holiday_minutes"],
                 r["ot_night_minutes"], r["ot_factor"] or "",
-                r["work_units"], r["status"], ", ".join(r["flags"]),
+                r["work_units"], r["status"],
+                leave_map.get((r["employee_code"], r["work_date"]), ""),
+                ", ".join(r["flags"]),
                 "Có" if r["overridden"] else "",
                 r["override_reason"] or "",
             ])

@@ -68,6 +68,10 @@ services:
       - CRAFT_QUEUE_TIMEOUT_SEC=${CRAFT_QUEUE_TIMEOUT_SEC:-120}
       - SALES_BOT_API_URL=${SALES_BOT_API_URL:-http://host.docker.internal:3107}
       - SALES_BOT_API_KEY=${SALES_BOT_API_KEY:-}
+      - TURN_PUBLIC_HOST=${TURN_PUBLIC_HOST:-${VPS_IP:-}}
+      - TURN_PORT=${TURN_PORT:-3478}
+      - TURN_USER=${TURN_USER:-goldenfarm}
+      - TURN_PASS=${TURN_PASS:-GoldenFarmTurn2026}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -220,6 +224,28 @@ services:
     restart: unless-stopped
     networks:
       - goldenfarm-network
+
+  # WebRTC TURN/STUN Server (coturn) — xuyên tường lửa 4G/NAT cho Chat Voice & Video Call
+  # Yêu cầu mở firewall VPS: TCP/UDP 3478 và UDP 49152-49252
+  coturn:
+    image: coturn/coturn:4.6.2-alpine
+    container_name: goldenfarm-coturn
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=${TURN_PORT:-3478}
+      - --min-port=49152
+      - --max-port=49252
+      - --realm=${TURN_REALM:-goldenfarmict.local}
+      - --lt-cred-mech
+      - --fingerprint
+      - --no-tls
+      - --no-dtls
+      - --no-cli
+      - --user=${TURN_USER:-goldenfarm}:${TURN_PASS:-GoldenFarmTurn2026}
+      - --external-ip=${TURN_PUBLIC_HOST:-${VPS_IP:-127.0.0.1}}
 
 networks:
   goldenfarm-network:

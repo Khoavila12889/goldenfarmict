@@ -55,6 +55,13 @@ DEFAULT_ROLE_MODULE_PERMS = {
         "nghiphep": {"can_view": True, "can_edit": False},
         "mail": {"can_view": True, "can_edit": True},
     },
+    "manager": {
+        "announcements": {"can_view": True, "can_edit": True},
+        "password-reset": {"can_view": True, "can_edit": True},
+        "reports": {"can_view": True, "can_edit": False},
+        "nghiphep": {"can_view": True, "can_edit": False},
+        "mail": {"can_view": True, "can_edit": True},
+    },
     "user": {
         "nghiphep": {"can_view": True, "can_edit": False},
         "mail": {"can_view": True, "can_edit": True},
@@ -714,7 +721,7 @@ def update_user_role(
         raise HTTPException(403, "Admin access required")
     if not verify_token(admin_code, token, role):
         raise HTTPException(401, "Invalid token")
-    if body.role not in ("user", "head", "deputy", "admin"):
+    if body.role not in ("user", "head", "deputy", "manager", "admin"):
         raise HTTPException(400, "Invalid role")
     if target_code == admin_code:
         raise HTTPException(400, "Không thể thay đổi role của chính mình")

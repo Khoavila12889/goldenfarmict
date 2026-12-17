@@ -56,35 +56,35 @@ const iconMap = {
 }
 
 const allNavItems = [
-  { path: '/', label: 'Dashboard', icon: 'dashboard', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/reports', label: 'Báo cáo', icon: 'reports', roles: ['head', 'deputy', 'admin'] },
+  { path: '/', label: 'Dashboard', icon: 'dashboard', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/reports', label: 'Báo cáo', icon: 'reports', roles: ['head', 'deputy', 'manager', 'admin'] },
   { path: '/wa-records', label: 'Thông báo WhatsApp', icon: 'waRecords', roles: ['admin'] },
   { path: '/zalo-records', label: 'Thông báo Zalo', icon: 'zaloRecords', roles: ['admin'] },
   { path: '/attendance', label: 'Chấm công Zalo, WA & GPS', icon: 'attendance', roles: ['admin'] },
-  { path: '/cham-cong-gps', label: 'Chấm công GPS', icon: 'gpsAttendance', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/todos', label: 'Công việc (Todos)', icon: 'todos', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/chat', label: 'Chat', icon: 'chat', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/bot-demo', label: 'Trợ lý AI (demo)', icon: 'botDemo', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/mail', label: 'Mail', icon: 'mail', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/employees', label: 'Nhân viên', icon: 'employees', roles: ['head', 'deputy', 'admin'] },
-  { path: '/equipment', label: 'Thiết bị', icon: 'equipment', roles: ['head', 'deputy', 'admin'] },
-  { path: '/licenses', label: 'License Keys', icon: 'licenses', roles: ['head', 'deputy', 'admin'] },
-  { path: '/tickets', label: 'Tickets', icon: 'tickets', roles: ['user', 'head', 'deputy', 'admin'] },
+  { path: '/cham-cong-gps', label: 'Chấm công GPS', icon: 'gpsAttendance', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/todos', label: 'Công việc (Todos)', icon: 'todos', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/chat', label: 'Chat', icon: 'chat', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/bot-demo', label: 'Trợ lý AI (demo)', icon: 'botDemo', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/mail', label: 'Mail', icon: 'mail', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/employees', label: 'Nhân viên', icon: 'employees', roles: ['head', 'deputy', 'manager', 'admin'] },
+  { path: '/equipment', label: 'Thiết bị', icon: 'equipment', roles: ['head', 'deputy', 'manager', 'admin'] },
+  { path: '/licenses', label: 'License Keys', icon: 'licenses', roles: ['head', 'deputy', 'manager', 'admin'] },
+  { path: '/tickets', label: 'Tickets', icon: 'tickets', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/orders', label: 'Đơn hàng', icon: 'orders', roles: ['admin'] },
-  { path: '/approvals', label: 'Phê duyệt', icon: 'approvals', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/workflows', label: 'Quy trình', icon: 'workflows', roles: ['head', 'deputy', 'admin'] },
-  { path: '/bookings', label: 'Lịch(Booking)', icon: 'bookings', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/nghiphep', label: 'Nghỉ phép', icon: 'nghiphep', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/documents', label: 'Tài liệu', icon: 'documents', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/tools/drawio', label: 'Vẽ sơ đồ', icon: 'drawioTools', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/formulas/print', label: '🏭 In công thức', icon: 'formulaPrint', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/formulas/manage', label: '📋 Quản lý công thức', icon: 'formulaManage', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/ncud', label: '🧪 Trợ lý NCUD', icon: 'ncud', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/salary-slip', label: 'Phiếu lương', icon: 'salary', roles: ['user', 'head', 'deputy', 'admin'] },
-  { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin', roles: ['head', 'deputy', 'admin'] },
+  { path: '/approvals', label: 'Phê duyệt', icon: 'approvals', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/workflows', label: 'Quy trình', icon: 'workflows', roles: ['head', 'deputy', 'manager', 'admin'] },
+  { path: '/bookings', label: 'Lịch(Booking)', icon: 'bookings', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/nghiphep', label: 'Nghỉ phép', icon: 'nghiphep', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/documents', label: 'Tài liệu', icon: 'documents', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/tools/drawio', label: 'Vẽ sơ đồ', icon: 'drawioTools', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/formulas/print', label: '🏭 In công thức', icon: 'formulaPrint', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/formulas/manage', label: '📋 Quản lý công thức', icon: 'formulaManage', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/ncud', label: '🧪 Trợ lý NCUD', icon: 'ncud', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/salary-slip', label: 'Phiếu lương', icon: 'salary', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin', roles: ['head', 'deputy', 'manager', 'admin'] },
   { path: '/devices', label: 'Điện thoại nhân viên', icon: 'devices', roles: ['admin'] },
   { path: '/admin/settings', label: 'Cài đặt', icon: 'adminSettings', roles: ['admin'] },
-  { path: '/help', label: 'Trợ giúp', icon: 'help', roles: ['user', 'head', 'deputy', 'admin'] },
+  { path: '/help', label: 'Trợ giúp', icon: 'help', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
 ]
 
 const MODULE_MAP = {
@@ -368,7 +368,7 @@ export default function Layout() {
         try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
       })()
       if (gpsPerms?.['gps-attendance'] !== undefined) return !!gpsPerms['gps-attendance']?.can_view
-      return ['user', 'head', 'deputy', 'admin'].includes(userRole)
+      return ['user', 'head', 'deputy', 'manager', 'admin'].includes(userRole)
     }
     if (userRole === 'admin') return true
     if (path === '/ncud') return (userDepartment || '') === 'Nghiên cứu ứng dụng'
@@ -454,7 +454,7 @@ export default function Layout() {
   function closeMenu() { setIsSidebarOpen(false) }
 
   return (
-    <div className={`layout ${!isTopbarVisible ? 'topbar-hidden' : ''} ${location.pathname === '/' ? 'is-dashboard' : ''}`}>
+    <div className={`layout ${!isTopbarVisible ? 'topbar-hidden' : ''} ${location.pathname === '/' ? 'is-dashboard' : ''} ${apkUpdate ? 'has-apk-update' : ''}`}>
       <style>{`
         :root {
           --bk-primary: #0a5b35;
@@ -632,6 +632,41 @@ export default function Layout() {
         .layout.topbar-hidden .main-content {
           margin-top: env(safe-area-inset-top, 0px);
           min-height: calc(100vh - env(safe-area-inset-top, 0px));
+        }
+
+        /* Banner APK nam trong flow, duoi topbar + safe-area. Android
+           WebView co the tra env(safe-area-inset-top)=0 du status bar
+           dang de len trang, nen mobile giu toi thieu 30px nhu cac modal. */
+        .apk-update-banner {
+          display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+          width: 100%; box-sizing: border-box;
+          margin-top: calc(52px + max(env(safe-area-inset-top, 0px), 30px));
+          padding: 0.55rem 0.9rem;
+          background: #0a5b35; color: #fff; font-size: 0.88rem;
+          position: relative; z-index: 60;
+        }
+        .apk-update-banner-text { flex: 1 1 180px; min-width: 0; line-height: 1.35; }
+        .apk-update-banner-action,
+        .apk-update-banner-close {
+          min-height: 44px; cursor: pointer; flex: 0 0 auto;
+        }
+        .apk-update-banner-action {
+          background: #fff; color: #0a5b35; border: none; font-weight: 700;
+          padding: 0.35rem 0.9rem; border-radius: 999px;
+        }
+        .apk-update-banner-close {
+          min-width: 44px; background: transparent; color: #fff; border: none;
+          font-size: 1rem; padding: 0.2rem 0.4rem;
+        }
+        .layout.has-apk-update .main-content,
+        .layout.topbar-hidden.has-apk-update .main-content {
+          margin-top: 0;
+          min-height: auto;
+        }
+        @media (min-width: 769px) {
+          .apk-update-banner {
+            margin-top: calc(52px + env(safe-area-inset-top, 0px));
+          }
         }
 
         /* Mobile/app (2026-12-10): topbar LUON hien — che do an topbar (hover/
@@ -978,7 +1013,7 @@ export default function Layout() {
               <div>
                 <div className="user-popup-name">{userName}</div>
                 <div className="user-popup-role">
-                  {userRole === 'admin' ? 'Quản trị viên' : userRole === 'head' ? 'Trưởng phòng' : 'Nhân viên'}
+                  {userRole === 'admin' ? 'Quản trị viên' : userRole === 'head' ? 'Trưởng phòng' : userRole === 'deputy' ? 'Phó phòng' : userRole === 'manager' ? 'Cấp quản lý' : 'Nhân viên'}
                   {userDepartment ? ` · ${userDepartment}` : ''}
                 </div>
               </div>
@@ -999,7 +1034,7 @@ export default function Layout() {
                 )}
                 <div className="user-popup-info-row">
                   <span>Vai trò</span>
-                  <strong>{userRole === 'admin' ? 'Quản trị viên' : userRole === 'head' ? 'Trưởng phòng' : 'Nhân viên'}</strong>
+                  <strong>{userRole === 'admin' ? 'Quản trị viên' : userRole === 'head' ? 'Trưởng phòng' : userRole === 'deputy' ? 'Phó phòng' : userRole === 'manager' ? 'Cấp quản lý' : 'Nhân viên'}</strong>
                 </div>
                 {profileData?.department && (
                   <div className="user-popup-info-row">
@@ -1075,30 +1110,22 @@ export default function Layout() {
       )}
 
       {apkUpdate && (
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap',
-          background: '#0a5b35', color: '#fff', padding: '0.55rem 0.9rem',
-          fontSize: '0.88rem', position: 'relative', zIndex: 60,
-        }}>
-          <span style={{ flex: 1, minWidth: 180 }}>
+        <div className="apk-update-banner" role="status">
+          <span className="apk-update-banner-text">
             Có bản app mới {apkUpdate.versionName} — bấm Cập nhật để tải và cài.
           </span>
           <button
+            type="button"
+            className="apk-update-banner-action"
             onClick={() => window.open(apkUpdate.url, '_system')}
-            style={{
-              background: '#fff', color: '#0a5b35', border: 'none', fontWeight: 700,
-              padding: '0.35rem 0.8rem', borderRadius: 999, cursor: 'pointer',
-            }}
           >
             Cập nhật
           </button>
           <button
+            type="button"
+            className="apk-update-banner-close"
             onClick={() => setApkUpdate(null)}
             aria-label="Để sau"
-            style={{
-              background: 'transparent', color: '#fff', border: 'none',
-              fontSize: '1rem', cursor: 'pointer', padding: '0.2rem 0.4rem',
-            }}
           >
             ✕
           </button>

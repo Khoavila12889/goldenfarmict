@@ -121,7 +121,18 @@ export default function FeedbackBot({ variant = 'mobile' }) {
   const [statusFilter, setStatusFilter] = useState('')
   const [replyDraft, setReplyDraft] = useState({})
   const [imageUrls, setImageUrls] = useState({})
+  const [nativeVersion, setNativeVersion] = useState('')
   const fileRef = useRef(null)
+
+  useEffect(() => {
+    if (variant !== 'account' || !window.Capacitor?.isNativePlatform?.()) return
+    let alive = true
+    import('@capacitor/device')
+      .then(({ Device }) => Device.getInfo())
+      .then(info => { if (alive && info?.appVersion) setNativeVersion(info.appVersion) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [variant])
 
   const loadMine = useCallback(async () => {
     try {
@@ -228,6 +239,10 @@ export default function FeedbackBot({ variant = 'mobile' }) {
           <span className="fb-account-text">
             <strong>Góp ý cải thiện</strong>
             <small>Báo lỗi, đề xuất tính năng — IT trả lời tại đây</small>
+            <span className="fb-account-version">
+              Phiên bản {APP_VERSION}
+              {nativeVersion && nativeVersion !== APP_VERSION ? ` · APK ${nativeVersion}` : ''}
+            </span>
           </span>
           <ChevronRight size={20} className="fb-account-chevron" />
         </button>

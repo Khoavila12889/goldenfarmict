@@ -3,14 +3,7 @@ import { Calendar, Clock, FileText, UserCheck, Phone, AlertCircle } from 'lucide
 import { getEmployees, createApprovalRequest, submitApprovalRequest } from '../../services/api'
 import { getApprovalTemplate } from '../../utils/approvalTemplate'
 import { formatDate } from '../../utils/date'
-
-const LEAVE_TYPES = [
-  { id: 'annual', label: '🏖️ Nghỉ phép năm (Trừ phép năm)' },
-  { id: 'sick', label: '🏥 Nghỉ ốm / Khám bệnh' },
-  { id: 'personal_paid', label: '💍 Nghỉ việc riêng có lương (Cưới hỏi, hiếu hỷ)' },
-  { id: 'unpaid', label: '⏳ Nghỉ không hưởng lương' },
-  { id: 'maternity', label: '👶 Nghỉ thai sản' },
-]
+import { LEAVE_TYPES, leaveTypeOf } from '../../utils/leaveTypes'
 
 function calcHours(from, to) {
   if (!from || !to) return 0
@@ -24,7 +17,7 @@ function calcHours(from, to) {
 
 export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employee }) {
   const [formData, setFormData] = useState({
-    leave_type: 'annual',
+    leave_type: '',
     start_date: new Date().toISOString().split('T')[0],
     end_date: new Date().toISOString().split('T')[0],
     session: 'full_day', // 'full_day' | 'morning' | 'afternoon' | 'hourly'
@@ -58,6 +51,10 @@ export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employe
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (!formData.leave_type) {
+      setErrorMsg('Vui lòng chọn loại phép.')
+      return
+    }
     if (!formData.reason.trim()) {
       setErrorMsg('Vui lòng nhập lý do nghỉ phép.')
       return
@@ -74,7 +71,8 @@ export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employe
         return
       }
 
-      const selectedType = LEAVE_TYPES.find(t => t.id === formData.leave_type)?.label || 'Nghỉ phép'
+      const typeObj = leaveTypeOf(formData.leave_type)
+      const selectedType = typeObj ? `${typeObj.icon} ${typeObj.label}` : 'Nghỉ phép'
       const computedHours = formData.session === 'hourly'
         ? calcHours(formData.start_time, formData.end_time)
         : (formData.hours || 0)
@@ -85,7 +83,7 @@ export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employe
       const handover = colleagues.find(c => c.employee_code === formData.handover_code)
 
       const description = [
-        `Loại nghỉ: ${selectedType}`,
+        `Loại phép: ${selectedType}`,
         `Thời gian: ${formatDate(formData.start_date)} đến ${formatDate(formData.end_date)}${sessionText}`,
         `Lý do: ${formData.reason}`,
         `Người bàn giao: ${handover ? `${handover.full_name} (${handover.employee_code})` : 'Chưa chỉ định'}`,
@@ -109,6 +107,7 @@ export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employe
           start_date: formData.start_date,
           end_date: formData.end_date,
           leave_type: formData.leave_type,
+          leave_type_label: typeObj?.label || 'Nghỉ phép',
           session: formData.session,
           start_time: formData.session === 'hourly' ? formData.start_time : '',
           end_time: formData.session === 'hourly' ? formData.end_time : '',
@@ -153,14 +152,16 @@ export default function LeaveRequestDialog({ isOpen, onClose, onSuccess, employe
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           {/* Loại nghỉ phép */}
           <div>
-            <label style={labelStyle}>Loại nghỉ phép <span style={{ color: '#ef4444' }}>*</span></label>
+            <label style={labelStyle}>Loại phép <span style={{ color: '#ef4444' }}>*</span></label>
             <select
               value={formData.leave_type}
               onChange={e => setFormData({ ...formData, leave_type: e.target.value })}
               style={inputStyle}
+              required
             >
+              <option value="">-- Chọn loại phép --</option>
               {LEAVE_TYPES.map(t => (
-                <option key={t.id} value={t.id}>{t.label}</option>
+                <option key={t.id} value={t.id}>{t.icon} {t.label}{t.hint ? ` (${t.hint})` : ''}</option>
               ))}
             </select>
           </div>

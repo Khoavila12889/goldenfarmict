@@ -310,6 +310,7 @@ function ModulePermissionsTab({ apiBase, apiUrl, saveMsg, setSaveMsg }) {
     { key: 'admin', label: 'Admin', color: '#dc2626' },
     { key: 'head', label: 'Trưởng phòng', color: '#2563eb' },
     { key: 'deputy', label: 'Phó phòng', color: '#0891b2' },
+    { key: 'manager', label: 'Cấp quản lý', color: '#7c3aed' },
     { key: 'user', label: 'Nhân viên', color: '#64748b' },
   ]
 
@@ -490,7 +491,7 @@ function ModulePermissionsTab({ apiBase, apiUrl, saveMsg, setSaveMsg }) {
                     <div style={{ fontSize: '0.82rem', color: 'var(--bk-text-secondary)', marginTop: '0.15rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <span>{selectedUser.employee_code} · {selectedUser.department || '—'}</span>
                       <span style={{ padding: '0.15rem 0.45rem', borderRadius: '99px', background: 'var(--bk-surface)', fontSize: '0.7rem', fontWeight: 600 }}>
-                        {selectedUser.role === 'admin' ? 'Admin' : selectedUser.role === 'head' ? 'Trưởng phòng' : selectedUser.role === 'deputy' ? 'Phó phòng' : 'Nhân viên'}
+                        {selectedUser.role === 'admin' ? 'Admin' : selectedUser.role === 'head' ? 'Trưởng phòng' : selectedUser.role === 'deputy' ? 'Phó phòng' : selectedUser.role === 'manager' ? 'Cấp quản lý' : 'Nhân viên'}
                       </span>
                     </div>
                   </div>
@@ -1260,8 +1261,8 @@ function UserRolesTab({ apiUrl, saveMsg, setSaveMsg }) {
     } finally { setSavingRole(null) }
   }
 
-  const roleColors = { admin: '#dc2626', head: '#2563eb', deputy: '#0891b2', user: '#64748b' }
-  const roleLabels = { admin: 'Admin', head: 'Trưởng phòng', deputy: 'Phó phòng', user: 'Nhân viên' }
+  const roleColors = { admin: '#dc2626', head: '#2563eb', deputy: '#0891b2', manager: '#7c3aed', user: '#64748b' }
+  const roleLabels = { admin: 'Admin', head: 'Trưởng phòng', deputy: 'Phó phòng', manager: 'Cấp quản lý', user: 'Nhân viên' }
 
   const filtered = users.filter(u => {
     if (!search) return true
@@ -1411,6 +1412,7 @@ function UserRolesTab({ apiUrl, saveMsg, setSaveMsg }) {
                       <option value="user">Nhân viên</option>
                       <option value="head">Trưởng phòng</option>
                       <option value="deputy">Phó phòng</option>
+                      <option value="manager">Cấp quản lý</option>
                       <option value="admin">Admin</option>
                     </select>
                     {u.employee_code === adminCode && (

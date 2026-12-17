@@ -464,6 +464,41 @@ export function deleteEmployee(id, admin_code, token, role) {
   return api.delete(`/employees/${id}`, { params: { admin_code, token, role } })
 }
 
+export function getHrmDashboard() {
+  return api.get('/employees/hrm/dashboard', { headers: orderAuthHeaders() })
+}
+
+export function getHrmOrgChart() {
+  return api.get('/employees/hrm/org-chart', { headers: orderAuthHeaders() })
+}
+
+export function getHrmProfile(employeeCode) {
+  return api.get(`/employees/hrm/profile/${encodeURIComponent(employeeCode)}`, { headers: orderAuthHeaders() })
+}
+
+export function updateHrmProfile(employeeCode, payload) {
+  return api.put(`/employees/hrm/profile/${encodeURIComponent(employeeCode)}`, payload, { headers: orderAuthHeaders() })
+}
+
+export function addHrmHistory(employeeCode, payload) {
+  return api.post(`/employees/hrm/history/${encodeURIComponent(employeeCode)}`, payload, { headers: orderAuthHeaders() })
+}
+
+export function deleteHrmHistory(eventId) {
+  return api.delete(`/employees/hrm/history/${eventId}`, { headers: orderAuthHeaders() })
+}
+
+export function initHrmChecklist(employeeCode, flowType = 'onboarding') {
+  return api.post(`/employees/hrm/checklist/${encodeURIComponent(employeeCode)}/init`, null, {
+    params: { flow_type: flowType },
+    headers: orderAuthHeaders(),
+  })
+}
+
+export function toggleHrmChecklist(taskId, isDone) {
+  return api.patch(`/employees/hrm/checklist/${taskId}`, { is_done: isDone }, { headers: orderAuthHeaders() })
+}
+
 export function createDepartment(data) {
   return api.post('/departments', data)
 }
@@ -1278,6 +1313,14 @@ export function getChatContacts(q = '') {
 
 export function getChatOnline() {
   return api.get('/chat/online', { headers: chatAuthHeaders() })
+}
+
+export function getChatIceServers() {
+  return api.get('/chat/ice-servers', { headers: chatAuthHeaders(), timeout: 2500 })
+}
+
+export function postChatCallLog(payload) {
+  return api.post('/chat/call-log', payload, { headers: chatAuthHeaders(), timeout: 3000 }).catch(() => {})
 }
 
 export function getChatClientId() {

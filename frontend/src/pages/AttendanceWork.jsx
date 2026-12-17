@@ -12,6 +12,14 @@ import {
 } from '../services/api'
 
 const BLOCK_LABELS = { office: 'Văn phòng', factory: 'Xưởng sản xuất' }
+const EMPTY_SHIFT = {
+  id: null, code: '', name: '', block: 'office', start_time: '08:00',
+  end_time: '17:00', is_overnight: false, break_start: '12:00',
+  break_end: '13:00', break_minutes: 60, deduct_break: true,
+  early_checkin_minutes: 60, late_checkout_minutes: 240,
+  standard_hours: 8, late_grace_minutes: 5, early_grace_minutes: 5,
+  full_day_min_hours: 7, half_day_min_hours: 3.5, active: true,
+}
 const WEEKDAYS = [[1, 'T2'], [2, 'T3'], [3, 'T4'], [4, 'T5'], [5, 'T6'], [6, 'T7'], [7, 'CN']]
 const STATUS_OPTIONS = ['Đủ công', 'Đi trễ', 'Về sớm', 'Thiếu Check-out',
   'Thiếu Check-in', 'Thiếu công', 'Vắng', 'Ngày nghỉ / Lễ', 'Chưa gán ca', 'Có OT']
@@ -316,6 +324,8 @@ export function ShiftAssignment() {
     department: '', employee_codes: [], shift_code: 'CA1',
     date_from: todayStr(), date_to: todayStr(), weekdays: [1, 2, 3, 4, 5, 6, 7],
   })
+  const [showShiftForm, setShowShiftForm] = useState(false)
+  const [shiftForm, setShiftForm] = useState(EMPTY_SHIFT)
   const [viewFrom, setViewFrom] = useState(todayStr())
   const [viewTo, setViewTo] = useState(() => {
     const d = new Date(); d.setDate(d.getDate() + 6)
@@ -356,6 +366,51 @@ export function ShiftAssignment() {
     ? employees.filter(e => e.department === rosterForm.department)
     : employees
 
+  const saveShift = async () => {
+    const code = (shiftForm.code || '').trim().toUpperCase()
+    const name = (shiftForm.name || '').trim()
+    if (!code) { setError('Nhập mã ca (ví dụ: SX1, KD-SANG).'); return }
+    if (!name) { setError('Nhập tên ca để quản lý (ví dụ: Ca sản xuất sáng).'); return }
+    if (shifts.some(x => x.id !== shiftForm.id && x.code.toUpperCase() === code)) {
+      setError(`Mã ca ${code} đã tồn tại.`); return
+    }
+    if (shifts.some(x => x.id !== shiftForm.id
+        && (x.name || '').trim().toLowerCase() === name.toLowerCase())) {
+      setError(`Tên ca "${name}" đã tồn tại.`); return
+    }
+    try {
+      const body = { ...shiftForm, code, name }
+      delete body.id
+      if (shiftForm.id) await updateAttendanceShift(shiftForm.id, body)
+      else await createAttendanceShift(body)
+      setMsg(`Đã ${shiftForm.id ? 'cập nhật' : 'tạo'} ca ${code} — ${name}. Ca đã có trong danh sách chọn Phân ca bên dưới.`)
+      setShiftForm(EMPTY_SHIFT)
+      setShowShiftForm(false)
+      setForm(f => ({ ...f, shift_code: code }))
+      setRosterForm(f => ({ ...f, shift_code: code }))
+      load()
+    } catch (err) {
+      setError(apiErrorMessage(err))
+    }
+  }
+  const removeShift = async shift => {
+    try {
+      const res = await deleteAttendanceShift(shift.id)
+      setMsg(res.data.message || `Đã xoá ca ${shift.code} — ${shift.name}.`)
+      load()
+    } catch (err) {
+      setError(apiErrorMessage(err))
+    }
+  }
+  const sf = (k, label, type = 'text', extra = {}) => (
+    <label key={k}>{label}
+      <input type={type} value={shiftForm[k] ?? ''} {...extra}
+        onChange={e => setShiftForm(f => ({
+          ...f, [k]: type === 'number' ? Number(e.target.value) : e.target.value,
+        }))} />
+    </label>
+  )
+
   const submitAssignment = async () => {
     try {
       await createAttendanceAssignment({
@@ -395,6 +450,92 @@ export function ShiftAssignment() {
         <div className="at-context-group">Phân ca làm việc</div>
         <div className="at-rule">Ưu tiên: lịch xoay ca theo ngày &gt; ca riêng nhân viên &gt; ca phòng ban &gt; ca khối.</div>
       </div>
+
+      <section className="at-wk-section">
+        <h3>Ca làm việc của công ty</h3>
+        <div className="at-rule">Mỗi ca có mã + tên riêng để quản lý. Tạo ca xong, ca xuất hiện ngay trong ô chọn Ca ở mục Ca mặc định và Lịch xoay ca bên dưới.</div>
+        <div className="at-table-wrap at-wk-wrap">
+          <table className="at-table">
+            <thead>
+              <tr><th>Mã ca</th><th>Tên ca</th><th>Khối</th><th>Giờ vào–ra</th>
+                <th>Nghỉ giữa ca</th><th>Trạng thái</th><th></th></tr>
+            </thead>
+            <tbody>
+              {shifts.map(s => (
+                <tr key={s.id}>
+                  <td><strong>{s.code}</strong></td>
+                  <td>{s.name}</td>
+                  <td>{BLOCK_LABELS[s.block]}</td>
+                  <td>{s.start_time}–{s.end_time}{s.is_overnight ? ' (qua đêm)' : ''}</td>
+                  <td>{s.break_start ? `${s.break_start}–${s.break_end}` : `${s.break_minutes}p`}
+                    {s.deduct_break ? ' · trừ' : ' · không trừ'}</td>
+                  <td>{s.active ? 'Bật' : 'Tắt'}</td>
+                  <td>
+                    <button className="at-icon-btn" title="Sửa ca"
+                      onClick={() => { setShiftForm({ ...s }); setShowShiftForm(true) }}>
+                      <Pencil size={14} />
+                    </button>
+                    <button className="at-icon-btn" title="Xoá/tắt ca"
+                      onClick={() => removeShift(s)}>
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!showShiftForm ? (
+          <button className="at-btn at-btn-primary"
+            onClick={() => { setShiftForm(EMPTY_SHIFT); setShowShiftForm(true) }}>
+            <Plus size={14} /> Tạo ca mới
+          </button>
+        ) : (
+          <>
+            <h4>{shiftForm.id ? `Sửa ca ${shiftForm.code}` : 'Tạo ca mới'}</h4>
+            <div className="at-wk-form at-wk-form-grid">
+              {sf('code', 'Mã ca *', 'text', { placeholder: 'VD: SX1' })}
+              {sf('name', 'Tên ca *', 'text', { placeholder: 'VD: Ca sản xuất sáng' })}
+              <label>Khối áp dụng
+                <select value={shiftForm.block}
+                  onChange={e => setShiftForm(f => ({ ...f, block: e.target.value }))}>
+                  {Object.entries(BLOCK_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+              {sf('start_time', 'Giờ bắt đầu', 'time')}
+              {sf('end_time', 'Giờ kết thúc', 'time')}
+              <label className="at-wk-check">
+                <input type="checkbox" checked={shiftForm.is_overnight}
+                  onChange={e => setShiftForm(f => ({ ...f, is_overnight: e.target.checked }))} />
+                Ca qua đêm
+              </label>
+              {sf('break_start', 'Nghỉ từ', 'time')}
+              {sf('break_end', 'Nghỉ đến', 'time')}
+              {sf('break_minutes', 'Phút nghỉ', 'number')}
+              <label className="at-wk-check">
+                <input type="checkbox" checked={shiftForm.deduct_break}
+                  onChange={e => setShiftForm(f => ({ ...f, deduct_break: e.target.checked }))} />
+                Trừ giờ nghỉ vào giờ làm
+              </label>
+              {sf('standard_hours', 'Giờ chuẩn 1 công', 'number', { step: '0.5' })}
+              <label className="at-wk-check">
+                <input type="checkbox" checked={shiftForm.active}
+                  onChange={e => setShiftForm(f => ({ ...f, active: e.target.checked }))} />
+                Bật ca
+              </label>
+            </div>
+            <div className="at-actions">
+              <button className="at-btn at-btn-primary" onClick={saveShift}>
+                {shiftForm.id ? 'Cập nhật ca' : 'Tạo ca'}
+              </button>
+              <button className="at-btn"
+                onClick={() => { setShiftForm(EMPTY_SHIFT); setShowShiftForm(false) }}>
+                Huỷ
+              </button>
+            </div>
+          </>
+        )}
+      </section>
 
       <section className="at-wk-section">
         <h3>Ca mặc định (phòng ban / khối / nhân viên)</h3>
@@ -584,14 +725,6 @@ export function ShiftAssignment() {
 }
 
 // ── Cài đặt chấm công ─────────────────────────────────────────────────────
-const EMPTY_SHIFT = {
-  id: null, code: '', name: '', block: 'office', start_time: '08:00',
-  end_time: '17:00', is_overnight: false, break_start: '12:00',
-  break_end: '13:00', break_minutes: 60, deduct_break: true,
-  early_checkin_minutes: 60, late_checkout_minutes: 240,
-  standard_hours: 8, late_grace_minutes: 5, early_grace_minutes: 5,
-  full_day_min_hours: 7, half_day_min_hours: 3.5, active: true,
-}
 
 export function AttendanceSettings() {
   const [settings, setSettings] = useState(null)

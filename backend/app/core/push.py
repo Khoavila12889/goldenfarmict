@@ -154,7 +154,7 @@ def _hkdf_expand(salt: bytes, ikm: bytes, info: bytes, length: int) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=length, salt=salt, info=info).derive(ikm)
 
 
-def _send_webpush(sub: dict, payload: bytes) -> bool:
+def _send_webpush(sub: dict, payload: bytes, ttl: int = 86400) -> bool:
     """Gửi 1 Web Push. True = xong (kể cả lỗi tạm thời); False = endpoint chết, cần xoá."""
     endpoint = sub["endpoint"]
     ua_pub = _b64u_decode(sub["p256dh"])
@@ -197,7 +197,8 @@ def _send_webpush(sub: dict, payload: bytes) -> bool:
                 "Authorization": f"vapid t={jwt}, k={vapid_pub}",
                 "Content-Encoding": "aes128gcm",
                 "Content-Type": "application/octet-stream",
-                "TTL": "86400",
+                "TTL": str(max(0, int(ttl))),
+                "Urgency": "high",
             },
             timeout=10,
         )
@@ -229,7 +230,7 @@ def _fcm_service_account():
     return None
 
 
-def _send_fcm(sub: dict, title: str, body: str, url: str) -> bool:
+def _send_fcm(sub: dict, title: str, body: str, url: str, data: dict = None, ttl: int = None) -> bool:
     """True = xong; False = token chết, cần xoá. Chưa cấu hình FCM -> True (bỏ qua)."""
     sa = _fcm_service_account()
     if not sa:
@@ -248,16 +249,41 @@ def _send_fcm(sub: dict, title: str, body: str, url: str) -> bool:
             _fcm_token_cache["project"] = sa.get("project_id")
         token = _fcm_token_cache["token"]
         project = _fcm_token_cache["project"]
+        is_call = (data or {}).get("type") == "incoming_call"
+        data_payload = {
+            "url": url or "/",
+            "title": title,
+            "body": body,
+            **{str(k): str(v) for k, v in (data or {}).items()},
+        }
+        if is_call:
+            # Cuộc gọi đến: DATA-ONLY ưu tiên HIGH để native
+            # IncomingCallMessagingService dựng full-screen Nghe/Từ chối.
+            # Kèm notification payload thì Android chỉ để khay thông báo,
+            # máy ngủ không bật màn hình gọi.
+            message = {
+                "token": sub["endpoint"],
+                "data": data_payload,
+                "android": {
+                    "priority": "HIGH",
+                    "collapse_key": f"incoming_call_{(data or {}).get('call_id', '')}",
+                    **({"ttl": f"{max(0, int(ttl))}s"} if ttl is not None else {}),
+                },
+            }
+        else:
+            message = {
+                "token": sub["endpoint"],
+                "notification": {"title": title, "body": body},
+                "data": data_payload,
+                "android": {
+                    "priority": "HIGH",
+                    **({"ttl": f"{max(0, int(ttl))}s"} if ttl is not None else {}),
+                    "notification": {"channel_id": "gf_alerts", "sound": "default"},
+                },
+            }
         resp = httpx.post(
             f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
-            json={
-                "message": {
-                    "token": sub["endpoint"],
-                    "notification": {"title": title, "body": body},
-                    "data": {"url": url or "/"},
-                    "android": {"priority": "HIGH", "notification": {"channel_id": "gf_alerts", "sound": "default"}},
-                }
-            },
+            json={"message": message},
             headers={"Authorization": f"Bearer {token}"},
             timeout=10,
         )
@@ -265,6 +291,10 @@ def _send_fcm(sub: dict, title: str, body: str, url: str) -> bool:
             return False
         if resp.status_code >= 400:
             log.warning("push: fcm -> %s %s", resp.status_code, resp.text[:200])
+        elif is_call:
+            # Bằng chứng FCM đã nhận (không log token).
+            log.info("push: fcm incoming_call accepted user=%s call_id=%s resp=%s",
+                     sub.get("user_code"), (data or {}).get("call_id"), resp.text[:120])
     except Exception:
         log.exception("push: fcm send failed")
     return True
@@ -274,7 +304,7 @@ def _send_fcm(sub: dict, title: str, body: str, url: str) -> bool:
 # Hàm gửi chính — gọi từ các luồng nghiệp vụ
 # ---------------------------------------------------------------------------
 
-def _deliver(user_code: str, title: str, body: str, url: str):
+def _deliver(user_code: str, title: str, body: str, url: str, data: dict = None, ttl: int = None):
     try:
         _ensure_tables()
         subs = fetchall(
@@ -284,25 +314,43 @@ def _deliver(user_code: str, title: str, body: str, url: str):
         if not subs:
             return
         payload = json.dumps(
-            {"title": title, "body": body, "url": url or "/"},
+            {"title": title, "body": body, "url": url or "/", **(data or {})},
             ensure_ascii=False,
         ).encode()
         for sub in subs:
             alive = True
             if sub["kind"] == "web":
-                alive = _send_webpush(sub, payload)
+                alive = _send_webpush(sub, payload, ttl=ttl if ttl is not None else 86400)
             elif sub["kind"] == "fcm":
-                alive = _send_fcm(sub, title, body, url)
+                alive = _send_fcm(sub, title, body, url, data=data, ttl=ttl)
             if not alive:
                 delete_subscription(sub["endpoint"])
     except Exception:
         log.exception("push: deliver failed")
 
 
-def notify_user(user_code: str, title: str, body: str, url: str = "/"):
-    """Bắn push cho 1 user ở thread nền — không chặn luồng chính, không ném lỗi."""
+def notify_user(user_code: str, title: str, body: str, url: str = "/",
+                data: dict = None, ttl: int = None):
+    """Bắn push cho 1 user ở thread nền — không chặn luồng chính, không ném lỗi.
+    data/ttl dùng cho cuộc gọi đến: push chỉ sống trong lúc còn đổ chuông."""
     if not user_code:
         return
     threading.Thread(
-        target=_deliver, args=(user_code, title, body, url), daemon=True
+        target=_deliver, args=(user_code, title, body, url, data, ttl), daemon=True
     ).start()
+
+
+def has_push_subscription(user_code: str) -> bool:
+    """User có thiết bị nào đã đăng ký nhận đẩy không (APK FCM / PWA Web Push)."""
+    if not user_code:
+        return False
+    try:
+        _ensure_tables()
+        row = fetchone(
+            "SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_code = :u",
+            {"u": user_code},
+        )
+        return bool(row and int(row.get("n") or 0) > 0)
+    except Exception:
+        log.exception("push: has_push_subscription failed")
+        return False

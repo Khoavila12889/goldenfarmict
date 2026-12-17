@@ -19,6 +19,7 @@ import ImageLightbox from '../components/ImageLightbox'
 import PhosphorDuotoneIcon from '../components/PhosphorDuotoneIcon'
 import { getStorageConfigs, browseStorage, getStoragePermissions, createStoragePermission, deleteStoragePermission, createStorageConfig, updateStorageConfig, deleteStorageConfig, exportStorageConfig, testStorageConnection, testStorageConnectionDirect, scanStorageShares, scanStorageFolders, getStorageDepartments, getDocAiIndexStatus, syncDocAiIndex, setDocAiIndexEnabled, apiUrl } from '../services/api'
 import { formatDate } from '../utils/date'
+import { documentsBackIndex } from './documentsBack'
 
 // ─── SMB share typeahead helpers ────────────────────────────────
 function stripVi(str) {
@@ -818,9 +819,30 @@ export default function Documents() {
   }
 
   function goBack() {
-    if (breadcrumbs.length <= 1) return
-    browseBreadcrumb(breadcrumbs.length - 2)
+    const idx = documentsBackIndex(breadcrumbs)
+    if (idx === null) return
+    browseBreadcrumb(idx)
   }
+
+  // Nút Back điện thoại: quay ra thư mục cha từng cấp một
+  // (SOFT -> GOOGLE DRIVE -> gốc Tài liệu), chỉ khi ở gốc Tài liệu
+  // mới để backButton.js đưa về Dashboard. Modal/sheet/viewer đang mở
+  // thì không chặn sự kiện, để lớp trên cùng đóng trước.
+  const docOverlayOpen = showConfig || showPerms || viewerOpen || ooOpen || !!craftEntry || !!craftFile
+    || drawioOpen || !!pdfPagesFile || shareOpen || showUpload || showCreateFolder || showLightbox
+    || contextMenu.visible || !!configMenu || showSortSheet || showCreateSheet || showAiIndex || showMoreMenu
+  useEffect(() => {
+    const onHardwareBack = (event) => {
+      if (docOverlayOpen) return
+      if (documentsBackIndex(breadcrumbs) === null) return
+      event.preventDefault()
+      goBack()
+    }
+    window.addEventListener('gf:hardware-back', onHardwareBack)
+    return () => window.removeEventListener('gf:hardware-back', onHardwareBack)
+    // goBack/browseBreadcrumb đọc breadcrumbs + activeConfig hiện tại
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [breadcrumbs, activeConfig, docOverlayOpen])
 
   // ── Upload & Create Folder Functions (OPTIMIZED PROGRESS) ─────────
   async function handleUploadFiles(files) {

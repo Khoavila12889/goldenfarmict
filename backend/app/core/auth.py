@@ -1,9 +1,44 @@
 import hashlib
 import hmac
 import os
+import threading
+import time
 from typing import Optional, List
 from argon2 import PasswordHasher
 from .db import fetchone, fetchall, execute
+
+_ACTIVITY_LOCK = threading.Lock()
+_LAST_API_ACTIVITY: dict[str, float] = {}
+
+
+def touch_user_activity(employee_code: str) -> None:
+    """Ghi nhận hoạt động xác thực gần nhất của user trên toàn hệ thống (Web/App)."""
+    code = (employee_code or "").strip()
+    if not code:
+        return
+    now = time.time()
+    with _ACTIVITY_LOCK:
+        _LAST_API_ACTIVITY[code] = now
+        if len(_LAST_API_ACTIVITY) > 2000:
+            cutoff = now - 900.0
+            stale = [k for k, ts in _LAST_API_ACTIVITY.items() if ts < cutoff]
+            for k in stale:
+                _LAST_API_ACTIVITY.pop(k, None)
+
+
+def get_recent_api_activity(online_window_sec: float = 180.0, recent_window_sec: float = 600.0) -> dict[str, dict]:
+    """Trả map employee_code -> {status: 'online'|'recent', last_seen: float} từ mọi request xác thực."""
+    now = time.time()
+    result: dict[str, dict] = {}
+    with _ACTIVITY_LOCK:
+        items = list(_LAST_API_ACTIVITY.items())
+    for code, ts in items:
+        age = now - ts
+        if age <= online_window_sec:
+            result[code] = {"status": "online", "last_seen": ts}
+        elif age <= recent_window_sec:
+            result[code] = {"status": "recent", "last_seen": ts}
+    return result
 
 def _session_secret() -> str:
     # Keep old deployments working while allowing a dedicated secret to be set.
@@ -284,4 +319,5 @@ def verify_session(
     if not user:
         raise HTTPException(status_code=401, detail="Người dùng không tồn tại trong hệ thống")
 
+    touch_user_activity(code)
     return resolve_effective_identity(code)

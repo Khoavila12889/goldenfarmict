@@ -1,8 +1,26 @@
 import json
 from fastapi import APIRouter, Query
 from ..core.db import fetchall, fetchone, execute
+from ..core.auth import same_dept, headed_departments, deputy_departments
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+
+LEAVE_TYPE_LABELS = {
+    "annual": "Nghỉ phép năm",
+    "compensatory": "Nghỉ bù",
+    "sick": "Nghỉ ốm / Khám bệnh",
+    "personal_paid": "Nghỉ việc riêng có lương",
+    "unpaid": "Nghỉ không hưởng lương",
+    "maternity": "Nghỉ thai sản",
+}
+
+
+def _leave_fields(meta, destination=""):
+    lt = (meta or {}).get("leave_type") or ""
+    label = (meta or {}).get("leave_type_label") or LEAVE_TYPE_LABELS.get(lt, "")
+    if not label and destination:
+        label = destination
+    return {"leave_type": lt, "leave_type_label": label}
 
 
 @router.get("/stats")
@@ -36,7 +54,7 @@ def dashboard_stats(user_code: str = Query(""), user_role: str = Query("")):
     today_str = fetchone("SELECT CURRENT_DATE::text as d")["d"]
 
     active_absences = fetchall(
-        "SELECT bt.id, bt.employee_code, bt.destination, bt.purpose, bt.start_date, bt.end_date, bt.status, bt.type, "
+        "SELECT bt.id, bt.employee_code, bt.destination, bt.purpose, bt.start_date, bt.end_date, bt.status, bt.type, bt.notes, bt.approval_request_id, "
         "COALESCE(e.full_name, bt.full_name) as full_name, "
         "COALESCE(e.department, bt.department) as department "
         "FROM business_trips bt "
@@ -60,6 +78,12 @@ def dashboard_stats(user_code: str = Query(""), user_role: str = Query("")):
     leaves_today = []
 
     for trip in active_absences:
+        try:
+            trip_meta = json.loads(trip.get("notes") or "{}")
+            if not isinstance(trip_meta, dict):
+                trip_meta = {}
+        except Exception:
+            trip_meta = {}
         item = {
             "id": trip.get("id"),
             "employee_code": trip.get("employee_code"),
@@ -69,6 +93,7 @@ def dashboard_stats(user_code: str = Query(""), user_role: str = Query("")):
             "purpose": trip.get("purpose") or "",
             "start_date": str(trip.get("start_date")),
             "end_date": str(trip.get("end_date")),
+            **_leave_fields(trip_meta, trip.get("destination") or ""),
         }
         dest_purpose = f"{trip.get('destination', '')} {trip.get('purpose', '')}".lower()
         if trip.get("type") == "leave" or "nghỉ" in dest_purpose or "phép" in dest_purpose:
@@ -109,6 +134,7 @@ def dashboard_stats(user_code: str = Query(""), user_role: str = Query("")):
                     "purpose": meta.get("purpose", "") or "",
                     "start_date": sd,
                     "end_date": ed,
+                    **_leave_fields(meta, meta.get("destination", "")),
                 })
 
     # ── Nhân viên ĐANG XIN nghỉ phép / công tác (approval_request chờ duyệt) ──
@@ -133,13 +159,28 @@ def dashboard_stats(user_code: str = Query(""), user_role: str = Query("")):
         {"code": user_code}
     ) if user_code else None
     dept = (emp or {}).get("department", "") if emp else ""
+    # Role thật từ DB (không chỉ tin tham số client gửi)
+    role_row = fetchone(
+        "SELECT role FROM users WHERE employee_code=:code", {"code": user_code}
+    ) if user_code else None
+    role = (role_row or {}).get("role") or user_role or ""
+    managed_depts = []
+    if user_code and role in ("head", "deputy"):
+        managed_depts = headed_departments(user_code) + deputy_departments(user_code)
+        if dept and not any(same_dept(dept, d) for d in managed_depts):
+            managed_depts.append(dept)
 
-    if user_role == "head" and dept:
-        pending_sql += " AND requester_dept=:dept"
-        pending_params["dept"] = dept
-    elif user_role == "user" and user_code:
+    if role == "admin":
+        pass  # admin thấy và duyệt tất cả
+    elif role in ("head", "deputy") and managed_depts:
+        # Trưởng/phó phòng: chỉ NV thuộc phòng mình quản lý
+        pass  # lọc ở Python bằng same_dept (không phân biệt hoa/thường)
+    elif user_code:
+        # user thường / không rõ phòng: chỉ đơn của chính mình (không lộ phòng khác)
         pending_sql += " AND requester_code=:code"
         pending_params["code"] = user_code
+    else:
+        pending_sql += " AND 1=0"
 
     pending_sql += " ORDER BY id DESC"
     pending_rows = fetchall(pending_sql, pending_params)
@@ -154,6 +195,15 @@ def dashboard_stats(user_code: str = Query(""), user_role: str = Query("")):
         kind = meta.get("kind", "")
         if kind not in ("leave", "business_trip"):
             continue
+        if role in ("head", "deputy") and managed_depts:
+            if not any(same_dept(d, p.get("requester_dept")) for d in managed_depts):
+                continue
+        can_approve = bool(
+            role == "admin"
+            or (role in ("head", "deputy") and managed_depts
+                and any(same_dept(d, p.get("requester_dept")) for d in managed_depts)
+                and (p.get("requester_code") or "") != user_code)
+        )
         code = p.get("requester_code", "")
         if code:
             seen_emps.add(code)
@@ -167,6 +217,9 @@ def dashboard_stats(user_code: str = Query(""), user_role: str = Query("")):
             "start_date": meta.get("start_date", ""),
             "end_date": meta.get("end_date", ""),
             "status": p.get("status", ""),
+            "reason": meta.get("reason", ""),
+            **_leave_fields(meta, meta.get("destination", "")),
+            "can_approve": can_approve,
             "created_at": str(p.get("created_at", "")),
         })
 

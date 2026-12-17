@@ -505,3 +505,212 @@
 @media (max-width: 768px) {
   body { background: #f4f7f6; }
 }
+
+/* ===== Chat call UI (ui-ux-pro-max, 2026-12-17) =====
+   Brand #0a5b35; mobile-first; nut tron 64px, Nghe/Tu choi 80px; avatar 132-156px;
+   safe-area tren/duoi; effect pulse khi cuoc goi den. */
+.chat-call-backdrop {
+  position: fixed; inset: 0; z-index: 10050;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(4, 32, 20, 0.72);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  box-sizing: border-box;
+}
+.chat-call-card {
+  width: min(480px, 100%);
+  max-height: 100%;
+  display: flex; flex-direction: column;
+  background: linear-gradient(170deg, #0a5b35 0%, #07402a 55%, #052e1e 100%);
+  color: #fff;
+  border-radius: 32px;
+  box-shadow: 0 24px 64px rgba(0,0,0,0.45);
+  overflow: hidden;
+  animation: chat-call-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes chat-call-in { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
+.chat-call-card.is-video { width: min(640px, 100%); height: min(94dvh, 820px); }
+
+/* --- Voice / incoming stage --- */
+.chat-call-voice-stage {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 48px 28px 12px; text-align: center;
+}
+.chat-call-avatar-wrap { position: relative; width: clamp(132px, 36vw, 156px); height: clamp(132px, 36vw, 156px); margin-bottom: 12px; }
+.chat-call-avatar {
+  position: relative; z-index: 2;
+  width: 100%; height: 100%; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: clamp(52px, 14vw, 62px); font-weight: 800; color: #0a5b35;
+  background: linear-gradient(150deg, #e8f7ee, #bfe8d2);
+  box-shadow: 0 10px 28px rgba(0,0,0,0.35), inset 0 0 0 3px rgba(255,255,255,0.65);
+}
+.chat-call-ring {
+  position: absolute; inset: 0; border-radius: 50%;
+  border: 2px solid rgba(126, 217, 87, 0.75);
+  opacity: 0; pointer-events: none;
+}
+.chat-call-avatar-wrap.ringing .chat-call-ring { animation: chat-call-pulse 2.1s ease-out infinite; }
+.chat-call-avatar-wrap.ringing .ring-2 { animation-delay: 0.7s; }
+.chat-call-avatar-wrap.ringing .ring-3 { animation-delay: 1.4s; }
+@keyframes chat-call-pulse {
+  0% { transform: scale(1); opacity: 0.85; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+.chat-call-avatar-wrap.ringing .chat-call-avatar { animation: chat-call-shake 1.05s ease-in-out infinite; }
+@keyframes chat-call-shake {
+  0%, 100% { transform: rotate(0deg); }
+  8% { transform: rotate(-2.4deg); } 16% { transform: rotate(2.4deg); }
+  24% { transform: rotate(-1.6deg); } 32% { transform: rotate(1.6deg); }
+  40% { transform: rotate(0deg); }
+}
+.chat-call-incoming-badge {
+  position: absolute; z-index: 3; right: -2px; bottom: -2px;
+  width: 46px; height: 46px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #16a34a; color: #fff;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.4), inset 0 0 0 2.5px #07402a;
+  animation: chat-call-badge-bounce 1.05s ease-in-out infinite;
+}
+@keyframes chat-call-badge-bounce { 0%,100% { transform: translateY(0); } 30% { transform: translateY(-4px); } }
+.chat-call-voice-stage h3 {
+  margin: 0; font-size: clamp(28px, 7.5vw, 34px); font-weight: 800; line-height: 1.22; letter-spacing: -0.02em;
+  max-width: 100%; overflow-wrap: anywhere;
+}
+.chat-call-status {
+  margin: 0; font-size: clamp(17px, 4.6vw, 19px); font-weight: 600; color: rgba(255,255,255,0.82);
+  display: flex; align-items: center; gap: 6px; justify-content: center;
+}
+.chat-call-preview-video {
+  margin-top: 18px; width: clamp(150px, 42vw, 184px); aspect-ratio: 3/4; object-fit: cover;
+  border-radius: 20px; background: #000;
+  box-shadow: 0 12px 30px rgba(0,0,0,0.42), inset 0 0 0 1px rgba(255,255,255,0.25);
+  transform: scaleX(-1);
+}
+
+/* --- Video stage --- */
+.chat-call-stage { position: relative; flex: 1; min-height: 0; background: #000; }
+.chat-call-remote-video {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; background: #000;
+}
+.chat-call-local-video {
+  position: absolute; right: 16px; bottom: 16px; z-index: 3;
+  width: clamp(116px, 32vw, 136px); aspect-ratio: 3/4; object-fit: cover;
+  border-radius: 20px; background: #111;
+  box-shadow: 0 8px 22px rgba(0,0,0,0.5);
+  outline: 2px solid rgba(255,255,255,0.75);
+  transform: scaleX(-1);
+}
+.chat-call-local-video.off { display: none; }
+/* Video chưa có frame: ẩn hẳn thẻ video để WebView không vẽ icon Play
+   khổng lồ; overlay avatar/tên/Đang kết nối hiện thay thế. */
+.chat-call-remote-video.not-ready,
+.chat-call-local-video.not-ready,
+.chat-call-preview-video.not-ready { visibility: hidden; }
+.chat-call-card video::-webkit-media-controls,
+.chat-call-card video::-webkit-media-controls-enclosure,
+.chat-call-card video::-webkit-media-controls-panel,
+.chat-call-card video::-webkit-media-controls-play-button,
+.chat-call-card video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+}
+.chat-call-connecting-overlay {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center; color: #fff;
+  background: radial-gradient(120% 90% at 50% 0%, #0e7a45 0%, #0a5b35 55%, #063d24 100%);
+}
+.chat-call-connecting-overlay h3 { margin: 6px 0 0; font-size: clamp(28px, 7vw, 34px); line-height: 1.15; }
+.chat-call-stage-top {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 4;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 18px) 22px 34px;
+  background: linear-gradient(180deg, rgba(0,0,0,0.55), transparent);
+  pointer-events: none;
+}
+.chat-call-stage-top strong {
+  font-size: clamp(20px, 5.5vw, 23px); font-weight: 800; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 1px 6px rgba(0,0,0,0.6);
+}
+.chat-call-timer {
+  flex: none; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: rgba(0,0,0,0.45); padding: 6px 14px; border-radius: 999px;
+}
+
+/* --- Controls --- */
+.chat-call-controls {
+  display: flex; align-items: flex-start; justify-content: center;
+  gap: clamp(10px, 4.5vw, 28px);
+  padding: 26px 16px calc(env(safe-area-inset-bottom, 0px) + 32px);
+}
+.chat-call-card.is-video .chat-call-controls { background: linear-gradient(180deg, #052e1e, #04241a); }
+.chat-call-controls.incoming { justify-content: space-between; padding-left: clamp(34px, 11vw, 64px); padding-right: clamp(34px, 11vw, 64px); }
+.chat-call-btn {
+  appearance: none; border: none; background: transparent; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 72px;
+  padding: 0; color: #fff; font: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.chat-call-btn-icon {
+  position: relative;
+  width: 64px; height: 64px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.chat-call-btn:active .chat-call-btn-icon { transform: scale(0.92); }
+.chat-call-btn:focus-visible { outline: none; }
+.chat-call-btn:focus-visible .chat-call-btn-icon { outline: 3px solid #7ed957; outline-offset: 3px; }
+.chat-call-btn-label { font-size: 14.5px; font-weight: 600; color: rgba(255,255,255,0.92); white-space: nowrap; }
+.chat-call-btn.util .chat-call-btn-icon {
+  background: rgba(255,255,255,0.16); color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.22);
+}
+.chat-call-btn.util.active .chat-call-btn-icon { background: #fff; color: #0a5b35; }
+.chat-call-btn.reject .chat-call-btn-icon {
+  background: #dc2626; color: #fff;
+  box-shadow: 0 8px 20px rgba(220,38,38,0.45);
+}
+.chat-call-btn.accept .chat-call-btn-icon {
+  background: #16a34a; color: #fff;
+  box-shadow: 0 8px 22px rgba(22,163,74,0.55);
+}
+.chat-call-controls.incoming .chat-call-btn-icon { width: 80px; height: 80px; }
+.chat-call-controls.incoming .chat-call-btn-label { font-size: 16px; }
+.chat-call-accept-pulse {
+  position: absolute; inset: 0; border-radius: 50%;
+  border: 2px solid rgba(74, 222, 128, 0.9);
+  animation: chat-call-pulse 1.6s ease-out infinite;
+  pointer-events: none;
+}
+.chat-call-btn.accept svg { animation: chat-call-shake 1.05s ease-in-out infinite; }
+
+@media (max-width: 767px) {
+  .chat-call-backdrop { padding: 0; }
+  .chat-call-card { width: 100%; height: 100dvh; max-height: none; border-radius: 0; }
+  .chat-call-card.is-video { width: 100%; height: 100dvh; }
+  .chat-call-voice-stage { padding-top: calc(env(safe-area-inset-top, 0px) + 64px); }
+  .chat-call-local-video { width: clamp(112px, 31vw, 128px); right: 14px; bottom: 14px; }
+}
+@media (max-height: 700px) {
+  .chat-call-voice-stage { gap: 8px; padding-top: calc(env(safe-area-inset-top, 0px) + 28px); }
+  .chat-call-avatar-wrap { width: 112px; height: 112px; margin-bottom: 4px; }
+  .chat-call-preview-video { width: 118px; margin-top: 8px; }
+  .chat-call-controls { padding-top: 16px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-call-card, .chat-call-avatar-wrap.ringing .chat-call-ring,
+  .chat-call-avatar-wrap.ringing .chat-call-avatar,
+  .chat-call-incoming-badge, .chat-call-accept-pulse,
+  .chat-call-btn.accept svg { animation: none !important; }
+}
+
+.chat-call-unblock {
+  position: relative; z-index: 6; margin: 12px auto 0;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 10px 18px; border: 0; border-radius: 999px;
+  background: #fff; color: #0a5b35; font-weight: 700; font-size: 15px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35); cursor: pointer;
+}

@@ -15,7 +15,7 @@ const APPROVER_TYPE_OPTIONS = [
 ]
 
 const POSITION_OPTIONS = [
-  'Trưởng phòng', 'Phó phòng', 'Giám đốc', 'Phó giám đốc',
+  'Trưởng phòng', 'Phó phòng', 'Cấp quản lý', 'Giám đốc', 'Phó giám đốc',
   'Quản lý', 'Trưởng nhóm', 'Kế toán trưởng', 'Thủ kho',
 ]
 

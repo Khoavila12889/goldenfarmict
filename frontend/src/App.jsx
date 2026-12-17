@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -37,6 +37,7 @@ import GpsAttendance from './pages/GpsAttendance'
 import BotDemo from './pages/BotDemo'
 import Layout from './components/Layout'
 import AppErrorBoundary from './components/AppErrorBoundary'
+import { registerNativeBackButton } from './services/backButton'
 
 function ProtectedRoute({ children }) {
   const token = sessionStorage.getItem('token')
@@ -109,10 +110,58 @@ function ScrollToTop() {
   return null
 }
 
+// Nút Back hệ thống (Android/trình duyệt) luôn về được Dashboard:
+// khi app khôi phục thẳng vào một module (vd Trợ lý AI sau OTA reload,
+// mở lại app ở route cũ, deep-link) thì history chỉ có 1 mục (idx=0),
+// bấm Back không có trang trước để lui — người dùng kẹt, phải bấm logo
+// (báo lỗi 17/12/2026). Gieo một mục Dashboard nằm dưới route hiện tại
+// để Back lui về Dashboard thay vì thoát app. Áp dụng mọi module.
+function BackToDashboardGuard() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const seededRef = useRef(false)
+  useEffect(() => {
+    if (seededRef.current) return
+    const { pathname, search } = location
+    if (pathname === '/' || pathname === '/login') return
+    if (pathname.startsWith('/s/') || pathname.startsWith('/share/')) return
+    if (!sessionStorage.getItem('token')) return
+    const idx = window.history.state?.idx
+    if (typeof idx === 'number' && idx > 0) return
+    seededRef.current = true
+    navigate('/', { replace: true })
+    navigate(`${pathname}${search}`)
+    // Chỉ chạy một lần lúc app khởi động ở route module.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return null
+}
+
+// Nút Back vật lý/cử chỉ của điện thoại Android: đóng modal/lớp riêng
+// trước, đang ở module (gồm Trợ lý AI) thì về Dashboard, ở Dashboard
+// mới thu nhỏ app. Cần plugin @capacitor/app trong APK (versionCode 25+);
+// APK cũ không có plugin thì listener tự bỏ qua. Chi tiết:
+// services/backButton.js.
+function NativeBackButtonHandler() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
+  const navigateRef = useRef(navigate)
+  navigateRef.current = navigate
+  useEffect(() => registerNativeBackButton(
+    () => pathnameRef.current,
+    (to, opts) => navigateRef.current(to, opts),
+  ), [])
+  return null
+}
+
 export default function App() {
   return (
     <>
     <ScrollToTop />
+    <BackToDashboardGuard />
+    <NativeBackButtonHandler />
     <Routes>
       <Route path="/login" element={<LoginGuard />} />
       <Route path="/s/:token" element={<PublicSharePage />} />

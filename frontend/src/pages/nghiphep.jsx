@@ -6,6 +6,7 @@ import {
 } from '../services/api'
 import LeaveRequestDialog from '../components/booking/LeaveRequestDialog'
 import { formatDate } from '../utils/date'
+import { leaveTypeDisplay } from '../utils/leaveTypes'
 
 const STATUS_STYLE = {
   draft: { label: 'Nháp', color: '#6b7280', bg: '#f3f4f6', dot: '#9ca3af' },
@@ -52,6 +53,7 @@ function stubFromEvent(d, status) {
       session: d.session || '',
       reason: d.reason || '',
       leave_type: d.leave_type || '',
+      leave_type_label: d.leave_type_label || '',
     },
   }
 }
@@ -69,7 +71,7 @@ export default function NghiPhep() {
   const userCode = sessionStorage.getItem('user_code') || ''
   const userRole = sessionStorage.getItem('user_role') || ''
   const token = sessionStorage.getItem('token') || ''
-  const isHead = userRole === 'head'
+  const isHead = userRole === 'head' || userRole === 'deputy' || userRole === 'admin'
 
   const [employee, setEmployee] = useState(null)
   const [requests, setRequests] = useState([])
@@ -270,15 +272,22 @@ export default function NghiPhep() {
 
   const handleApprove = async (req, action) => {
     if (approvingId) return
+    let comment = ''
+    if (action === 'reject') {
+      const reason = window.prompt('Lý do từ chối đơn #' + req.id + ' (gửi cho nhân viên):', '')
+      if (reason === null) return
+      comment = reason.trim()
+      if (!comment) { pushNotif('error', '⚠️ Vui lòng nhập lý do từ chối'); return }
+    }
     setApprovingId(req.id)
     try {
       if (action === 'approve') {
-        await approveRequest(req.id, { approver_code: userCode, comment: '' })
+        await approveRequest(req.id, { approver_code: userCode, comment })
         markSeen(`ok-${req.id}-approved`)
         patchPending(req, 'remove')
         pushNotif('success', `✅ Đã phê duyệt đơn #${req.id}`, `head-ok-${req.id}`)
       } else {
-        await rejectRequest(req.id, { approver_code: userCode, comment: '' })
+        await rejectRequest(req.id, { approver_code: userCode, comment })
         markSeen(`no-${req.id}`)
         patchPending(req, 'remove')
         pushNotif('error', `❌ Đã từ chối đơn #${req.id}`, `head-no-${req.id}`)
@@ -383,6 +392,9 @@ export default function NghiPhep() {
                   👤 {r.requester_name || r.requester_code} {r.requester_dept ? `· ${r.requester_dept}` : ''}
                   {m.start_date && m.end_date ? ` · ${formatDate(m.start_date)}${m.start_date !== m.end_date ? ` → ${formatDate(m.end_date)}` : ''}` : ''}
                 </div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0a5b35' }}>
+                  Loại phép: {leaveTypeDisplay(m)}
+                </div>
                 <div style={{ display: 'flex', gap: '0.35rem' }}>
                   <button
                     onClick={() => handleApprove(r, 'approve')}
@@ -434,6 +446,7 @@ export default function NghiPhep() {
                     {m.start_date && m.end_date && <span>📅 {formatDate(m.start_date)} {m.start_date !== m.end_date ? `→ ${formatDate(m.end_date)}` : ''}</span>}
                     <span style={{ fontWeight: 500, color: '#334155' }}>{sessionLabel(m)}</span>
                   </div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0a5b35' }}>Loại phép: {leaveTypeDisplay(m)}</div>
                   {m.reason && <div style={{ fontSize: '0.78rem', color: '#475569' }}>💬 {m.reason}</div>}
                   <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Gửi: {formatDate(r.created_at)}</div>
                 </div>

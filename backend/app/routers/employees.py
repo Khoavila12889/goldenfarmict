@@ -4,6 +4,7 @@ from sqlalchemy import text
 from ..core.db import fetchall, fetchone, execute, insert
 from ..core.session import DATABASE_URL, SessionLocal
 from ..core.auth import hash_password, verify_token
+from .employees_hrm import hrm_router
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -118,6 +119,9 @@ def list_employees(keyword: str = "", department: str = "", status: str = ""):
 
     rows = fetchall(sql, params)
     return {"data": rows, "total": len(rows)}
+
+
+router.include_router(hrm_router)
 
 
 @router.get("/{employee_id}")

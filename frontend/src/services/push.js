@@ -50,6 +50,20 @@ async function initNativePush() {
         lights: true,
         lightColor: '#0a5b35',
       })
+      // Kênh cuộc gọi riêng: chuông + rung, hiện trên màn hình khoá.
+      // Native IncomingCallMessagingService cũng tự tạo kênh này khi nhận
+      // FCM data-only, tạo ở đây để người dùng thấy/chỉnh trong Cài đặt.
+      await PushNotifications.createChannel({
+        id: 'gf_calls',
+        name: 'Cuộc gọi GoldenFarm',
+        description: 'Cuộc gọi thoại/video đến',
+        importance: 5,
+        visibility: 1,
+        sound: 'default',
+        vibration: true,
+        lights: true,
+        lightColor: '#0a5b35',
+      })
     } catch { /* máy không hỗ trợ kênh — bỏ qua */ }
     await PushNotifications.addListener('registration', async (t) => {
       try { await api.post('/push/subscribe', { kind: 'fcm', token: t.value }) } catch { /* noop */ }
@@ -58,6 +72,14 @@ async function initNativePush() {
     await PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
       const url = action?.notification?.data?.url
       if (url) window.location.assign(url)
+    })
+    // Cuộc gọi đến khi app đang mở nhưng chưa ở Chat: vào Chat để WS nhận
+    // pending offer và hiện Nghe/Từ chối (app ngủ do native full-screen lo).
+    await PushNotifications.addListener('pushNotificationReceived', (notification) => {
+      const data = notification?.data || {}
+      if (data.type === 'incoming_call' && !window.location.pathname.startsWith('/chat')) {
+        window.location.assign(data.url || '/chat?incoming_call=1')
+      }
     })
     await PushNotifications.register()
   } catch { /* chưa có google-services.json hoặc plugin lỗi -> bỏ qua */ }

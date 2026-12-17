@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Send, ExternalLink, FileText, FileSpreadsheet, Folder, Package, BookOpen,
   Newspaper, TrendingUp, Sparkles, ShieldCheck, Factory, Users, Wallet,
   ListTodo, CalendarCheck, Ticket, Clock, Check, Copy, ThumbsUp, ThumbsDown,
   MessageSquarePlus, History, Trash2, Square, RotateCw, X, MessageSquare,
-  Eye, FileCode,
+  Eye, FileCode, ArrowLeft,
 } from 'lucide-react'
 import api, { apiErrorMessage, apiUrl } from '../services/api'
 import PhosphorDuotoneIcon from '../components/PhosphorDuotoneIcon'
@@ -623,6 +623,7 @@ function buildAuthHeaders() {
 }
 
 export default function BotDemo() {
+  const navigate = useNavigate()
   const [messages, setMessages] = useState([WELCOME_MSG])
   const [conversationId, setConversationId] = useState(null)
   const [conversations, setConversations] = useState([])
@@ -969,6 +970,15 @@ export default function BotDemo() {
       {/* ─── Khung chat chính ─── */}
       <div className="botdemo">
         <header className="botdemo-head">
+          <button
+            type="button"
+            className="botdemo-head-btn botdemo-head-back"
+            onClick={() => navigate('/')}
+            aria-label="Về Dashboard"
+            title="Về Dashboard"
+          >
+            <ArrowLeft size={19} />
+          </button>
           <button
             type="button"
             className="botdemo-head-btn"
