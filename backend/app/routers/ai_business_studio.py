@@ -1,0 +1,981 @@
+# -*- coding: utf-8 -*-
+"""AI Business Studio — admin-only MVP (20/12/2026).
+
+Chỉ admin thấy/gọi được. Agent chỉ Read/Analyze/Draft/Recommend trên dữ
+liệu ITG/CRM đã đồng bộ (orders_analytics_cache, crm_*). Không gửi tin,
+không tạo đơn, không đổi giá, không xác nhận thanh toán. Hành động nhạy
+cảm luôn trả approval_required=True để người duyệt.
+
+Quyền share role/phòng ban: chỉ lưu bản nháp chính sách (draft), hiệu lực
+vẫn admin_only cho tới khi anh bật ở bản sau.
+"""
+import json
+import os
+import time
+from datetime import datetime, timezone, timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
+
+from ..core.auth import verify_session
+from ..core.db import fetchall, fetchone, fetchone_commit, execute
+
+router = APIRouter(prefix="/api/ai-business-studio", tags=["ai-business-studio"])
+
+AGENTS = [
+    {"id": "ceo-orchestrator", "name": "CEO Orchestrator", "dept": "Ban điều hành", "output": "Phân việc, gate phê duyệt, báo cáo ngày", "skills": ["business-reporting", "deal-follow-up"]},
+    {"id": "business-analyst", "name": "Business Analyst", "dept": "Ban điều hành", "output": "KPI doanh số/kênh/khách, bất thường", "skills": ["business-reporting", "inventory-analysis"]},
+    {"id": "sales-manager", "name": "Sales Manager", "dept": "Kinh doanh", "output": "Phân loại lead, giao phụ trách, pipeline", "skills": ["lead-qualification", "customer-profiling"]},
+    {"id": "lead-hunter", "name": "Lead Hunter", "dept": "Kinh doanh", "output": "Lead có nguồn + lý do phù hợp", "skills": ["customer-profiling", "lead-qualification"]},
+    {"id": "sales-consultant", "name": "Sales Consultant", "dept": "Kinh doanh", "output": "Tư vấn nhu cầu, gợi ý sản phẩm, nháp trả lời", "skills": ["product-matching", "sales-consultation"]},
+    {"id": "deal-closer", "name": "Deal Closer", "dept": "Kinh doanh", "output": "Follow-up, xử lý phản đối, bước chốt", "skills": ["objection-handling", "deal-follow-up"]},
+    {"id": "marketing-strategist", "name": "Marketing Strategist", "dept": "Marketing", "output": "Kế hoạch kênh/chiến dịch, KPI", "skills": ["content-planning", "business-reporting"]},
+    {"id": "content-creator", "name": "Content Creator", "dept": "Marketing", "output": "Nháp nội dung Zalo/Web/Facebook/TikTok", "skills": ["social-media-content", "content-planning"]},
+    {"id": "customer-care-retention", "name": "Customer Care & Retention", "dept": "CSKH", "output": "Chăm sóc, nhắc mua lại (nháp), escalation", "skills": ["deal-follow-up", "customer-profiling"]},
+    {"id": "product-pricing-inventory", "name": "Product, Pricing & Inventory", "dept": "Sản phẩm/Vận hành", "output": "Kiểm tra giá/tồn kho từ nguồn được cấp", "skills": ["wholesale-pricing", "inventory-analysis", "product-matching"]},
+    {"id": "order-payment-coordinator", "name": "Order & Payment Coordinator", "dept": "Vận hành/Tài chính", "output": "Theo dõi đơn/giao hàng/công nợ, nhắc việc", "skills": ["quotation-preparation", "business-reporting"]},
+]
+
+SKILLS = [
+    {"id": "lead-qualification", "name": "Lead Qualification"},
+    {"id": "customer-profiling", "name": "Customer Profiling"},
+    {"id": "product-matching", "name": "Product Matching"},
+    {"id": "sales-consultation", "name": "Sales Consultation"},
+    {"id": "objection-handling", "name": "Objection Handling"},
+    {"id": "wholesale-pricing", "name": "Wholesale Pricing"},
+    {"id": "quotation-preparation", "name": "Quotation Preparation"},
+    {"id": "deal-follow-up", "name": "Deal Follow-up"},
+    {"id": "content-planning", "name": "Content Planning"},
+    {"id": "social-media-content", "name": "Social Media Content"},
+    {"id": "inventory-analysis", "name": "Inventory Analysis"},
+    {"id": "business-reporting", "name": "Business Reporting"},
+]
+
+WORKFLOWS = [
+    {"id": "omnichannel-lead-intake", "name": "Omnichannel Lead Intake", "owner": "sales-manager", "agents": ["sales-manager", "sales-consultant", "product-pricing-inventory"]},
+    {"id": "lead-qualification-assignment", "name": "Lead Qualification + Assignment", "owner": "sales-manager", "agents": ["lead-hunter", "sales-manager", "deal-closer"]},
+    {"id": "product-recommendation", "name": "Product Recommendation", "owner": "sales-consultant", "agents": ["sales-consultant", "product-pricing-inventory"]},
+    {"id": "wholesale-quotation-approval", "name": "Wholesale Pricing + Quotation + Approval", "owner": "product-pricing-inventory", "agents": ["sales-consultant", "product-pricing-inventory", "ceo-orchestrator"]},
+    {"id": "order-payment-tracking", "name": "Order Processing + Payment Tracking", "owner": "order-payment-coordinator", "agents": ["order-payment-coordinator", "business-analyst"]},
+    {"id": "daily-ceo-report", "name": "Daily CEO Report", "owner": "ceo-orchestrator", "agents": ["business-analyst", "sales-manager", "order-payment-coordinator", "ceo-orchestrator"]},
+]
+
+SCENARIOS = [
+    {"id": "zalo-hoi-gia", "name": "Khách mới nhắn Zalo hỏi giá", "channel": "Zalo", "message": "Em chào anh/chị, cho em xin giá sỉ dòng này, em lấy thử ít trước.", "chain": ["sales-manager", "sales-consultant", "product-pricing-inventory"], "workflow": "omnichannel-lead-intake", "approval": True, "why": "Báo giá/chiết khấu cần người duyệt trước khi gửi", "draft": "Dạ em cảm ơn anh/chị. Anh/chị cho em xin khu vực giao hàng và số lượng dự kiến để em kiểm tra đúng bảng giá, tồn kho rồi gửi báo giá chính xác ạ."},
+    {"id": "dai-ly-lon", "name": "Đại lý muốn mua số lượng lớn", "channel": "Offline", "message": "Bên mình muốn lấy số lượng lớn làm đại lý khu vực, chính sách giá thế nào?", "chain": ["sales-manager", "product-pricing-inventory", "ceo-orchestrator"], "workflow": "wholesale-quotation-approval", "approval": True, "why": "Giá đại lý/chiết khấu ngoài khung thường cần duyệt", "draft": "Dạ, để em lập phương án đại lý theo sản lượng/khu vực và trình duyệt chính sách giá trước khi gửi anh/chị bản chính thức ạ."},
+    {"id": "phan-doi-gia", "name": "Khách phản đối giá bán", "channel": "Facebook", "message": "Giá bên bạn cao hơn chỗ khác, giảm nữa mình mới lấy.", "chain": ["deal-closer", "sales-consultant", "product-pricing-inventory"], "workflow": "product-recommendation", "approval": True, "why": "Giảm giá ngoài chính sách cần duyệt", "draft": "Dạ em hiểu anh/chị đang so sánh giá. Em kiểm tra lại quy cách/chất lượng và phương án số lượng phù hợp nhất rồi phản hồi anh/chị, không hứa giảm khi chưa được duyệt ạ."},
+    {"id": "bao-gia", "name": "Khách yêu cầu báo giá", "channel": "Website", "message": "[CẦN DỮ LIỆU: sản phẩm/quy cách/số lượng/khách] Gửi mình báo giá giao về tỉnh.", "chain": ["sales-consultant", "product-pricing-inventory", "ceo-orchestrator"], "workflow": "wholesale-quotation-approval", "approval": True, "why": "Báo giá chính thức cần duyệt giá/tồn kho/giao hàng", "draft": "Dạ em chưa lập báo giá vì chưa rõ sản phẩm, quy cách, số lượng và khách. Anh/chị bổ sung để em kiểm tra giá/tồn/phí giao rồi trình duyệt ạ."},
+    {"id": "sap-het-hang", "name": "Sản phẩm sắp hết hàng", "channel": "Nội bộ", "message": "Kiểm tra mặt hàng sắp hết và đề xuất xử lý.", "chain": ["product-pricing-inventory", "business-analyst", "sales-manager"], "workflow": "daily-ceo-report", "approval": False, "why": "Chỉ phân tích/cảnh báo nội bộ", "draft": "Cảnh báo nội bộ: đối chiếu tồn kho ITG, đơn đang chờ và tốc độ bán; chưa cam kết với khách khi chưa có số tồn xác thực."},
+    {"id": "dat-lai", "name": "Khách đặt lại đơn cũ", "channel": "Zalo", "message": "Cho mình đặt lại giống đơn lần trước.", "chain": ["customer-care-retention", "order-payment-coordinator", "product-pricing-inventory"], "workflow": "order-payment-tracking", "approval": True, "why": "Tạo đơn/cam kết giao hàng cần người xác nhận", "draft": "Dạ em kiểm tra đơn lần trước, giá và tồn kho hiện tại rồi gửi anh/chị xác nhận lại trước khi tạo đơn ạ."},
+    {"id": "chua-thanh-toan", "name": "Khách chưa thanh toán", "channel": "Nội bộ", "message": "Khách quá hạn thanh toán, nhắc thế nào?", "chain": ["order-payment-coordinator", "customer-care-retention", "ceo-orchestrator"], "workflow": "order-payment-tracking", "approval": True, "why": "Nhắc nợ/gửi tin ra ngoài cần duyệt; không tự xác nhận đã thanh toán", "draft": "Nháp nhắc thanh toán lịch sự kèm số đơn/số tiền/hạn; chờ người duyệt và đối chiếu sao kê trước khi gửi."},
+    {"id": "ceo-bao-cao", "name": "CEO xem báo cáo doanh thu ngày", "channel": "Nội bộ", "message": "Báo cáo doanh thu, đơn, khách mới hôm nay.", "chain": ["business-analyst", "sales-manager", "order-payment-coordinator", "ceo-orchestrator"], "workflow": "daily-ceo-report", "approval": False, "why": "Báo cáo nội bộ admin", "draft": "Tổng hợp từ orders_analytics_cache/CRM: doanh thu, số đơn, khách, bất thường và việc cần duyệt. Thiếu dữ kiện ghi [CẦN DỮ LIỆU]."},
+]
+
+SENSITIVE = ["giá", "chiết khấu", "giảm", "báo giá", "thanh toán", "công nợ", "hoàn tiền", "gửi tin", "hàng loạt", "tồn kho", "giao hàng", "xóa", "đại lý"]
+
+_ready = False
+
+
+def _ensure():
+    global _ready
+    if _ready:
+        return
+    execute("""CREATE TABLE IF NOT EXISTS ai_studio_share_policy (
+        id INTEGER PRIMARY KEY DEFAULT 1,
+        draft_roles_json TEXT NOT NULL DEFAULT '[]',
+        draft_departments_json TEXT NOT NULL DEFAULT '[]',
+        updated_by TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    execute("""CREATE TABLE IF NOT EXISTS ai_studio_audit (
+        id SERIAL PRIMARY KEY, user_code TEXT NOT NULL, action TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    _ready = True
+
+
+def _require_admin(
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    user = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
+    if user.get("user_role") != "admin":
+        raise HTTPException(status_code=403, detail="AI Business Studio chỉ admin")
+    return user
+
+
+def _audit(user, action, detail=""):
+    try:
+        _ensure()
+        execute("INSERT INTO ai_studio_audit(user_code,action,detail) VALUES(:c,:a,:d)",
+                {"c": user.get("user_code", ""), "a": action, "d": str(detail)[:500]})
+    except Exception:
+        pass
+
+
+def _safe_count(sql):
+    try:
+        row = fetchone(sql) or {}
+        return row
+    except Exception:
+        return {}
+
+
+def _policy():
+    _ensure()
+    row = fetchone("SELECT draft_roles_json, draft_departments_json, updated_by FROM ai_studio_share_policy WHERE id=1") or {}
+    def loads(v):
+        try:
+            return json.loads(v or "[]")
+        except Exception:
+            return []
+    return {
+        "effective_mode": "admin_only",
+        "draft_roles": loads(row.get("draft_roles_json")),
+        "draft_departments": loads(row.get("draft_departments_json")),
+        "updated_by": row.get("updated_by", ""),
+        "note": "Bản nháp share role/phòng ban, chưa có hiệu lực. Hiện chỉ admin.",
+    }
+
+
+def _crm_evidence():
+    """CRM thật: khách lấy từ orders cache (nguồn CRM dùng chung), meta/deal là lớp bổ sung."""
+    row=_safe_count("""SELECT
+      (SELECT COUNT(DISTINCT ma_kh) FROM orders_analytics_cache WHERE ma_kh<>'') AS crm_customers,
+      (SELECT COUNT(*) FROM crm_customers_meta) AS crm_profiles,
+      (SELECT COUNT(*) FROM crm_deals) AS crm_deals,
+      (SELECT COUNT(*) FROM crm_customer_activities) AS crm_activities,
+      (SELECT COUNT(*) FROM crm_customer_activities WHERE activity_type='task' AND is_done=false) AS crm_open_tasks,
+      (SELECT COUNT(DISTINCT ma_kh) FROM crm_customer_activities) AS crm_activity_customers,
+      (SELECT COUNT(*) FROM crm_message_templates) AS crm_templates""")
+    return {k:int(v or 0) for k,v in row.items()}
+
+
+_inv_cache={"at":0,"data":None}
+def _inventory(ma_vts=None):
+    """Ton kho ITG that tu cdvt13 qua Sales Bot API (read-only, cache 10 phut)."""
+    key=",".join(sorted(set(ma_vts or [])))
+    if _inv_cache["data"] and _inv_cache.get("key")==key and time.time()-_inv_cache["at"]<600:
+        return _inv_cache["data"]
+    try:
+        base=os.getenv("SALES_BOT_API_URL","http://host.docker.internal:3107").rstrip("/")
+        api_key=os.getenv("SALES_BOT_API_KEY") or os.getenv("N8N_ORDER_KEY") or ""
+        if not api_key:
+            return {}
+        import httpx
+        r=httpx.get(f"{base}/api/zalo-personal/inventory",params={"ma_vt":key} if key else {},
+                    headers={"X-Bot-Key":api_key},timeout=12)
+        data=r.json() if r.status_code==200 else {}
+        if data.get("success"):
+            _inv_cache.update(at=time.time(),data=data,key=key)
+            return data
+    except Exception:
+        pass
+    return {}
+
+SELLABLE_KHO=("KHOTP","KHOTAM","KHOTMDT")
+def _inventory_text(inv):
+    items=(inv or {}).get("items") or []
+    if not items:
+        return "tồn kho [CẦN DỮ LIỆU: chưa đọc được cdvt13]"
+    by={}
+    for it in items:
+        by.setdefault(it.get("ma_vt"),[]).append(it)
+    parts=[]
+    for ma,rows in by.items():
+        name=rows[0].get("ten_vt") or ma; dvt=rows[0].get("dvt") or ""
+        kho="; ".join(f"{(r.get('ten_kho') or r.get('ma_kho')).strip()} {_fmt_qty(r.get('ton'))}" for r in rows if float(r.get("ton") or 0)!=0)
+        sellable=sum(float(r.get("ton") or 0) for r in rows if r.get("ma_kho") in SELLABLE_KHO)
+        parts.append(f"{name} ({ma}): tồn bán được (Thành phẩm+Tạm+TMĐT) {_fmt_qty(sellable)} {dvt}" + (f" [{kho}]" if kho else " [các kho 0]"))
+    upd=max((str(it.get("updated_at") or "")[:10] for it in items),default="")
+    return "tồn ITG cdvt13: " + " · ".join(parts) + (f" (cập nhật {_dmy(upd)})" if upd else "")
+
+_real_cache={"at":0,"data":None}
+def _real_case():
+    """Case thật: khách có việc CRM đang mở + đơn ITG gần nhất + dòng hàng ct96ct qua Sales API."""
+    if _real_cache["data"] and time.time()-_real_cache["at"]<600:
+        return _real_cache["data"]
+    try:
+        act=fetchone("""SELECT ma_kh,content,due_date::text AS due_date,created_at::text AS created_at
+          FROM crm_customer_activities WHERE activity_type='task' AND is_done=false
+          ORDER BY due_date,id LIMIT 1""") or {}
+        ma=act.get("ma_kh") or ""
+        cust=fetchone("""SELECT ma_kh,MAX(ten_kh) ten_kh,COUNT(*) orders,COALESCE(SUM(tong_tien_sau_thue),0) revenue,
+          MAX(order_date)::text last_order_date FROM orders_analytics_cache WHERE ma_kh=:ma GROUP BY ma_kh""",{"ma":ma}) or {}
+        order=fetchone("""SELECT so_ct,order_date::text order_date,tong_so_luong,tong_tien_sau_thue,da_xuat
+          FROM orders_analytics_cache WHERE ma_kh=:ma ORDER BY order_date DESC,so_ct DESC LIMIT 1""",{"ma":ma}) or {}
+        lines=[]
+        base=os.getenv("SALES_BOT_API_URL","http://host.docker.internal:3107").rstrip("/")
+        key=os.getenv("SALES_BOT_API_KEY") or os.getenv("N8N_ORDER_KEY") or ""
+        if key and order.get("so_ct"):
+            import httpx
+            r=httpx.get(f"{base}/api/zalo-personal/orders/{order['so_ct']}",headers={"X-Bot-Key":key},timeout=12)
+            detail=(r.json().get("order") or {}) if r.status_code==200 else {}
+            for it in detail.get("chi_tiet") or []:
+                qty=float(it.get("so_luong") or 0); amount=float(it.get("tien_truoc_thue") or it.get("thanh_tien") or 0)
+                lines.append({"ma_vt":it.get("ma_vt"),"ten_vt":it.get("ten_vt"),"dvt":it.get("dvt"),
+                  "so_luong":qty,"don_gia_truoc_thue":round(amount/qty) if qty and amount else 0,
+                  "thanh_tien_truoc_thue":amount,"thue_suat":it.get("thue_suat"),"ma_kho":it.get("ma_kho")})
+        inv=_inventory([x["ma_vt"] for x in lines if x.get("ma_vt")])
+        data={"customer":{**cust,"revenue":float(cust.get("revenue") or 0)},"crm_activity":act,
+          "order":{**order,"tong_tien_sau_thue":float(order.get("tong_tien_sau_thue") or 0)},"lines":lines,
+          "inventory":inv,
+          "source":"CRM crm_customer_activities + ITG orders_analytics_cache + Sales Bot API ct96ct/dmvt + tồn cdvt13",
+          "note":"Đơn giá là giá dòng hàng đơn thật gần nhất, chưa phải bảng giá sỉ chính sách; tồn kho đọc thật từ ITG cdvt13 theo kho/lô."}
+        if lines:
+            _real_cache.update(at=time.time(),data=data)
+        return data
+    except Exception:
+        return {"customer":{},"crm_activity":{},"order":{},"lines":[],"source":"[CẦN DỮ LIỆU] không đọc được case thật","note":"Không bịa sản phẩm/số lượng."}
+
+def _fmt_qty(v):
+    return f"{float(v or 0):,.0f}".replace(",",".")
+def _dmy(v):
+    t=str(v or "")[:10]
+    return f"{t[8:10]}/{t[5:7]}/{t[:4]}" if len(t)==10 and t[4]=="-" else t
+def _fmt_money(v):
+    return f"{float(v or 0):,.0f}".replace(",",".")+" đ"
+
+def _sales_get(path, params=None):
+    """Doc Sales Bot API (ITG that, read-only). Tra {} khi loi, khong bia."""
+    try:
+        base=os.getenv("SALES_BOT_API_URL","http://host.docker.internal:3107").rstrip("/")
+        key=os.getenv("SALES_BOT_API_KEY") or os.getenv("N8N_ORDER_KEY") or ""
+        if not key:
+            return {}
+        import httpx
+        r=httpx.get(f"{base}{path}",params=params or {},headers={"X-Bot-Key":key},timeout=15)
+        return r.json() if r.status_code==200 else {}
+    except Exception:
+        return {}
+
+def _order_lines(so_ct):
+    detail=(_sales_get(f"/api/zalo-personal/orders/{so_ct}").get("order") or {})
+    lines=[]
+    for it in detail.get("chi_tiet") or []:
+        qty=float(it.get("so_luong") or 0); amount=float(it.get("tien_truoc_thue") or it.get("thanh_tien") or 0)
+        lines.append({"ma_vt":it.get("ma_vt"),"ten_vt":it.get("ten_vt"),"dvt":it.get("dvt"),
+          "so_luong":qty,"don_gia_truoc_thue":round(amount/qty) if qty and amount else 0,
+          "thanh_tien_truoc_thue":amount,"ma_kho":it.get("ma_kho")})
+    return lines
+
+def _lines_text(lines):
+    paid=[x for x in lines if x.get("thanh_tien_truoc_thue")]
+    return "; ".join(f"{x['ten_vt']} ({x['ma_vt']}) {_fmt_qty(x['so_luong'])} {x['dvt']} × {_fmt_money(x['don_gia_truoc_thue'])}/{x['dvt']} chưa thuế" for x in paid)
+
+def _inv_for_lines(lines):
+    return _inventory([x["ma_vt"] for x in lines if x.get("ma_vt")])
+
+def _inv_cover_text(lines, inv):
+    """So ton KHOTP voi so luong don: du/thieu tung dong hang."""
+    items=(inv or {}).get("items") or []
+    out=[]
+    for x in lines:
+        if not x.get("thanh_tien_truoc_thue"):
+            continue
+        ton=sum(float(i.get("ton") or 0) for i in items if i.get("ma_vt")==x.get("ma_vt") and i.get("ma_kho") in SELLABLE_KHO)
+        need=float(x.get("so_luong") or 0)
+        out.append(f"{x['ten_vt']}: cần {_fmt_qty(need)} {x['dvt']}, tồn bán được {_fmt_qty(ton)} {x['dvt']} → {'ĐỦ' if ton>=need else 'THIẾU '+_fmt_qty(need-ton)+' '+str(x['dvt'])}")
+    return " · ".join(out)
+
+def _customer_stats(ma):
+    c=fetchone("""SELECT ma_kh,MAX(ten_kh) ten_kh,COUNT(*) orders,COALESCE(SUM(tong_tien_sau_thue),0) revenue,
+      MIN(order_date)::text first_order,MAX(order_date)::text last_order_date,
+      COUNT(*) FILTER (WHERE da_xuat=false) unshipped
+      FROM orders_analytics_cache WHERE ma_kh=:ma GROUP BY ma_kh""",{"ma":ma}) or {}
+    if c:
+        c["revenue"]=float(c.get("revenue") or 0)
+    return c
+
+def _latest_order(ma):
+    o=fetchone("""SELECT so_ct,order_date::text order_date,tong_so_luong,tong_tien_sau_thue,da_xuat,status_text
+      FROM orders_analytics_cache WHERE ma_kh=:ma ORDER BY order_date DESC,so_ct DESC LIMIT 1""",{"ma":ma}) or {}
+    if o:
+        o["tong_tien_sau_thue"]=float(o.get("tong_tien_sau_thue") or 0)
+    return o
+
+def _case_base(cid,name,channel,message,chain,workflow,approval,why,draft,facts,proposals,missing,risk,options=None):
+    return {"id":cid,"name":name,"channel":channel,"message":message,"chain":chain,"workflow":workflow,
+      "approval":approval,"why":why,"draft":draft,"facts":facts,"proposals":proposals,
+      "missing_data":missing,"risk":risk,"options":options,"real":True}
+
+_wq_cache={"at":0,"data":None}
+def _work_queue():
+    """Viec that can xu ly: CRM mo, don chua xuat, ton sap het, khach ngu, don 0d, bao cao ngay."""
+    if _wq_cache["data"] and time.time()-_wq_cache["at"]<600:
+        return _wq_cache["data"]
+    cases=[]
+    try:
+        # 1) Viec CRM dang mo (khach tre chu ky) -> dat lai/bao gia theo don that
+        tasks=fetchall("""SELECT ma_kh,content,due_date::text due_date FROM crm_customer_activities
+          WHERE activity_type='task' AND is_done=false ORDER BY due_date,id LIMIT 3""") or []
+        for t in tasks:
+            ma=t.get("ma_kh"); cust=_customer_stats(ma); order=_latest_order(ma)
+            if not cust or not order:
+                continue
+            lines=_order_lines(order.get("so_ct")); inv=_inv_for_lines(lines)
+            lt=_lines_text(lines); cover=_inv_cover_text(lines,inv)
+            name=cust.get("ten_kh") or ma
+            facts=[f"Khách: {name} ({ma}) · {cust.get('orders')} đơn trong cửa sổ cache · {_fmt_money(cust.get('revenue'))} · đơn cuối {_dmy(cust.get('last_order_date'))}",
+                   f"Việc CRM đang mở: {t.get('content')} · hạn {_dmy(t.get('due_date'))}",
+                   f"Đơn thật gần nhất: {order.get('so_ct')} ngày {_dmy(order.get('order_date'))} · {_fmt_money(order.get('tong_tien_sau_thue'))} sau thuế · {'đã xuất' if order.get('da_xuat') else 'CHƯA XUẤT'}",
+                   f"Dòng hàng thật: {lt or '[CẦN DỮ LIỆU: chưa đọc được ct96ct]'}",
+                   f"Tồn kho thật: {_inventory_text(inv)}",
+                   f"Đối chiếu tồn với nhu cầu đặt lại: {cover or '[CẦN DỮ LIỆU]'}",
+                   "Nguồn: CRM crm_customer_activities + ITG orders_analytics_cache + ct96ct/dmvt + tồn cdvt13. Giá là giá dòng hàng đơn gần nhất, chưa phải bảng giá chính sách."]
+            cases.append(_case_base(
+              f"crm-{ma}",f"CRM trễ chu kỳ: {name}","CRM",
+              f"Việc CRM đang mở: {t.get('content')} (hạn {_dmy(t.get('due_date'))}). Xử lý đặt lại/báo giá theo đơn thật {order.get('so_ct')}.",
+              ["customer-care-retention","sales-consultant","product-pricing-inventory","ceo-orchestrator"],
+              "order-payment-tracking",True,
+              "Liên hệ khách/báo giá chính thức cần anh duyệt nội dung và giá",
+              f"Nháp gửi {name}: hỏi giữ nguyên dòng hàng đơn {order.get('so_ct')} ({lt}) hay đổi số lượng, xác nhận địa chỉ/lịch giao. Chưa gửi khi chưa duyệt.",
+              facts,
+              {"customer-care-retention":f"Việc CRM hạn {_dmy(t.get('due_date'))} đã tới/quá hạn: ưu tiên liên hệ {name} hôm nay, ghi kết quả vào CRM sau khi anh duyệt nội dung.",
+               "sales-consultant":f"Hỏi khách giữ nguyên {lt} hay đổi số lượng; hỏi địa chỉ + ngày cần hàng. Không tự thêm sản phẩm/số lượng ngoài đơn {order.get('so_ct')}.",
+               "product-pricing-inventory":f"{cover}. Giá tham chiếu là giá dòng hàng đơn gần nhất; kiểm tra bảng giá chính sách + phí giao trước khi báo chính thức, không hứa vượt tồn bán được.",
+               "ceo-orchestrator":f"Khách {cust.get('orders')} đơn/{_fmt_money(cust.get('revenue'))} trong cửa sổ cache. Chỉ duyệt nháp liên hệ; báo giá chính thức trình lại khi đủ giá chính sách, phí giao, công nợ."},
+              ["Bảng giá chính sách hiện hành","Phí giao + lịch giao","Công nợ hiện tại của khách (chưa có nguồn công nợ trong Studio)"],
+              "Báo giá theo giá đơn cũ khi giá chính sách đã đổi, hoặc hứa hàng vượt tồn Kho Thành phẩm, sẽ vỡ đơn/mất uy tín."))
+        # 2) Don chua xuat gia tri lon nhat + cu nhat co gia tri
+        un=fetchall("""SELECT so_ct,order_date::text order_date,ma_kh,ten_kh,tong_tien_sau_thue,status_text
+          FROM orders_analytics_cache WHERE da_xuat=false AND tong_tien_sau_thue>0
+          ORDER BY tong_tien_sau_thue DESC LIMIT 1""") or []
+        un_old=fetchall("""SELECT so_ct,order_date::text order_date,ma_kh,ten_kh,tong_tien_sau_thue,status_text
+          FROM orders_analytics_cache WHERE da_xuat=false AND tong_tien_sau_thue>0
+          ORDER BY order_date,so_ct LIMIT 1""") or []
+        seen=set()
+        for o in un+un_old:
+            if o.get("so_ct") in seen:
+                continue
+            seen.add(o.get("so_ct"))
+            lines=_order_lines(o.get("so_ct")); inv=_inv_for_lines(lines)
+            lt=_lines_text(lines); cover=_inv_cover_text(lines,inv)
+            cust=_customer_stats(o.get("ma_kh"))
+            facts=[f"Đơn chưa xuất: {o.get('so_ct')} ngày {_dmy(o.get('order_date'))} · {o.get('ten_kh')} ({o.get('ma_kh')}) · {_fmt_money(o.get('tong_tien_sau_thue'))} · trạng thái {o.get('status_text')}",
+                   f"Dòng hàng thật: {lt or '[CẦN DỮ LIỆU: chưa đọc được ct96ct]'}",
+                   f"Tồn kho thật: {_inventory_text(inv)}",
+                   f"Đối chiếu tồn với đơn: {cover or '[CẦN DỮ LIỆU]'}",
+                   f"Khách trong cửa sổ cache: {cust.get('orders')} đơn · {_fmt_money(cust.get('revenue'))} · đơn cuối {_dmy(cust.get('last_order_date'))}",
+                   "Nguồn: ITG orders_analytics_cache (da_xuat=false) + ct96ct + tồn cdvt13. Tồn chưa trừ các đơn chờ xuất khác."]
+            cases.append(_case_base(
+              f"unshipped-{o.get('so_ct')}",f"Đơn chưa xuất {o.get('so_ct')} · {_fmt_money(o.get('tong_tien_sau_thue'))}","Vận hành",
+              f"Đơn {o.get('so_ct')} của {o.get('ten_kh')} ngày {_dmy(o.get('order_date'))} chưa xuất, trị giá {_fmt_money(o.get('tong_tien_sau_thue'))}. Kiểm tra tồn và đề xuất xử lý.",
+              ["order-payment-coordinator","product-pricing-inventory","business-analyst","ceo-orchestrator"],
+              "order-payment-tracking",True,
+              "Cam kết lịch giao/ưu tiên xuất kho cần anh duyệt",
+              f"Đề xuất: kiểm tra kho xác nhận {cover or 'tồn từng dòng'}, chốt lịch xuất đơn {o.get('so_ct')} rồi mới thông báo khách {o.get('ten_kh')}. Chưa cam kết ngày giao.",
+              facts,
+              {"order-payment-coordinator":f"Đơn {o.get('so_ct')} chờ từ {_dmy(o.get('order_date'))}: hỏi kho lý do chưa xuất (thiếu hàng/chờ xe/chờ thanh toán), ghi rõ nguyên nhân trước khi hứa khách.",
+               "product-pricing-inventory":f"{cover}. Nếu thiếu: đề xuất chuyển kho/nhập bù/giao từng phần, nêu rõ số thiếu từng dòng.",
+               "business-analyst":f"Đơn {_fmt_money(o.get('tong_tien_sau_thue'))} nằm trong nhóm chưa xuất; theo dõi tuổi đơn từ {_dmy(o.get('order_date'))} để tránh tồn đọng doanh thu.",
+               "ceo-orchestrator":"Chỉ duyệt lịch giao khi kho xác nhận đủ hàng và xe; nếu thiếu hàng, duyệt phương án giao từng phần hoặc ngày hẹn mới có căn cứ."},
+              ["Lý do chưa xuất từ kho","Lịch xe/giao hàng","Tình trạng thanh toán/công nợ của đơn"],
+              "Hứa ngày giao khi tồn chưa đủ hoặc chưa có xe sẽ vỡ cam kết với khách."))
+        # 3) Ton sap het theo toc do ban 90 ngay (top ban chay)
+        sales=_sales_get("/api/zalo-personal/products/sales",{"days":90,"limit":30,"sort":"revenue"})
+        rows=sales.get("rows") or []
+        if rows:
+            inv=_inventory([r.get("ma_vt") for r in rows if r.get("ma_vt")])
+            items=(inv or {}).get("items") or []
+            scored=[]
+            for r in rows:
+                qty90=float(r.get("qty") or 0)
+                if qty90<=0:
+                    continue
+                ton=sum(float(i.get("ton") or 0) for i in items if i.get("ma_vt")==r.get("ma_vt") and i.get("ma_kho") in SELLABLE_KHO)
+                cover_days=ton/(qty90/90)
+                scored.append((cover_days,r,ton))
+            scored.sort(key=lambda x:x[0])
+            low=scored[:5]
+            if low:
+                facts=[f"{r.get('ten_vt')} ({r.get('ma_vt')}): tồn bán được {_fmt_qty(ton)} {r.get('dvt') or ''} · bán 90 ngày {_fmt_qty(r.get('qty'))} {r.get('dvt') or ''} ({_fmt_money(r.get('revenue'))}) · đủ khoảng {cover_days:.0f} ngày theo tốc độ bán" for cover_days,r,ton in low]
+                facts.append("Nguồn: tồn ITG cdvt13 (bán được = Thành phẩm+Tạm+TMĐT, loại Tái Chế/Mẫu) + bán hàng ct96ct/ph96 90 ngày qua Sales Bot API. Chưa trừ đơn chờ xuất, chưa có ngưỡng tồn tối thiểu chính thức.")
+                worst=low[0]
+                cases.append(_case_base(
+                  "low-stock-real","Tồn sắp hết theo tốc độ bán thật","Nội bộ",
+                  f"Kiểm tra {len(low)} mặt hàng bán chạy có số ngày tồn thấp nhất và đề xuất nhập bù/chuyển kho.",
+                  ["product-pricing-inventory","business-analyst","sales-manager","ceo-orchestrator"],
+                  "daily-ceo-report",False,"Chỉ cảnh báo/đề xuất nội bộ, chưa cam kết với khách",
+                  f"Cảnh báo nội bộ: {worst[1].get('ten_vt')} chỉ còn khoảng {worst[0]:.0f} ngày tồn. Đề xuất kiểm tra nhập bù/chuyển kho trước khi đội bán hứa hàng.",
+                  facts,
+                  {"product-pricing-inventory":"Đối chiếu tồn các kho khác ngoài Kho Thành phẩm, đề xuất chuyển kho nếu còn hàng; mặt hàng dưới 14 ngày tồn ưu tiên nhập bù.",
+                   "business-analyst":"Xếp ưu tiên theo doanh thu 90 ngày × số ngày tồn còn lại; mặt hàng doanh thu cao mà tồn thấp xử lý trước.",
+                   "sales-manager":"Cảnh báo đội bán tạm ngừng hứa giao ngay các mặt hàng tồn thấp, gợi ý sản phẩm thay thế cùng nhóm.",
+                   "ceo-orchestrator":"Ghi nhận cảnh báo nội bộ; quyết định nhập bù cần thêm lead time nhà cung cấp và ngưỡng tồn chính thức."},
+                  ["Ngưỡng tồn tối thiểu chính thức theo mặt hàng","Lead time nhập hàng","Đơn chờ xuất sẽ trừ vào tồn"],
+                  "Tốc độ bán 90 ngày là trung bình, mùa vụ/đơn lớn bất thường có thể làm hết hàng nhanh hơn dự báo."))
+        # 4) Khach ngu trong cua so cache
+        dorm=fetchall("""SELECT ma_kh,MAX(ten_kh) ten_kh,COUNT(*) orders,COALESCE(SUM(tong_tien_sau_thue),0) revenue,
+          MAX(order_date)::text last_order FROM orders_analytics_cache GROUP BY ma_kh
+          HAVING MAX(order_date) <= (SELECT MAX(order_date)-4 FROM orders_analytics_cache)
+          ORDER BY revenue DESC LIMIT 5""") or []
+        dorm_count=_safe_count("""SELECT COUNT(*) n FROM (SELECT ma_kh FROM orders_analytics_cache GROUP BY ma_kh
+          HAVING MAX(order_date) <= (SELECT MAX(order_date)-4 FROM orders_analytics_cache)) t""")
+        if dorm:
+            facts=[f"{d.get('ten_kh')} ({d.get('ma_kh')}): {d.get('orders')} đơn · {_fmt_money(d.get('revenue'))} · đơn cuối {_dmy(d.get('last_order'))}" for d in dorm]
+            facts.insert(0,f"Tổng {dorm_count.get('n')} khách không có đơn trong 5 ngày cuối cửa sổ cache (cửa sổ chỉ 09/12/2026 → 18/12/2026, cần lịch sử dài hơn để kết luận ngừng mua).")
+            facts.append("Nguồn: ITG orders_analytics_cache. Đây là tín hiệu chăm sóc, chưa phải kết luận khách bỏ mua.")
+            cases.append(_case_base(
+              "dormant-real",f"Khách chưa mua lại: {dorm_count.get('n')} khách cần chăm","CRM",
+              "Danh sách khách doanh thu cao chưa có đơn ở cuối cửa sổ cache, đề xuất chăm sóc/nhắc mua lại.",
+              ["sales-manager","customer-care-retention","business-analyst","ceo-orchestrator"],
+              "lead-qualification-assignment",True,"Gửi tin chăm sóc ra ngoài cần anh duyệt nội dung/danh sách",
+              "Nháp chăm sóc theo từng khách trong danh sách, hỏi nhu cầu đợt tới và sản phẩm hay mua; chưa gửi khi chưa duyệt.",
+              facts,
+              {"sales-manager":"Chia danh sách cho phụ trách theo khách, đặt hạn liên hệ và ghi kết quả CRM; ưu tiên khách doanh thu cao đơn cuối xa nhất.",
+               "customer-care-retention":"Soạn nháp hỏi thăm theo lịch sử mua của từng khách, không gửi hàng loạt một nội dung chung.",
+               "business-analyst":"Lưu ý cửa sổ cache chỉ 10 ngày: đối chiếu lịch sử dài hơn từ ITG trước khi gắn nhãn khách ngừng mua.",
+               "ceo-orchestrator":"Chỉ duyệt danh sách + nội dung nháp; chưa duyệt gửi hàng loạt."},
+              ["Lịch sử mua dài hơn cửa sổ cache","Người phụ trách từng khách","Nội dung chăm sóc được duyệt"],
+              "Nhắn chăm sóc khi khách vừa mua ngoài cửa sổ cache hoặc sai người phụ trách gây phiền và trùng việc."))
+        # 5) Don doanh thu 0d bat thuong
+        zero=fetchall("""SELECT so_ct,order_date::text order_date,ma_kh,ten_kh,tong_so_luong,status_text
+          FROM orders_analytics_cache WHERE tong_tien_sau_thue=0 ORDER BY order_date DESC LIMIT 5""") or []
+        zc=_safe_count("SELECT COUNT(*) n FROM orders_analytics_cache WHERE tong_tien_sau_thue=0")
+        if zero:
+            facts=[f"{z.get('so_ct')} ngày {_dmy(z.get('order_date'))} · {z.get('ten_kh')} ({z.get('ma_kh')}) · {_fmt_qty(z.get('tong_so_luong'))} đơn vị · {z.get('status_text')}" for z in zero]
+            facts.insert(0,f"Tổng {zc.get('n')} đơn doanh thu 0 đ trong cửa sổ cache, cần phân loại: hàng mẫu/khuyến mãi/đơn hủy/thiếu giá.")
+            facts.append("Nguồn: ITG orders_analytics_cache tong_tien_sau_thue=0.")
+            cases.append(_case_base(
+              "zero-revenue-real",f"Bất thường: {zc.get('n')} đơn doanh thu 0 đ","Nội bộ",
+              "Phân loại đơn 0 đ và đề xuất làm sạch báo cáo doanh thu.",
+              ["business-analyst","order-payment-coordinator","ceo-orchestrator"],
+              "daily-ceo-report",False,"Phân tích nội bộ, không sửa dữ liệu gốc",
+              "Báo cáo nội bộ: tách đơn 0 đ khỏi KPI doanh thu, gắn lý do từng nhóm trước khi dùng số cho quyết định.",
+              facts,
+              {"business-analyst":"Phân nhóm đơn 0 đ theo trạng thái/khách, tính tỷ trọng trên tổng đơn và ảnh hưởng tới giá trị đơn trung bình.",
+               "order-payment-coordinator":"Đối chiếu vài đơn mẫu với chứng từ gốc để xác nhận hàng mẫu/khuyến mãi hay thiếu giá.",
+               "ceo-orchestrator":"Ghi nhận bất thường; không dùng giá trị đơn trung bình chưa loại đơn 0 đ để quyết định giá."},
+              ["Lý do 0 đ theo chứng từ gốc","Quy tắc loại trừ KPI được duyệt"],
+              "Loại đơn 0 đ sai nhóm sẽ làm sai KPI và che mất lỗi nhập giá."))
+        # 6) Bao cao ngay gan nhat trong cache vs ngay truoc
+        days=fetchall("""SELECT order_date::text d,COUNT(*) orders,COUNT(DISTINCT ma_kh) customers,
+          COALESCE(SUM(tong_tien_sau_thue),0) revenue FROM orders_analytics_cache
+          GROUP BY order_date ORDER BY order_date DESC LIMIT 2""") or []
+        if len(days)>=2:
+            a,b=days[0],days[1]
+            def pct(x,y):
+                return f"{(float(x)-float(y))/float(y)*100:+.1f}%" if float(y or 0) else "—"
+            facts=[f"Ngày {_dmy(a.get('d'))}: {a.get('orders')} đơn · {a.get('customers')} khách · {_fmt_money(a.get('revenue'))}",
+                   f"Ngày {_dmy(b.get('d'))}: {b.get('orders')} đơn · {b.get('customers')} khách · {_fmt_money(b.get('revenue'))}",
+                   f"Thay đổi: đơn {pct(a.get('orders'),b.get('orders'))} · doanh thu {pct(a.get('revenue'),b.get('revenue'))}",
+                   "Nguồn: ITG orders_analytics_cache. Cache đồng bộ cuối 18/12/2026, chưa có đơn 19–20/12/2026 trong Studio."]
+            cases.append(_case_base(
+              "ceo-report-real",f"Báo cáo ngày {_dmy(a.get('d'))} (số thật cache)","Nội bộ",
+              f"Báo cáo doanh thu/đơn/khách ngày {_dmy(a.get('d'))} so với {_dmy(b.get('d'))}.",
+              ["business-analyst","sales-manager","order-payment-coordinator","ceo-orchestrator"],
+              "daily-ceo-report",False,"Báo cáo nội bộ admin",
+              f"Ngày {_dmy(a.get('d'))}: {a.get('orders')} đơn, {_fmt_money(a.get('revenue'))} ({pct(a.get('revenue'),b.get('revenue'))} so với ngày trước). Việc cần xử lý nằm ở các case CRM/đơn chưa xuất/tồn thấp.",
+              facts,
+              {"business-analyst":f"Doanh thu {_dmy(a.get('d'))} {_fmt_money(a.get('revenue'))}, {pct(a.get('revenue'),b.get('revenue'))} so với {_dmy(b.get('d'))}; nêu rõ cache thiếu ngày 19–20/12/2026.",
+               "sales-manager":"Pipeline thật: việc CRM đang mở và khách chưa mua lại ở các case riêng, không báo lead chung chung.",
+               "order-payment-coordinator":"Đơn chưa xuất giá trị lớn/cũ nhất đã tách thành case riêng để xử lý, kèm tồn đối chiếu.",
+               "ceo-orchestrator":"Chốt 3 việc: xử lý CRM trễ chu kỳ, đơn chưa xuất, tồn thấp; số ngày mới nhất trong cache là 18/12/2026."},
+              ["Đơn 19–20/12/2026 chưa đồng bộ vào cache","Công nợ quá hạn chưa có nguồn"],
+              "Quyết định trên cache cũ 2 ngày có thể chậm hơn diễn biến thật."))
+    except Exception:
+        pass
+    if cases:
+        _wq_cache.update(at=time.time(),data=cases)
+    return cases
+
+
+def _real_scenarios():
+    """Viec that truoc; mo phong chung chi khi khong doc duoc du lieu that."""
+    cases=_work_queue()
+    if cases:
+        return cases
+    rc=_real_case()
+    out=[]
+    for sc0 in SCENARIOS:
+        sc=dict(sc0); sc["facts"]=["[CẦN DỮ LIỆU] Chưa đọc được việc thật từ ITG/CRM lúc này — đây là mô phỏng quy trình, không phải số thật."]; sc["real"]=False
+        out.append(sc)
+    return out
+
+def _evidence():
+    """Số liệu thật từ cache ITG/CRM kèm nguồn + thời điểm, cho hồ sơ duyệt."""
+    agg = _safe_count("""SELECT COUNT(*) AS orders, COUNT(DISTINCT ma_kh) AS customers,
+        COALESCE(SUM(tong_tien_sau_thue),0) AS revenue,
+        MIN(order_date)::text AS window_from, MAX(order_date)::text AS latest_order_date,
+        MAX(synced_at)::text AS synced_at,
+        COUNT(*) FILTER (WHERE tong_tien_sau_thue=0) AS zero_revenue_orders,
+        COUNT(*) FILTER (WHERE da_xuat=false) AS unshipped_orders,
+        COALESCE(SUM(tong_tien_sau_thue) FILTER (WHERE da_xuat=false),0) AS unshipped_revenue
+        FROM orders_analytics_cache""")
+    crm = _crm_evidence(); deals = {}
+    top = []
+    try:
+        top = fetchall("""SELECT ma_kh, MAX(ten_kh) AS ten_kh, COUNT(*) AS orders,
+            COALESCE(SUM(tong_tien_sau_thue),0) AS revenue FROM orders_analytics_cache
+            GROUP BY ma_kh ORDER BY revenue DESC LIMIT 5""")
+    except Exception:
+        top = []
+    orders = int(agg.get("orders") or 0); revenue = float(agg.get("revenue") or 0)
+    vn = timezone(timedelta(hours=7))
+    agg["revenue"] = revenue; agg["unshipped_revenue"] = float(agg.get("unshipped_revenue") or 0)
+    for c in top: c["revenue"] = float(c.get("revenue") or 0)
+    inv=_inventory([x["ma_vt"] for x in (_real_case().get("lines") or []) if x.get("ma_vt")])
+    return {**agg, **crm, "real_case": _real_case(), "top_customers": top, "inventory": inv,
+            "avg_order_value": round(revenue / orders) if orders else 0,
+            "source": "ITG orders_analytics_cache + CRM thật (khách từ cache; meta/deal/activity riêng)",
+            "generated_at": datetime.now(vn).strftime("%d/%m/%Y %H:%M")}
+
+MISSING = {
+    "zalo-hoi-gia": ["Sản phẩm/quy cách khách hỏi", "Khu vực giao + số lượng", "Bảng giá sỉ chính sách", "Tồn kho"],
+    "dai-ly-lon": ["Sản lượng tháng cam kết", "Khu vực độc quyền", "Chính sách đại lý/chiết khấu", "Điều kiện thanh toán"],
+    "phan-doi-gia": ["Giá đối thủ + quy cách kèm theo", "Biên giá sàn chính sách", "Số lượng khách dự kiến"],
+    "bao-gia": ["Phí giao", "Hiệu lực báo giá", "Bảng giá sỉ chính sách"],
+    "sap-het-hang": ["Ngưỡng tồn tối thiểu theo mặt hàng", "Tốc độ bán để dự báo ngày hết"],
+    "dat-lai": ["Dòng hàng đơn cũ (ct96ct)", "Công nợ hiện tại", "Giá hiện tại"],
+    "chua-thanh-toan": ["Số tiền + ngày quá hạn", "Sao kê đối chiếu", "Hạn mức công nợ"],
+    "ceo-bao-cao": ["Đơn sau ngày đồng bộ cache", "Khách mới thật (cửa sổ dài hơn)"],
+    "custom": ["Dữ kiện cụ thể của tình huống"],
+}
+RISKS = {
+    "zalo-hoi-gia": "Báo giá khi chưa rõ số lượng/khu vực dễ sai giá, mất khách hoặc lỗ vận chuyển.",
+    "dai-ly-lon": "Chiết khấu/độc quyền sai chính sách khóa biên lợi nhuận dài hạn, xung đột đại lý cũ.",
+    "phan-doi-gia": "Giảm giá thẳng phá mặt bằng giá, khách khác đòi tương tự.",
+    "bao-gia": "Cam kết giá/tồn/ngày giao khi chưa kiểm tồn và phí giao dễ vỡ đơn, mất uy tín.",
+    "sap-het-hang": "Tồn cdvt13 là số ITG cập nhật gần nhất, chưa trừ đơn đang chờ xuất; cảnh báo cần đối chiếu đơn chờ + ngưỡng tối thiểu.",
+    "dat-lai": "Đơn cũ có thể khác giá/tồn hiện tại; tạo đơn khi còn công nợ tăng rủi ro thu tiền.",
+    "chua-thanh-toan": "Nhắc nợ sai số làm mất quan hệ; chưa đối chiếu sao kê có thể nhắc khách đã trả.",
+    "ceo-bao-cao": "Cache cũ hơn nguồn thật, quyết định trên số thiếu ngày gần nhất.",
+    "custom": "Thiếu dữ kiện cụ thể, hành động ra ngoài có thể sai cam kết.",
+}
+
+def _synced_vn(v):
+    t=str(v or "")
+    try:
+        dt=datetime.fromisoformat(t.replace("Z","+00:00"))
+        if dt.tzinfo is None:
+            dt=dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone(timedelta(hours=7))).strftime("%d/%m/%Y %H:%M")
+    except Exception:
+        return _dmy(t)
+
+def _dossier(scenario, ev):
+    sid = scenario.get("id", "custom")
+    missing = scenario.get("missing_data") or MISSING.get(sid, MISSING["custom"])
+    approval = bool(scenario.get("approval"))
+    if approval:
+        recommendation = "CHƯA duyệt gửi/chốt ra ngoài — chỉ duyệt bản nháp hỏi thêm thông tin, bổ sung dữ kiện thiếu rồi trình lại."
+        verdict = "approve_draft_only"
+    else:
+        recommendation = "Không cần duyệt gửi khách (nội bộ) — dùng số dưới đây, lưu ý độ cũ của cache."
+        verdict = "internal_only"
+    return {
+        "title": f"Tờ trình duyệt — {scenario.get('name','')}",
+        "context": (f"Kênh: {scenario.get('channel','')} · Yêu cầu: “{scenario.get('message','')}” · "
+                    f"Workflow: {scenario.get('workflow','')} · Chuỗi xử lý: {' → '.join(scenario.get('chain',[]))}. "
+                    "Agent chỉ phân tích/soạn nháp, chưa gửi khách, chưa giao dịch."),
+        "decision_question": ("Anh duyệt bản nháp này, hay yêu cầu bổ sung dữ kiện trước?"
+                              if approval else "Anh ghi nhận báo cáo nội bộ này?"),
+        "recommendation": recommendation, "verdict": verdict,
+        "why_approval": scenario.get("why", ""),
+        "risk": scenario.get("risk") or RISKS.get(sid, RISKS["custom"]),
+        "missing_data": missing,
+        "options": scenario.get("options") or [
+            {"label": "A. Duyệt nháp xử lý theo đề xuất",
+             "pros": "Xử lý đúng việc thật, không cam kết ngoài dữ kiện đã hiện", "cons": "Vẫn cần bổ sung dữ kiện thiếu trước khi gửi/chốt chính thức"},
+            {"label": "B. Từ chối / yêu cầu bổ sung dữ kiện",
+             "pros": "Chặt chẽ, tránh rủi ro cam kết", "cons": "Việc thật bị chậm, khách/đơn chờ lâu hơn"},
+        ],
+        "evidence": [
+            {"label": "Đơn trong cache", "value": ev.get("orders"), "source": "orders_analytics_cache"},
+            {"label": "Khách trong cache", "value": ev.get("customers"), "source": "orders_analytics_cache"},
+            {"label": "Doanh thu cửa sổ cache", "value": ev.get("revenue"), "source": "orders_analytics_cache", "money": True},
+            {"label": "Giá trị đơn trung bình", "value": ev.get("avg_order_value"), "source": "doanh thu / số đơn cache", "money": True},
+            {"label": "Đơn chưa xuất", "value": ev.get("unshipped_orders"), "source": "da_xuat=false"},
+            {"label": "Giá trị đơn chưa xuất", "value": ev.get("unshipped_revenue"), "source": "da_xuat=false", "money": True},
+            {"label": "Đơn doanh thu 0 đ", "value": ev.get("zero_revenue_orders"), "source": "tong_tien_sau_thue=0"},
+            {"label": "CRM khách (orders cache)", "value": ev.get("crm_customers"), "source": "COUNT DISTINCT ma_kh orders_analytics_cache"},
+            {"label": "CRM hồ sơ meta / deal", "value": f"{ev.get('crm_profiles',0)} / {ev.get('crm_deals',0)}", "source": "crm_customers_meta/crm_deals — chưa nhập hồ sơ/deal"},
+            {"label": "CRM activity / việc mở", "value": f"{ev.get('crm_activities',0)} / {ev.get('crm_open_tasks',0)}", "source": "crm_customer_activities"},
+            {"label": "Tồn kho sản phẩm trong case", "value": _inventory_text(ev.get("inventory")), "source": "ITG cdvt13 theo kho/lô qua Sales Bot API"},
+        ],
+        "facts": scenario.get("facts", []), "real_case": ev.get("real_case"), "data_window": f"{_dmy(ev.get('window_from'))} → {_dmy(ev.get('latest_order_date'))}",
+        "synced_at": _synced_vn(ev.get("synced_at")), "generated_at": ev.get("generated_at"),
+        "source": ev.get("source"),
+        "freshness_warning": "Cache có thể cũ hơn nguồn ITG thật; số trên là cửa sổ cache, không phải tổng ITG.",
+    }
+
+
+@router.get("/overview")
+def overview(user: dict = Depends(_require_admin)):
+    ev = _evidence()
+    orders = {k: ev.get(k) for k in ("orders","customers","revenue","latest_order_date","window_from","synced_at","zero_revenue_orders","unshipped_orders","unshipped_revenue","avg_order_value")}
+    recent = _safe_count("""SELECT COUNT(*) AS orders_30d, COALESCE(SUM(tong_tien_sau_thue),0) AS revenue_30d
+        FROM orders_analytics_cache WHERE order_date >= CURRENT_DATE - INTERVAL '30 days'""")
+    crm = _crm_evidence(); deals = {}
+    top = []
+    try:
+        top = fetchall("""SELECT ma_kh, MAX(ten_kh) AS ten_kh, COUNT(*) AS orders,
+            COALESCE(SUM(tong_tien_sau_thue),0) AS revenue FROM orders_analytics_cache
+            GROUP BY ma_kh ORDER BY revenue DESC LIMIT 5""")
+    except Exception:
+        top = []
+    return {
+        "success": True,
+        "access": "admin_only",
+        "agents": AGENTS, "skills": SKILLS, "workflows": WORKFLOWS, "scenarios": _real_scenarios(),
+        "kpi": {**orders, **recent, **crm, **deals},
+        "top_customers": ev.get("top_customers", []), "evidence": ev,
+        "data_sources": [
+            {"name": "ITG orders_analytics_cache", "mode": "read", "note": "Đơn/doanh thu/khách đã đồng bộ"},
+            {"name": "CRM thật", "mode": "read", "note": "Khách từ orders_analytics_cache; activity/follow-up crm_customer_activities; meta/deal là lớp bổ sung"},
+            {"name": "Kho/tồn kho ITG", "mode": "read", "note": "cdvt13 tồn theo kho/lô + dmkho/dmvt qua Sales Bot API; chưa trừ đơn chờ xuất, cam kết vẫn cần duyệt"},
+        ],
+        "rules": ["Chỉ Read/Analyze/Draft/Recommend", "Giá/chiết khấu/tồn/giao/thanh toán/gửi tin: cần duyệt",
+                  "Không bịa số liệu, thiếu ghi [CẦN DỮ LIỆU]", "Không gửi tin khách, không giao dịch trong MVP"],
+        "share_policy": _policy(),
+    }
+
+
+@router.post("/simulate")
+def simulate(payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    sid = str(payload.get("scenario_id") or "")
+    message = str(payload.get("message") or "").strip()
+    scenario = next((s for s in _real_scenarios() if s["id"] == sid), None)
+    if scenario is None:
+        text = message.lower()
+        sensitive = any(k in text for k in SENSITIVE)
+        scenario = {
+            "id": "custom", "name": "Tình huống tùy chỉnh", "channel": payload.get("channel") or "Nội bộ",
+            "message": message, "chain": ["ceo-orchestrator", "sales-manager", "sales-consultant"],
+            "workflow": "omnichannel-lead-intake", "approval": sensitive,
+            "why": "Có yếu tố giá/thanh toán/gửi tin/tồn kho" if sensitive else "Chỉ phân tích/soạn nháp nội bộ",
+            "draft": "Bản nháp xử lý theo dữ liệu ITG/CRM được cấp; thiếu dữ kiện ghi [CẦN DỮ LIỆU], chưa gửi ra ngoài.",
+        }
+    _audit(user, "simulate", scenario["id"])
+    names = {a["id"]: a["name"] for a in AGENTS}
+    ev = _evidence()
+    return {"success": True, "scenario": scenario, "evidence": ev, "dossier": _dossier(scenario, ev),
+            "chain_names": [names.get(i, i) for i in scenario["chain"]],
+            "approval_required": bool(scenario["approval"]),
+            "sent_to_customer": False, "transaction_executed": False}
+
+
+@router.post("/run")
+def run_agent(payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    agent_id = str(payload.get("agent_id") or "ceo-orchestrator")
+    task = str(payload.get("task") or "").strip()
+    if not task:
+        raise HTTPException(status_code=400, detail="Thiếu nhiệm vụ")
+    agent = next((a for a in AGENTS if a["id"] == agent_id), AGENTS[0])
+    sensitive = any(k in task.lower() for k in SENSITIVE)
+    _audit(user, "run_draft", f"{agent['id']}: {task[:200]}")
+    return {"success": True, "agent": agent, "task": task,
+            "plan": ["Đọc dữ liệu ITG/CRM được cấp (read-only)", "Phân tích và ghi rõ nguồn số liệu",
+                     "Soạn đầu ra nháp theo output của agent", "Thiếu dữ kiện: [CẦN DỮ LIỆU] + câu hỏi cụ thể",
+                     "Hành động nhạy cảm: dừng chờ người duyệt"],
+            "approval_required": sensitive, "sent_to_customer": False, "transaction_executed": False}
+
+
+@router.get("/share-policy")
+def get_policy(user: dict = Depends(_require_admin)):
+    return {"success": True, "share_policy": _policy()}
+
+
+@router.put("/share-policy")
+def put_policy(payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    roles = [r for r in (payload.get("draft_roles") or []) if r in ("head", "deputy", "manager", "user")]
+    depts = [str(d).strip()[:80] for d in (payload.get("draft_departments") or []) if str(d).strip()][:30]
+    _ensure()
+    execute("""INSERT INTO ai_studio_share_policy(id,draft_roles_json,draft_departments_json,updated_by,updated_at)
+        VALUES(1,:r,:d,:u,NOW()) ON CONFLICT(id) DO UPDATE SET
+        draft_roles_json=EXCLUDED.draft_roles_json, draft_departments_json=EXCLUDED.draft_departments_json,
+        updated_by=EXCLUDED.updated_by, updated_at=NOW()""",
+        {"r": json.dumps(roles), "d": json.dumps(depts), "u": user.get("user_code", "")})
+    _audit(user, "share_policy_draft", json.dumps({"roles": roles, "departments": depts}))
+    return {"success": True, "share_policy": _policy()}
+
+
+# ---------------------------------------------------------------------------
+# Agent Todo — bộ agent giao việc giống Todo, tách riêng admin nghiên cứu.
+# Giao việc cho agent theo phòng ban thật (departments/employees), trạng thái
+# todo -> doing -> cho_duyet -> done/rejected, agent chạy ra đề xuất + tờ
+# trình, admin duyệt mới chốt. Mọi thao tác ghi log ai_agent_task_logs.
+# Agent chỉ Read/Analyze/Draft/Recommend: không gửi khách, không giao dịch.
+# ---------------------------------------------------------------------------
+
+TASK_STATUSES = [
+    {"key": "todo", "label": "Chờ agent"},
+    {"key": "doing", "label": "Agent đang xử lý"},
+    {"key": "cho_duyet", "label": "Chờ anh duyệt"},
+    {"key": "done", "label": "Đã xong"},
+    {"key": "rejected", "label": "Đã từ chối"},
+]
+
+# Phòng ban thật -> agent Studio phụ trách mặc định khi giao việc.
+DEPT_AGENT = {
+    "KD - Siêu thị": "sales-manager", "KD - Phân phối": "sales-manager",
+    "KD - FoodService": "sales-manager", "KD - TMDT": "sales-manager",
+    "Kinh doanh": "sales-manager", "Marketing": "marketing-strategist",
+    "Thiết Kế": "content-creator", "Kho TP": "product-pricing-inventory",
+    "Kho": "product-pricing-inventory", "Giao hàng": "order-payment-coordinator",
+    "Kế Toán": "order-payment-coordinator", "Thu Mua": "product-pricing-inventory",
+    "Sản Xuất": "product-pricing-inventory", "Nhà máy": "product-pricing-inventory",
+    "Nghiên cứu ứng dụng": "product-pricing-inventory",
+    "QC": "business-analyst", "Quản lý chất lượng": "business-analyst",
+    "Hồ sơ chất lượng": "business-analyst", "Kỹ Thuật": "business-analyst",
+    "Kỹ thuật": "business-analyst", "Bảo trì": "business-analyst",
+    "IT": "business-analyst", "it": "business-analyst",
+    "Nhân Sự": "ceo-orchestrator",
+}
+
+_tasks_ready = False
+
+
+def _ensure_tasks():
+    global _tasks_ready
+    if _tasks_ready:
+        return
+    _ensure()
+    execute("""CREATE TABLE IF NOT EXISTS ai_agent_tasks (
+        id SERIAL PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        department TEXT NOT NULL DEFAULT '',
+        agent_id TEXT NOT NULL DEFAULT 'ceo-orchestrator',
+        agent_name TEXT NOT NULL DEFAULT '',
+        priority TEXT NOT NULL DEFAULT 'medium',
+        status TEXT NOT NULL DEFAULT 'todo',
+        due_date TEXT NOT NULL DEFAULT '',
+        proposal TEXT NOT NULL DEFAULT '',
+        dossier_json TEXT NOT NULL DEFAULT '{}',
+        approval_required BOOLEAN NOT NULL DEFAULT FALSE,
+        created_by TEXT NOT NULL DEFAULT '',
+        decided_by TEXT NOT NULL DEFAULT '',
+        decision_note TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    execute("""CREATE TABLE IF NOT EXISTS ai_agent_task_logs (
+        id SERIAL PRIMARY KEY,
+        task_id INTEGER NOT NULL,
+        actor TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    _tasks_ready = True
+
+
+def _task_log(task_id, actor, action, detail=""):
+    try:
+        execute("INSERT INTO ai_agent_task_logs(task_id,actor,action,detail) VALUES(:t,:a,:ac,:d)",
+                {"t": task_id, "a": str(actor)[:80], "ac": action, "d": str(detail)[:1000]})
+    except Exception:
+        pass
+
+
+def _departments_real():
+    rows = []
+    try:
+        rows = fetchall("""SELECT d.id, d.name, COALESCE(e.full_name,'') AS head_name,
+            (SELECT COUNT(*) FROM employees em WHERE em.department=d.name AND em.status='active') AS staff
+            FROM departments d LEFT JOIN employees e ON e.id=d.head_id
+            WHERE d.name NOT IN ('admin','Chưa phân phòng')
+            ORDER BY staff DESC, d.name""") or []
+    except Exception:
+        rows = []
+    out = []
+    for r in rows:
+        out.append({"id": r.get("id"), "name": r.get("name"),
+                    "head_name": r.get("head_name") or "",
+                    "staff": int(r.get("staff") or 0),
+                    "agent_id": DEPT_AGENT.get(r.get("name"), "ceo-orchestrator")})
+    return out
+
+
+def _agent_by_id(agent_id):
+    return next((a for a in AGENTS if a["id"] == agent_id), AGENTS[0])
+
+
+def _task_row(r):
+    if not r:
+        return None
+    d = dict(r)
+    try:
+        d["dossier"] = json.loads(d.pop("dossier_json") or "{}")
+    except Exception:
+        d["dossier"] = {}
+    for k in ("created_at", "updated_at"):
+        if d.get(k) is not None:
+            d[k] = str(d[k])
+    return d
+
+
+def _seed_tasks(user):
+    """Lần đầu mở: nạp 3 việc thật từ hàng đợi Studio làm việc mẫu."""
+    row = fetchone("SELECT COUNT(*) AS c FROM ai_agent_tasks") or {}
+    if int(row.get("c") or 0) > 0:
+        return
+    try:
+        cases = (_work_queue() or [])[:3]
+    except Exception:
+        cases = []
+    for c in cases:
+        agent = _agent_by_id((c.get("chain") or ["ceo-orchestrator"])[0])
+        dept = agent.get("dept", "")
+        r = fetchone_commit("""INSERT INTO ai_agent_tasks(title,description,department,agent_id,agent_name,
+            priority,status,created_by) VALUES(:t,:d,:dept,:aid,:an,'high','todo',:cb) RETURNING id""",
+            {"t": c.get("name", "Việc thật"), "d": c.get("message", ""), "dept": dept,
+             "aid": agent["id"], "an": agent["name"], "cb": user.get("user_code", "admin")})
+        if r:
+            _task_log(r["id"], "system", "seed", "Nạp từ việc thật ITG/CRM: " + str(c.get("id", "")))
+
+
+@router.get("/agent-tasks/meta")
+def agent_tasks_meta(user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _seed_tasks(user)
+    counts = {}
+    try:
+        for r in fetchall("SELECT status, COUNT(*) AS c FROM ai_agent_tasks GROUP BY status") or []:
+            counts[r["status"]] = int(r["c"])
+    except Exception:
+        pass
+    return {"success": True, "access": "admin_only", "departments": _departments_real(),
+            "agents": AGENTS, "statuses": TASK_STATUSES, "counts": counts,
+            "note": "Agent Todo tách riêng admin nghiên cứu. Agent chỉ đề xuất, anh duyệt mới chốt."}
+
+
+@router.get("/agent-tasks")
+def agent_tasks_list(status: str = "", department: str = "", user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _seed_tasks(user)
+    where, params = [], {}
+    if status:
+        where.append("status=:st"); params["st"] = status
+    if department:
+        where.append("department=:dept"); params["dept"] = department
+    sql = "SELECT * FROM ai_agent_tasks" + (" WHERE " + " AND ".join(where) if where else "") + \
+          " ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, id DESC LIMIT 200"
+    tasks = [_task_row(r) for r in (fetchall(sql, params) or [])]
+    return {"success": True, "tasks": tasks, "statuses": TASK_STATUSES}
+
+
+@router.post("/agent-tasks")
+def agent_tasks_create(payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    title = str(payload.get("title") or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Thiếu tiêu đề việc")
+    dept = str(payload.get("department") or "").strip()[:80]
+    agent_id = str(payload.get("agent_id") or "").strip() or DEPT_AGENT.get(dept, "ceo-orchestrator")
+    agent = _agent_by_id(agent_id)
+    priority = payload.get("priority") if payload.get("priority") in ("high", "medium", "low") else "medium"
+    r = fetchone_commit("""INSERT INTO ai_agent_tasks(title,description,department,agent_id,agent_name,
+        priority,status,due_date,created_by) VALUES(:t,:d,:dept,:aid,:an,:p,'todo',:due,:cb) RETURNING *""",
+        {"t": title[:300], "d": str(payload.get("description") or "")[:2000], "dept": dept,
+         "aid": agent["id"], "an": agent["name"], "p": priority,
+         "due": str(payload.get("due_date") or "")[:10], "cb": user.get("user_code", "")})
+    task = _task_row(r)
+    _task_log(task["id"], user.get("user_code", "admin"), "create",
+              f"Giao cho {agent['name']} ({dept or agent.get('dept','')})")
+    _audit(user, "agent_task_create", title[:200])
+    return {"success": True, "task": task}
+
+
+@router.get("/agent-tasks/{task_id}")
+def agent_tasks_detail(task_id: int, user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    task = _task_row(fetchone("SELECT * FROM ai_agent_tasks WHERE id=:i", {"i": task_id}))
+    if not task:
+        raise HTTPException(status_code=404, detail="Không thấy việc")
+    logs = []
+    for r in fetchall("SELECT * FROM ai_agent_task_logs WHERE task_id=:i ORDER BY id", {"i": task_id}) or []:
+        d = dict(r); d["created_at"] = str(d.get("created_at") or ""); logs.append(d)
+    return {"success": True, "task": task, "logs": logs}
+
+
+@router.post("/agent-tasks/{task_id}/run")
+def agent_tasks_run(task_id: int, user: dict = Depends(_require_admin)):
+    """Agent xử lý việc: đọc số thật, ra đề xuất + tờ trình, dừng chờ duyệt nếu nhạy cảm."""
+    _ensure_tasks()
+    task = _task_row(fetchone("SELECT * FROM ai_agent_tasks WHERE id=:i", {"i": task_id}))
+    if not task:
+        raise HTTPException(status_code=404, detail="Không thấy việc")
+    agent = _agent_by_id(task["agent_id"])
+    execute("UPDATE ai_agent_tasks SET status='doing', updated_at=NOW() WHERE id=:i", {"i": task_id})
+    _task_log(task_id, agent["name"], "run_start", "Nhận việc, đọc dữ liệu ITG/CRM/kho được cấp (read-only)")
+    text = (task["title"] + " " + task.get("description", "")).lower()
+    sensitive = any(k in text for k in SENSITIVE)
+    ev = _evidence()
+    facts = [
+        f"Đơn trong cache ITG: {ev.get('orders')} đơn, {ev.get('customers')} khách, doanh thu cửa sổ cache {_fmt_money(ev.get('revenue'))} (nguồn orders_analytics_cache, đồng bộ cuối {_synced_vn(ev.get('synced_at'))}).",
+        f"Đơn chưa xuất: {ev.get('unshipped_orders')} đơn, giá trị {_fmt_money(ev.get('unshipped_revenue'))}.",
+        f"CRM thật: {ev.get('crm_customers')} khách, {ev.get('crm_open_tasks')} việc đang mở.",
+        "Tồn kho: đọc ITG cdvt13 theo kho/lô khi có mã sản phẩm cụ thể; thiếu mã ghi [CẦN DỮ LIỆU].",
+    ]
+    proposal = (
+        f"{agent['name']} ({task.get('department') or agent.get('dept','')}) đề xuất xử lý việc "
+        f"\"{task['title']}\" theo đầu ra chuẩn: {agent.get('output','')}. "
+        + ("Việc có yếu tố nhạy cảm (giá/thanh toán/gửi tin/tồn/giao hàng): chỉ soạn nháp và trình anh duyệt, chưa thực hiện ra ngoài."
+           if sensitive else
+           "Việc nội bộ: hoàn thành phân tích/nháp trong phạm vi Read/Analyze/Draft/Recommend, không gửi khách, không giao dịch.")
+        + " Thiếu dữ kiện cụ thể (khách/sản phẩm/số lượng) ghi [CẦN DỮ LIỆU], không tự bịa.")
+    dossier = {
+        "context": f"Việc: {task['title']}. Phòng ban: {task.get('department') or agent.get('dept','')}. Agent: {agent['name']}.",
+        "facts": facts,
+        "options": [
+            {"key": "A", "label": "Duyệt đề xuất của agent", "detail": "Chốt nháp/phương án trên, giao bộ phận liên quan thực hiện ngoài hệ thống."},
+            {"key": "B", "label": "Từ chối / yêu cầu làm lại", "detail": "Ghi lý do, việc quay lại Chờ agent để agent xử lý lại theo góp ý."},
+        ],
+        "risks": ["Số cache có thể cũ hơn nguồn ITG thật.", "Chưa có nguồn công nợ/bảng giá chính sách: agent không kết luận hai phần đó."],
+        "recommendation": ("Chưa duyệt gửi/chốt ra ngoài; chỉ duyệt nháp khi anh đã xem số liệu trên."
+                           if sensitive else "Có thể duyệt chốt nội bộ."),
+        "approval_required": sensitive,
+        "sent_to_customer": False, "transaction_executed": False,
+    }
+    new_status = "cho_duyet" if sensitive else "done"
+    execute("""UPDATE ai_agent_tasks SET status=:st, proposal=:p, dossier_json=:dj,
+        approval_required=:ar, updated_at=NOW() WHERE id=:i""",
+        {"st": new_status, "p": proposal, "dj": json.dumps(dossier, ensure_ascii=False),
+         "ar": sensitive, "i": task_id})
+    _task_log(task_id, agent["name"], "proposal", proposal[:500])
+    _task_log(task_id, agent["name"], "run_done",
+              "Dừng ở cổng chờ anh duyệt" if sensitive else "Hoàn thành nội bộ, không gửi khách")
+    _audit(user, "agent_task_run", f"#{task_id} {agent['id']}")
+    return {"success": True, "task": _task_row(fetchone("SELECT * FROM ai_agent_tasks WHERE id=:i", {"i": task_id}))}
+
+
+@router.post("/agent-tasks/{task_id}/approve")
+def agent_tasks_approve(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    execute("""UPDATE ai_agent_tasks SET status='done', decided_by=:by, decision_note=:n, updated_at=NOW()
+        WHERE id=:i""", {"by": user.get("user_code", ""), "n": str(payload.get("note") or "")[:500], "i": task_id})
+    _task_log(task_id, user.get("user_code", "admin"), "approve", str(payload.get("note") or "Anh duyệt chốt"))
+    _audit(user, "agent_task_approve", f"#{task_id}")
+    return {"success": True, "task": _task_row(fetchone("SELECT * FROM ai_agent_tasks WHERE id=:i", {"i": task_id}))}
+
+
+@router.post("/agent-tasks/{task_id}/reject")
+def agent_tasks_reject(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    note = str(payload.get("note") or "Anh từ chối, yêu cầu làm lại")[:500]
+    execute("""UPDATE ai_agent_tasks SET status='rejected', decided_by=:by, decision_note=:n, updated_at=NOW()
+        WHERE id=:i""", {"by": user.get("user_code", ""), "n": note, "i": task_id})
+    _task_log(task_id, user.get("user_code", "admin"), "reject", note)
+    _audit(user, "agent_task_reject", f"#{task_id}")
+    return {"success": True, "task": _task_row(fetchone("SELECT * FROM ai_agent_tasks WHERE id=:i", {"i": task_id}))}
+
+
+@router.post("/agent-tasks/{task_id}/status")
+def agent_tasks_status(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    st = str(payload.get("status") or "")
+    if st not in ("todo", "doing", "cho_duyet", "done", "rejected"):
+        raise HTTPException(status_code=400, detail="Trạng thái không hợp lệ")
+    execute("UPDATE ai_agent_tasks SET status=:st, updated_at=NOW() WHERE id=:i", {"st": st, "i": task_id})
+    _task_log(task_id, user.get("user_code", "admin"), "status", f"Chuyển trạng thái -> {st}")
+    return {"success": True, "task": _task_row(fetchone("SELECT * FROM ai_agent_tasks WHERE id=:i", {"i": task_id}))}
+
+
+@router.delete("/agent-tasks/{task_id}")
+def agent_tasks_delete(task_id: int, user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _task_log(task_id, user.get("user_code", "admin"), "delete", "Xoá việc Agent Todo")
+    execute("DELETE FROM ai_agent_tasks WHERE id=:i", {"i": task_id})
+    _audit(user, "agent_task_delete", f"#{task_id}")
+    return {"success": True}
