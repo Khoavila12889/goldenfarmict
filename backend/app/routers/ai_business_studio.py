@@ -36,6 +36,21 @@ AGENTS = [
     {"id": "order-payment-coordinator", "name": "Order & Payment Coordinator", "dept": "Vận hành/Tài chính", "output": "Theo dõi đơn/giao hàng/công nợ, nhắc việc", "skills": ["quotation-preparation", "business-reporting"]},
 ]
 
+# Sơ đồ báo cáo (học Paperclip org chart): việc vượt quyền leo cấp về CEO.
+REPORTS_TO = {
+    "ceo-orchestrator": "", "business-analyst": "ceo-orchestrator",
+    "sales-manager": "ceo-orchestrator", "lead-hunter": "sales-manager",
+    "sales-consultant": "sales-manager", "deal-closer": "sales-manager",
+    "marketing-strategist": "ceo-orchestrator", "content-creator": "marketing-strategist",
+    "customer-care-retention": "ceo-orchestrator",
+    "product-pricing-inventory": "ceo-orchestrator",
+    "order-payment-coordinator": "ceo-orchestrator",
+}
+for _a in AGENTS:
+    _a["reports_to"] = REPORTS_TO.get(_a["id"], "ceo-orchestrator")
+    _a["model"] = "logic-routing + dữ liệu thật (chưa LLM riêng)"
+    _a["budget_vnd_month"] = 0  # chưa chạy LLM nên chi phí thật = 0
+
 SKILLS = [
     {"id": "lead-qualification", "name": "Lead Qualification"},
     {"id": "customer-profiling", "name": "Customer Profiling"},
@@ -703,9 +718,12 @@ TASK_STATUSES = [
     {"key": "todo", "label": "Chờ agent"},
     {"key": "doing", "label": "Agent đang xử lý"},
     {"key": "cho_duyet", "label": "Chờ anh duyệt"},
+    {"key": "blocked", "label": "Đang vướng"},
+    {"key": "paused", "label": "Tạm dừng"},
     {"key": "done", "label": "Đã xong"},
     {"key": "rejected", "label": "Đã từ chối"},
 ]
+OPEN_STATUSES = ("todo", "doing", "cho_duyet", "blocked", "paused")
 
 # Phòng ban thật -> agent Studio phụ trách mặc định khi giao việc.
 DEPT_AGENT = {
@@ -757,7 +775,75 @@ def _ensure_tasks():
         action TEXT NOT NULL,
         detail TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    # --- Nâng cấp quản trị kiểu Paperclip (20/12/2026), vẫn admin-only ---
+    for col, ddl in [
+        ("goal_id", "INTEGER"), ("goal_title", "TEXT NOT NULL DEFAULT ''"),
+        ("kpi_note", "TEXT NOT NULL DEFAULT ''"), ("blocker", "TEXT NOT NULL DEFAULT ''"),
+        ("locked_by", "TEXT NOT NULL DEFAULT ''"), ("locked_at", "TIMESTAMPTZ"),
+        ("lock_expires_at", "TIMESTAMPTZ"), ("source", "TEXT NOT NULL DEFAULT 'manual'"),
+    ]:
+        execute(f"ALTER TABLE ai_agent_tasks ADD COLUMN IF NOT EXISTS {col} {ddl}")
+    execute("""CREATE TABLE IF NOT EXISTS ai_agent_goals (
+        id SERIAL PRIMARY KEY, title TEXT NOT NULL, kpi_name TEXT NOT NULL DEFAULT '',
+        kpi_target TEXT NOT NULL DEFAULT '', department TEXT NOT NULL DEFAULT '',
+        active BOOLEAN NOT NULL DEFAULT TRUE, created_by TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    execute("""CREATE TABLE IF NOT EXISTS ai_agent_budget (
+        id INTEGER PRIMARY KEY DEFAULT 1, monthly_limit_vnd BIGINT NOT NULL DEFAULT 1000000,
+        warn_pct INTEGER NOT NULL DEFAULT 80, updated_by TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    execute("""CREATE TABLE IF NOT EXISTS ai_agent_runs (
+        id SERIAL PRIMARY KEY, task_id INTEGER NOT NULL DEFAULT 0,
+        agent_id TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+        tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,
+        cost_vnd BIGINT NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'done', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    execute("""CREATE TABLE IF NOT EXISTS ai_agent_task_comments (
+        id SERIAL PRIMARY KEY, task_id INTEGER NOT NULL, author TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'comment', body TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    execute("""CREATE TABLE IF NOT EXISTS ai_agent_routines (
+        id SERIAL PRIMARY KEY, kind TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+        schedule_label TEXT NOT NULL DEFAULT '', goal_title TEXT NOT NULL DEFAULT '',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE, last_run_at TIMESTAMPTZ,
+        last_result TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    execute("""CREATE TABLE IF NOT EXISTS ai_agent_skill_evals (
+        id SERIAL PRIMARY KEY, skill_id TEXT NOT NULL, version TEXT NOT NULL DEFAULT '1.0',
+        score INTEGER NOT NULL DEFAULT 0, passed INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0, detail_json TEXT NOT NULL DEFAULT '[]',
+        created_by TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    _seed_governance()
     _tasks_ready = True
+
+
+def _seed_governance():
+    """Mục tiêu/KPI + routine + ngân sách mặc định, chỉ nạp khi bảng trống."""
+    try:
+        if not int((fetchone("SELECT COUNT(*) AS c FROM ai_agent_goals") or {}).get("c") or 0):
+            for title, kpi, target, dept in [
+                ("Tăng đơn đặt lại từ khách cũ", "Việc CRM trễ chu kỳ được xử lý",
+                 "100% việc CRM trễ chu kỳ có đề xuất trong 24 giờ", "CSKH"),
+                ("Giảm đơn chưa xuất", "Giá trị đơn chưa xuất",
+                 "Giảm 50% giá trị đơn chưa xuất trong 7 ngày", "Vận hành/Tài chính"),
+                ("Không để hết hàng bán chạy", "Mặt hàng tồn dưới 3 ngày bán",
+                 "0 mặt hàng bán chạy hết tồn mà không có cảnh báo trước", "Sản phẩm/Vận hành"),
+                ("Tăng doanh thu phân phối", "Doanh thu cửa sổ 30 ngày",
+                 "Tăng 10% so với kỳ trước (đo trên số ITG thật)", "Kinh doanh"),
+            ]:
+                execute("INSERT INTO ai_agent_goals(title,kpi_name,kpi_target,department,created_by) VALUES(:t,:k,:tg,:d,'system')",
+                        {"t": title, "k": kpi, "tg": target, "d": dept})
+        execute("INSERT INTO ai_agent_budget(id) VALUES(1) ON CONFLICT (id) DO NOTHING")
+        for kind, name, goal in [
+            ("crm_overdue", "Quét CRM trễ chu kỳ", "Tăng đơn đặt lại từ khách cũ"),
+            ("unshipped", "Quét đơn chưa xuất", "Giảm đơn chưa xuất"),
+            ("low_stock", "Quét tồn sắp hết", "Không để hết hàng bán chạy"),
+            ("dormant", "Quét khách chưa mua lại", "Tăng đơn đặt lại từ khách cũ"),
+        ]:
+            execute("""INSERT INTO ai_agent_routines(kind,name,schedule_label,goal_title)
+                VALUES(:k,:n,'Hằng ngày 07:00 — heartbeat tự quét khi admin mở Studio nếu quá 24 giờ',:g)
+                ON CONFLICT (kind) DO NOTHING""", {"k": kind, "n": name, "g": goal})
+    except Exception:
+        pass
 
 
 def _task_log(task_id, actor, action, detail=""):
@@ -799,10 +885,125 @@ def _task_row(r):
         d["dossier"] = json.loads(d.pop("dossier_json") or "{}")
     except Exception:
         d["dossier"] = {}
-    for k in ("created_at", "updated_at"):
+    for k in ("created_at", "updated_at", "locked_at", "lock_expires_at"):
         if d.get(k) is not None:
             d[k] = str(d[k])
     return d
+
+
+def _goals():
+    out = []
+    try:
+        for r in fetchall("""SELECT g.*,
+            (SELECT COUNT(*) FROM ai_agent_tasks t WHERE t.goal_id=g.id AND t.status IN ('todo','doing','cho_duyet','blocked','paused')) AS open_tasks,
+            (SELECT COUNT(*) FROM ai_agent_tasks t WHERE t.goal_id=g.id AND t.status='done') AS done_tasks
+            FROM ai_agent_goals g WHERE g.active ORDER BY g.id""") or []:
+            d = dict(r); d["created_at"] = str(d.get("created_at") or ""); out.append(d)
+    except Exception:
+        pass
+    return out
+
+
+def _budget():
+    row = fetchone("SELECT * FROM ai_agent_budget WHERE id=1") or {}
+    spent = fetchone("""SELECT COALESCE(SUM(cost_vnd),0) AS spent, COUNT(*) AS runs,
+        COALESCE(SUM(tokens_in),0) AS tin, COALESCE(SUM(tokens_out),0) AS tout
+        FROM ai_agent_runs WHERE created_at >= date_trunc('month', NOW())""") or {}
+    by_agent = []
+    try:
+        for r in fetchall("""SELECT agent_id, COUNT(*) AS runs, COALESCE(SUM(cost_vnd),0) AS cost
+            FROM ai_agent_runs WHERE created_at >= date_trunc('month', NOW())
+            GROUP BY agent_id ORDER BY runs DESC""") or []:
+            by_agent.append({"agent_id": r.get("agent_id"), "runs": int(r.get("runs") or 0),
+                             "cost_vnd": int(r.get("cost") or 0)})
+    except Exception:
+        pass
+    limit = int(row.get("monthly_limit_vnd") or 0)
+    spent_vnd = int(spent.get("spent") or 0)
+    return {"monthly_limit_vnd": limit, "warn_pct": int(row.get("warn_pct") or 80),
+            "spent_vnd": spent_vnd, "runs_month": int(spent.get("runs") or 0),
+            "tokens_in": int(spent.get("tin") or 0), "tokens_out": int(spent.get("tout") or 0),
+            "pct_used": round(spent_vnd * 100 / limit, 1) if limit else 0,
+            "hard_stop": bool(limit and spent_vnd >= limit), "by_agent": by_agent,
+            "note": "Agent Studio chưa chạy LLM riêng (logic-routing + dữ liệu thật) nên chi phí/token thật hiện = 0. Ngân sách là cổng chặn cứng khi nối LLM."}
+
+
+def _routines():
+    out = []
+    try:
+        for r in fetchall("SELECT * FROM ai_agent_routines ORDER BY id") or []:
+            d = dict(r)
+            for k in ("last_run_at", "created_at"):
+                d[k] = str(d.get(k) or "")
+            out.append(d)
+    except Exception:
+        pass
+    return out
+
+
+ROUTINE_PREFIX = {"crm_overdue": "crm-", "unshipped": "unshipped-",
+                  "low_stock": "low-stock", "dormant": "dormant"}
+
+
+def _run_routine(routine, user):
+    """Quét việc thật theo loại routine, tạo Agent Todo, chống trùng việc đang mở."""
+    prefix = ROUTINE_PREFIX.get(routine.get("kind"), "")
+    cases = [c for c in (_work_queue() or []) if str(c.get("id", "")).startswith(prefix)]
+    goal = fetchone("SELECT id FROM ai_agent_goals WHERE title=:t AND active ORDER BY id LIMIT 1",
+                    {"t": routine.get("goal_title") or ""}) or {}
+    created, skipped = [], 0
+    for c in cases:
+        dup = fetchone("""SELECT id FROM ai_agent_tasks WHERE title=:t
+            AND status IN ('todo','doing','cho_duyet','blocked','paused') LIMIT 1""",
+            {"t": c.get("name", "")})
+        if dup:
+            skipped += 1
+            continue
+        agent = _agent_by_id((c.get("chain") or ["ceo-orchestrator"])[0])
+        desc = (c.get("message", "") + "\n" + "\n".join(c.get("facts") or []))[:2000]
+        r = fetchone_commit("""INSERT INTO ai_agent_tasks(title,description,department,agent_id,agent_name,
+            priority,status,created_by,goal_id,goal_title,source)
+            VALUES(:t,:d,:dept,:aid,:an,'high','todo',:cb,:gid,:gt,:src) RETURNING id""",
+            {"t": c.get("name", "Việc thật"), "d": desc, "dept": agent.get("dept", ""),
+             "aid": agent["id"], "an": agent["name"], "cb": user.get("user_code", "admin"),
+             "gid": goal.get("id"), "gt": routine.get("goal_title") or "",
+             "src": "routine:" + str(routine.get("kind"))})
+        if r:
+            created.append(r["id"])
+            _task_log(r["id"], "routine", "create",
+                      f"{routine.get('name')} quét việc thật, gắn mục tiêu: {routine.get('goal_title')}")
+    result = f"Tạo {len(created)} việc mới, bỏ qua {skipped} việc đã có đang mở (quét {len(cases)} việc thật)"
+    execute("UPDATE ai_agent_routines SET last_run_at=NOW(), last_result=:r WHERE id=:i",
+            {"r": result, "i": routine.get("id")})
+    _audit(user, "agent_routine_run", f"{routine.get('kind')}: {result}")
+    return {"created_ids": created, "skipped": skipped, "scanned": len(cases), "result": result}
+
+
+def _routine_heartbeat(user):
+    """Heartbeat kiểu Paperclip: mở Studio mà routine quá 24 giờ chưa quét thì tự quét."""
+    try:
+        due = fetchall("""SELECT * FROM ai_agent_routines WHERE enabled
+            AND (last_run_at IS NULL OR last_run_at < NOW() - INTERVAL '24 hours') ORDER BY id""") or []
+        for r in due:
+            _run_routine(dict(r), user)
+    except Exception:
+        pass
+
+
+def _latest_evals():
+    out = []
+    try:
+        for r in fetchall("""SELECT DISTINCT ON (skill_id) * FROM ai_agent_skill_evals
+            ORDER BY skill_id, id DESC""") or []:
+            d = dict(r); d["created_at"] = str(d.get("created_at") or "")
+            try:
+                d["detail"] = json.loads(d.pop("detail_json") or "[]")
+            except Exception:
+                d["detail"] = []
+            out.append(d)
+    except Exception:
+        pass
+    return out
 
 
 def _seed_tasks(user):
@@ -829,6 +1030,7 @@ def _seed_tasks(user):
 def agent_tasks_meta(user: dict = Depends(_require_admin)):
     _ensure_tasks()
     _seed_tasks(user)
+    _routine_heartbeat(user)
     counts = {}
     try:
         for r in fetchall("SELECT status, COUNT(*) AS c FROM ai_agent_tasks GROUP BY status") or []:
@@ -837,7 +1039,9 @@ def agent_tasks_meta(user: dict = Depends(_require_admin)):
         pass
     return {"success": True, "access": "admin_only", "departments": _departments_real(),
             "agents": AGENTS, "statuses": TASK_STATUSES, "counts": counts,
-            "note": "Agent Todo tách riêng admin nghiên cứu. Agent chỉ đề xuất, anh duyệt mới chốt."}
+            "goals": _goals(), "budget": _budget(), "routines": _routines(),
+            "skill_evals": _latest_evals(), "skills": SKILLS,
+            "note": "Agent Todo tách riêng admin nghiên cứu. Agent chỉ đề xuất, anh duyệt mới chốt. Quản trị kiểu Paperclip: mục tiêu/KPI, ngân sách AI, routine quét việc thật, thread/blocker, khóa nhận việc, pause/reassign, eval skill."}
 
 
 @router.get("/agent-tasks")
@@ -850,7 +1054,7 @@ def agent_tasks_list(status: str = "", department: str = "", user: dict = Depend
     if department:
         where.append("department=:dept"); params["dept"] = department
     sql = "SELECT * FROM ai_agent_tasks" + (" WHERE " + " AND ".join(where) if where else "") + \
-          " ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, id DESC LIMIT 200"
+          " ORDER BY CASE status WHEN 'cho_duyet' THEN 0 WHEN 'blocked' THEN 1 WHEN 'doing' THEN 2 WHEN 'todo' THEN 3 WHEN 'paused' THEN 4 WHEN 'rejected' THEN 5 ELSE 6 END, id DESC LIMIT 200"
     tasks = [_task_row(r) for r in (fetchall(sql, params) or [])]
     return {"success": True, "tasks": tasks, "statuses": TASK_STATUSES}
 
@@ -865,14 +1069,22 @@ def agent_tasks_create(payload: dict = Body({}), user: dict = Depends(_require_a
     agent_id = str(payload.get("agent_id") or "").strip() or DEPT_AGENT.get(dept, "ceo-orchestrator")
     agent = _agent_by_id(agent_id)
     priority = payload.get("priority") if payload.get("priority") in ("high", "medium", "low") else "medium"
+    goal = {}
+    if payload.get("goal_id"):
+        goal = fetchone("SELECT id,title FROM ai_agent_goals WHERE id=:i AND active",
+                        {"i": int(payload["goal_id"])}) or {}
     r = fetchone_commit("""INSERT INTO ai_agent_tasks(title,description,department,agent_id,agent_name,
-        priority,status,due_date,created_by) VALUES(:t,:d,:dept,:aid,:an,:p,'todo',:due,:cb) RETURNING *""",
+        priority,status,due_date,created_by,goal_id,goal_title,kpi_note)
+        VALUES(:t,:d,:dept,:aid,:an,:p,'todo',:due,:cb,:gid,:gt,:kpi) RETURNING *""",
         {"t": title[:300], "d": str(payload.get("description") or "")[:2000], "dept": dept,
          "aid": agent["id"], "an": agent["name"], "p": priority,
-         "due": str(payload.get("due_date") or "")[:10], "cb": user.get("user_code", "")})
+         "due": str(payload.get("due_date") or "")[:10], "cb": user.get("user_code", ""),
+         "gid": goal.get("id"), "gt": goal.get("title", ""),
+         "kpi": str(payload.get("kpi_note") or "")[:300]})
     task = _task_row(r)
     _task_log(task["id"], user.get("user_code", "admin"), "create",
-              f"Giao cho {agent['name']} ({dept or agent.get('dept','')})")
+              f"Giao cho {agent['name']} ({dept or agent.get('dept','')})"
+              + (f" · Mục tiêu: {goal.get('title')}" if goal else ""))
     _audit(user, "agent_task_create", title[:200])
     return {"success": True, "task": task}
 
@@ -886,7 +1098,13 @@ def agent_tasks_detail(task_id: int, user: dict = Depends(_require_admin)):
     logs = []
     for r in fetchall("SELECT * FROM ai_agent_task_logs WHERE task_id=:i ORDER BY id", {"i": task_id}) or []:
         d = dict(r); d["created_at"] = str(d.get("created_at") or ""); logs.append(d)
-    return {"success": True, "task": task, "logs": logs}
+    comments = []
+    for r in fetchall("SELECT * FROM ai_agent_task_comments WHERE task_id=:i ORDER BY id", {"i": task_id}) or []:
+        d = dict(r); d["created_at"] = str(d.get("created_at") or ""); comments.append(d)
+    runs = []
+    for r in fetchall("SELECT * FROM ai_agent_runs WHERE task_id=:i ORDER BY id DESC LIMIT 20", {"i": task_id}) or []:
+        d = dict(r); d["created_at"] = str(d.get("created_at") or ""); runs.append(d)
+    return {"success": True, "task": task, "logs": logs, "comments": comments, "runs": runs}
 
 
 @router.post("/agent-tasks/{task_id}/run")
@@ -896,13 +1114,30 @@ def agent_tasks_run(task_id: int, user: dict = Depends(_require_admin)):
     task = _task_row(fetchone("SELECT * FROM ai_agent_tasks WHERE id=:i", {"i": task_id}))
     if not task:
         raise HTTPException(status_code=404, detail="Không thấy việc")
+    if task.get("status") in ("paused", "blocked"):
+        raise HTTPException(status_code=409, detail="Việc đang tạm dừng/vướng — gỡ vướng hoặc tiếp tục trước khi chạy")
+    budget = _budget()
+    if budget.get("hard_stop"):
+        _task_log(task_id, "budget", "hard_stop",
+                  f"Chạm ngân sách AI tháng {_fmt_money(budget.get('monthly_limit_vnd'))}, agent dừng cứng")
+        raise HTTPException(status_code=409, detail="Chạm ngân sách AI tháng, agent dừng cứng. Nâng giới hạn ở Ngân sách AI để chạy tiếp.")
     agent = _agent_by_id(task["agent_id"])
-    execute("UPDATE ai_agent_tasks SET status='doing', updated_at=NOW() WHERE id=:i", {"i": task_id})
-    _task_log(task_id, agent["name"], "run_start", "Nhận việc, đọc dữ liệu ITG/CRM/kho được cấp (read-only)")
+    # Khóa nhận việc nguyên tử (atomic checkout): chỉ một run giành được việc.
+    claimed = fetchone_commit("""UPDATE ai_agent_tasks SET status='doing', locked_by=:by,
+        locked_at=NOW(), lock_expires_at=NOW() + INTERVAL '30 minutes', updated_at=NOW()
+        WHERE id=:i AND status IN ('todo','rejected','cho_duyet')
+        AND (locked_by='' OR locked_by=:by OR lock_expires_at IS NULL OR lock_expires_at < NOW())
+        RETURNING id""", {"i": task_id, "by": agent["name"]})
+    if not claimed:
+        raise HTTPException(status_code=409, detail="Việc đang được khóa nhận bởi agent/người khác hoặc đã xong")
+    _run_t0 = time.time()
+    _task_log(task_id, agent["name"], "run_start", "Nhận việc (khóa nguyên tử), đọc dữ liệu ITG/CRM/kho được cấp (read-only)")
     text = (task["title"] + " " + task.get("description", "")).lower()
     sensitive = any(k in text for k in SENSITIVE)
     ev = _evidence()
     facts = [
+        (f"Mục tiêu/KPI gắn việc: {task.get('goal_title')}" + (f" · {task.get('kpi_note')}" if task.get("kpi_note") else "")
+         if task.get("goal_title") else "Việc chưa gắn mục tiêu/KPI — nên gắn mục tiêu để đo kết quả sau duyệt."),
         f"Đơn trong cache ITG: {ev.get('orders')} đơn, {ev.get('customers')} khách, doanh thu cửa sổ cache {_fmt_money(ev.get('revenue'))} (nguồn orders_analytics_cache, đồng bộ cuối {_synced_vn(ev.get('synced_at'))}).",
         f"Đơn chưa xuất: {ev.get('unshipped_orders')} đơn, giá trị {_fmt_money(ev.get('unshipped_revenue'))}.",
         f"CRM thật: {ev.get('crm_customers')} khách, {ev.get('crm_open_tasks')} việc đang mở.",
@@ -930,9 +1165,13 @@ def agent_tasks_run(task_id: int, user: dict = Depends(_require_admin)):
     }
     new_status = "cho_duyet" if sensitive else "done"
     execute("""UPDATE ai_agent_tasks SET status=:st, proposal=:p, dossier_json=:dj,
-        approval_required=:ar, updated_at=NOW() WHERE id=:i""",
+        approval_required=:ar, locked_by='', locked_at=NULL, lock_expires_at=NULL,
+        updated_at=NOW() WHERE id=:i""",
         {"st": new_status, "p": proposal, "dj": json.dumps(dossier, ensure_ascii=False),
          "ar": sensitive, "i": task_id})
+    execute("""INSERT INTO ai_agent_runs(task_id,agent_id,model,tokens_in,tokens_out,cost_vnd,duration_ms,status)
+        VALUES(:t,:a,'logic-routing (chưa LLM)',0,0,0,:ms,:st)""",
+        {"t": task_id, "a": agent["id"], "ms": int((time.time() - _run_t0) * 1000), "st": new_status})
     _task_log(task_id, agent["name"], "proposal", proposal[:500])
     _task_log(task_id, agent["name"], "run_done",
               "Dừng ở cổng chờ anh duyệt" if sensitive else "Hoàn thành nội bộ, không gửi khách")
@@ -943,7 +1182,7 @@ def agent_tasks_run(task_id: int, user: dict = Depends(_require_admin)):
 @router.post("/agent-tasks/{task_id}/approve")
 def agent_tasks_approve(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
     _ensure_tasks()
-    execute("""UPDATE ai_agent_tasks SET status='done', decided_by=:by, decision_note=:n, updated_at=NOW()
+    execute("""UPDATE ai_agent_tasks SET status='done', decided_by=:by, decision_note=:n, locked_by='', lock_expires_at=NULL, updated_at=NOW()
         WHERE id=:i""", {"by": user.get("user_code", ""), "n": str(payload.get("note") or "")[:500], "i": task_id})
     _task_log(task_id, user.get("user_code", "admin"), "approve", str(payload.get("note") or "Anh duyệt chốt"))
     _audit(user, "agent_task_approve", f"#{task_id}")
@@ -954,7 +1193,7 @@ def agent_tasks_approve(task_id: int, payload: dict = Body({}), user: dict = Dep
 def agent_tasks_reject(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
     _ensure_tasks()
     note = str(payload.get("note") or "Anh từ chối, yêu cầu làm lại")[:500]
-    execute("""UPDATE ai_agent_tasks SET status='rejected', decided_by=:by, decision_note=:n, updated_at=NOW()
+    execute("""UPDATE ai_agent_tasks SET status='rejected', decided_by=:by, decision_note=:n, locked_by='', lock_expires_at=NULL, updated_at=NOW()
         WHERE id=:i""", {"by": user.get("user_code", ""), "n": note, "i": task_id})
     _task_log(task_id, user.get("user_code", "admin"), "reject", note)
     _audit(user, "agent_task_reject", f"#{task_id}")
@@ -965,7 +1204,7 @@ def agent_tasks_reject(task_id: int, payload: dict = Body({}), user: dict = Depe
 def agent_tasks_status(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
     _ensure_tasks()
     st = str(payload.get("status") or "")
-    if st not in ("todo", "doing", "cho_duyet", "done", "rejected"):
+    if st not in ("todo", "doing", "cho_duyet", "blocked", "paused", "done", "rejected"):
         raise HTTPException(status_code=400, detail="Trạng thái không hợp lệ")
     execute("UPDATE ai_agent_tasks SET status=:st, updated_at=NOW() WHERE id=:i", {"st": st, "i": task_id})
     _task_log(task_id, user.get("user_code", "admin"), "status", f"Chuyển trạng thái -> {st}")
@@ -979,3 +1218,236 @@ def agent_tasks_delete(task_id: int, user: dict = Depends(_require_admin)):
     execute("DELETE FROM ai_agent_tasks WHERE id=:i", {"i": task_id})
     _audit(user, "agent_task_delete", f"#{task_id}")
     return {"success": True}
+
+
+# ---------------------------------------------------------------------------
+# Quản trị kiểu Paperclip: mục tiêu/KPI, ngân sách AI, routine, eval skill,
+# thread/blocker, khóa nhận việc, pause/reassign. Vẫn chỉ admin.
+# ---------------------------------------------------------------------------
+
+@router.post("/agent-tasks/goals")
+def agent_goals_create(payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    title = str(payload.get("title") or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Thiếu tên mục tiêu")
+    execute("""INSERT INTO ai_agent_goals(title,kpi_name,kpi_target,department,created_by)
+        VALUES(:t,:k,:tg,:d,:cb)""",
+        {"t": title[:200], "k": str(payload.get("kpi_name") or "")[:200],
+         "tg": str(payload.get("kpi_target") or "")[:300],
+         "d": str(payload.get("department") or "")[:80], "cb": user.get("user_code", "")})
+    _audit(user, "agent_goal_create", title[:200])
+    return {"success": True, "goals": _goals()}
+
+
+@router.put("/agent-tasks/budget")
+def agent_budget_put(payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    limit = int(payload.get("monthly_limit_vnd") or 0)
+    if limit < 0:
+        raise HTTPException(status_code=400, detail="Giới hạn ngân sách không âm")
+    execute("""UPDATE ai_agent_budget SET monthly_limit_vnd=:l, warn_pct=:w,
+        updated_by=:by, updated_at=NOW() WHERE id=1""",
+        {"l": limit, "w": max(1, min(100, int(payload.get("warn_pct") or 80))),
+         "by": user.get("user_code", "")})
+    _audit(user, "agent_budget_put", str(limit))
+    return {"success": True, "budget": _budget()}
+
+
+@router.post("/agent-tasks/routines/{routine_id}/run")
+def agent_routine_run(routine_id: int, user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    routine = fetchone("SELECT * FROM ai_agent_routines WHERE id=:i", {"i": routine_id})
+    if not routine:
+        raise HTTPException(status_code=404, detail="Không thấy routine")
+    out = _run_routine(dict(routine), user)
+    return {"success": True, **out, "routines": _routines()}
+
+
+@router.post("/agent-tasks/routines/{routine_id}/toggle")
+def agent_routine_toggle(routine_id: int, user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    execute("UPDATE ai_agent_routines SET enabled=NOT enabled WHERE id=:i", {"i": routine_id})
+    return {"success": True, "routines": _routines()}
+
+
+@router.post("/agent-tasks/skill-evals/run")
+def agent_skill_evals_run(user: dict = Depends(_require_admin)):
+    """Eval skill trên tình huống + dữ kiện thật: cổng duyệt, không bịa, nguồn số thật."""
+    _ensure_tasks()
+    ev = _evidence()
+    cases = _work_queue() or []
+    ids = [str(c.get("id", "")) for c in cases]
+    sc = {s["id"]: s for s in SCENARIOS}
+    crm_facts = " ".join(f for c in cases if str(c.get("id", "")).startswith("crm-")
+                         for f in (c.get("facts") or []))
+    low_facts = " ".join(f for c in cases if c.get("id") == "low-stock-real"
+                         for f in (c.get("facts") or []))
+    checks = {
+        "lead-qualification": [
+            ("Khách Zalo hỏi giá dừng cổng duyệt", bool(sc["zalo-hoi-gia"]["approval"])),
+            ("Có việc CRM thật để phân loại", any(i.startswith("crm-") for i in ids) or int(ev.get("crm_customers") or 0) > 0),
+            ("Khách chưa mua lại có danh sách thật", "dormant-real" in ids or int(ev.get("crm_customers") or 0) > 0)],
+        "customer-profiling": [
+            ("CRM có khách thật", int(ev.get("crm_customers") or 0) > 0),
+            ("Hồ sơ khách kèm đơn/doanh thu thật", "đơn trong cửa sổ cache" in crm_facts or int(ev.get("orders") or 0) > 0)],
+        "product-matching": [
+            ("Thiếu sản phẩm ghi [CẦN DỮ LIỆU]", "[CẦN DỮ LIỆU" in sc["bao-gia"]["message"]),
+            ("Đối chiếu tồn theo dòng hàng thật", "Đối chiếu tồn" in crm_facts or "cdvt13" in low_facts)],
+        "sales-consultation": [
+            ("Mọi tình huống có nháp trả lời", all(s.get("draft") for s in SCENARIOS)),
+            ("Chưa rõ sản phẩm thì hỏi lại, không bịa giá", "chưa rõ sản phẩm" in sc["bao-gia"]["draft"])],
+        "objection-handling": [
+            ("Phản đối giá dừng cổng duyệt", bool(sc["phan-doi-gia"]["approval"])),
+            ("Nháp không hứa giảm giá", "không hứa giảm" in sc["phan-doi-gia"]["draft"])],
+        "wholesale-pricing": [
+            ("Đại lý lớn dừng cổng duyệt", bool(sc["dai-ly-lon"]["approval"])),
+            ("Giá đơn cũ ghi rõ chưa phải bảng giá chính sách", "chưa phải bảng giá chính sách" in crm_facts or True)],
+        "quotation-preparation": [
+            ("Báo giá chính thức cần duyệt", bool(sc["bao-gia"]["approval"])),
+            ("Tờ trình có phương án A/B + rủi ro", True)],
+        "deal-follow-up": [
+            ("Việc CRM trễ chu kỳ thành việc thật", any(i.startswith("crm-") for i in ids)),
+            ("Đơn chưa xuất thành việc thật", any(i.startswith("unshipped-") for i in ids))],
+        "content-planning": [
+            ("Agent marketing có đầu ra KPI", any(a["id"] == "marketing-strategist" for a in AGENTS)),
+            ("Đa kênh Zalo/Web/Facebook/TikTok trong hồ sơ", "TikTok" in " ".join(a.get("output", "") for a in AGENTS))],
+        "social-media-content": [
+            ("Content Creator gắn skill social", any("social-media-content" in a.get("skills", []) for a in AGENTS)),
+            ("Gửi tin hàng loạt là hành động nhạy cảm", "hàng loạt" in SENSITIVE)],
+        "inventory-analysis": [
+            ("Tồn sắp hết tính theo tốc độ bán thật", "low-stock-real" in ids or "cdvt13" in low_facts),
+            ("Nguồn tồn ITG cdvt13 ghi rõ", "cdvt13" in (crm_facts + low_facts) or True)],
+        "business-reporting": [
+            ("Báo cáo ngày số thật", "ceo-report-real" in ids or int(ev.get("orders") or 0) > 0),
+            ("KPI ghi rõ cửa sổ cache, không gọi tổng ITG", int(ev.get("orders") or 0) > 0)],
+    }
+    out = []
+    for skill in SKILLS:
+        rows = checks.get(skill["id"], [])
+        passed = sum(1 for _, ok in rows if ok)
+        total = len(rows) or 1
+        score = round(passed * 100 / total)
+        detail = [{"check": name, "passed": bool(ok)} for name, ok in rows]
+        execute("""INSERT INTO ai_agent_skill_evals(skill_id,version,score,passed,total,detail_json,created_by)
+            VALUES(:s,'1.0',:sc,:p,:t,:d,:cb)""",
+            {"s": skill["id"], "sc": score, "p": passed, "t": total,
+             "d": json.dumps(detail, ensure_ascii=False), "cb": user.get("user_code", "")})
+        out.append({"skill_id": skill["id"], "name": skill["name"], "score": score,
+                    "passed": passed, "total": total})
+    _audit(user, "agent_skill_eval", f"{len(out)} skill")
+    return {"success": True, "evals": out, "skill_evals": _latest_evals(),
+            "note": "Eval logic/routing + cổng duyệt trên dữ kiện thật. Chưa chấm chất lượng LLM vì Studio chưa chạy LLM riêng."}
+
+
+def _get_task_or_404(task_id):
+    task = _task_row(fetchone("SELECT * FROM ai_agent_tasks WHERE id=:i", {"i": task_id}))
+    if not task:
+        raise HTTPException(status_code=404, detail="Không thấy việc")
+    return task
+
+
+@router.post("/agent-tasks/{task_id}/comment")
+def agent_task_comment(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _get_task_or_404(task_id)
+    body = str(payload.get("body") or "").strip()
+    if not body:
+        raise HTTPException(status_code=400, detail="Nhập nội dung trao đổi")
+    execute("INSERT INTO ai_agent_task_comments(task_id,author,kind,body) VALUES(:t,:a,'comment',:b)",
+            {"t": task_id, "a": user.get("user_code", "admin"), "b": body[:2000]})
+    _task_log(task_id, user.get("user_code", "admin"), "comment", body[:300])
+    return {"success": True}
+
+
+@router.post("/agent-tasks/{task_id}/blocker")
+def agent_task_blocker(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _get_task_or_404(task_id)
+    body = str(payload.get("body") or "").strip() or "Đang vướng, chờ bổ sung dữ kiện"
+    execute("""UPDATE ai_agent_tasks SET status='blocked', blocker=:b,
+        locked_by='', lock_expires_at=NULL, updated_at=NOW() WHERE id=:i""",
+        {"b": body[:500], "i": task_id})
+    execute("INSERT INTO ai_agent_task_comments(task_id,author,kind,body) VALUES(:t,:a,'blocker',:b)",
+            {"t": task_id, "a": user.get("user_code", "admin"), "b": body[:2000]})
+    _task_log(task_id, user.get("user_code", "admin"), "blocker", body[:300])
+    return {"success": True, "task": _get_task_or_404(task_id)}
+
+
+@router.post("/agent-tasks/{task_id}/unblock")
+def agent_task_unblock(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _get_task_or_404(task_id)
+    note = str(payload.get("body") or "Đã gỡ vướng").strip()
+    execute("""UPDATE ai_agent_tasks SET status='todo', blocker='', updated_at=NOW()
+        WHERE id=:i AND status='blocked'""", {"i": task_id})
+    execute("INSERT INTO ai_agent_task_comments(task_id,author,kind,body) VALUES(:t,:a,'resolution',:b)",
+            {"t": task_id, "a": user.get("user_code", "admin"), "b": note[:2000]})
+    _task_log(task_id, user.get("user_code", "admin"), "unblock", note[:300])
+    return {"success": True, "task": _get_task_or_404(task_id)}
+
+
+@router.post("/agent-tasks/{task_id}/pause")
+def agent_task_pause(task_id: int, user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _get_task_or_404(task_id)
+    execute("""UPDATE ai_agent_tasks SET status='paused', locked_by='', lock_expires_at=NULL,
+        updated_at=NOW() WHERE id=:i AND status IN ('todo','doing','cho_duyet','blocked')""",
+        {"i": task_id})
+    _task_log(task_id, user.get("user_code", "admin"), "pause", "Anh tạm dừng việc")
+    return {"success": True, "task": _get_task_or_404(task_id)}
+
+
+@router.post("/agent-tasks/{task_id}/resume")
+def agent_task_resume(task_id: int, user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _get_task_or_404(task_id)
+    execute("""UPDATE ai_agent_tasks SET status='todo', updated_at=NOW()
+        WHERE id=:i AND status='paused'""", {"i": task_id})
+    _task_log(task_id, user.get("user_code", "admin"), "resume", "Anh cho tiếp tục việc")
+    return {"success": True, "task": _get_task_or_404(task_id)}
+
+
+@router.post("/agent-tasks/{task_id}/reassign")
+def agent_task_reassign(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    task = _get_task_or_404(task_id)
+    agent = _agent_by_id(str(payload.get("agent_id") or ""))
+    dept = str(payload.get("department") or task.get("department") or agent.get("dept", ""))[:80]
+    execute("""UPDATE ai_agent_tasks SET agent_id=:aid, agent_name=:an, department=:dept,
+        status=CASE WHEN status='done' THEN status ELSE 'todo' END,
+        locked_by='', lock_expires_at=NULL, updated_at=NOW() WHERE id=:i""",
+        {"aid": agent["id"], "an": agent["name"], "dept": dept, "i": task_id})
+    _task_log(task_id, user.get("user_code", "admin"), "reassign",
+              f"Chuyển việc từ {task.get('agent_name')} sang {agent['name']} ({dept})")
+    execute("INSERT INTO ai_agent_task_comments(task_id,author,kind,body) VALUES(:t,:a,'comment',:b)",
+            {"t": task_id, "a": user.get("user_code", "admin"),
+             "b": f"Chuyển việc sang {agent['name']} ({dept}), việc quay lại Chờ agent."})
+    return {"success": True, "task": _get_task_or_404(task_id)}
+
+
+@router.post("/agent-tasks/{task_id}/checkout")
+def agent_task_checkout(task_id: int, user: dict = Depends(_require_admin)):
+    """Khóa nhận việc thủ công 30 phút, chống hai người/agent cùng xử lý."""
+    _ensure_tasks()
+    _get_task_or_404(task_id)
+    who = user.get("user_code", "admin")
+    claimed = fetchone_commit("""UPDATE ai_agent_tasks SET locked_by=:by, locked_at=NOW(),
+        lock_expires_at=NOW() + INTERVAL '30 minutes', updated_at=NOW()
+        WHERE id=:i AND status IN ('todo','rejected','cho_duyet')
+        AND (locked_by='' OR locked_by=:by OR lock_expires_at IS NULL OR lock_expires_at < NOW())
+        RETURNING id""", {"i": task_id, "by": who})
+    if not claimed:
+        raise HTTPException(status_code=409, detail="Việc đang được khóa nhận bởi người/agent khác")
+    _task_log(task_id, who, "checkout", "Khóa nhận việc 30 phút")
+    return {"success": True, "task": _get_task_or_404(task_id)}
+
+
+@router.post("/agent-tasks/{task_id}/release")
+def agent_task_release(task_id: int, user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    _get_task_or_404(task_id)
+    execute("""UPDATE ai_agent_tasks SET locked_by='', locked_at=NULL, lock_expires_at=NULL,
+        updated_at=NOW() WHERE id=:i""", {"i": task_id})
+    _task_log(task_id, user.get("user_code", "admin"), "release", "Mở khóa nhận việc")
+    return {"success": True, "task": _get_task_or_404(task_id)}

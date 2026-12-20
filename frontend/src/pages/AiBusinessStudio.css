@@ -105,3 +105,29 @@
 .abs-btn.ghost.danger{color:#a11;border-color:#d9a3a3}
 .abs-log{background:#0b2418;color:#b9f2cd;border-radius:10px;padding:12px;margin-top:10px;font-size:13px;line-height:1.7;word-break:break-word}
 .abs-muted{color:#66756c;font-size:13px}
+
+/* Agent Todo quản trị kiểu Paperclip */
+.abs-notice{background:#eaf5ec;border:1px solid #9fd3ae;color:#0a5b35;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-weight:600}
+.abs-gov{display:grid;grid-template-columns:1fr;gap:0}
+@media(min-width:900px){.abs-gov{grid-template-columns:1fr 1fr;gap:12px}.abs-gov .abs-card{margin-bottom:12px}}
+.abs-gov h3{margin:2px 0 8px;font-size:16px;color:#0a5b35}
+.abs-row-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.abs-row-btns .abs-btn{margin-top:0;min-height:40px;padding:8px 12px}
+.abs-goal{color:#0a5b35;font-weight:700;font-size:13px;margin-top:2px}
+.abs-blocker{background:#fff3d6;border:1px solid #f0d48a;color:#8a5a00;border-radius:10px;padding:9px 11px;margin:8px 0;font-weight:600}
+.abs-desc{white-space:pre-wrap;overflow-wrap:anywhere}
+.abs-status.st-blocked{background:#fff3d6;color:#8a5a00}
+.abs-status.st-paused{background:#eceff1;color:#546e7a}
+.abs-reassign{min-height:44px;border:1px solid #0a5b35;border-radius:12px;padding:8px 10px;background:#fff;color:#0a5b35;font-weight:700;font:inherit}
+.abs-thread{margin-top:10px;border-top:1px solid #eef3ef;padding-top:10px}
+.abs-comment{background:#f7faf8;border-left:3px solid #0a5b35;border-radius:8px;padding:8px 10px;margin:6px 0;overflow-wrap:anywhere}
+.abs-comment.kind-blocker{border-left-color:#f2b705;background:#fffaf0}
+.abs-comment.kind-resolution{border-left-color:#7ed957}
+.abs-comment span{color:#66756c;font-size:12px}
+.abs-thread .abs-form-row{margin:8px 0}
+.abs-thread .abs-form-row input{min-height:44px;padding:10px 12px;border:1px solid #cfd8d2;border-radius:10px;font:inherit;box-sizing:border-box;width:100%}
+.abs-thread .abs-form-row .abs-btn{margin-top:0}
+@media(max-width:767px){
+ .abs-task-actions .abs-btn,.abs-task-actions .abs-reassign{flex:1 1 100%;min-height:48px}
+ .abs-row-btns{justify-content:stretch}.abs-row-btns .abs-btn{flex:1 1 100%}
+}
