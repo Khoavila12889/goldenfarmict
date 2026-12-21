@@ -159,7 +159,7 @@ async def upload_login_background(
     tmp.replace(BASE / f"{variant}.webp")
     meta = _meta()
     meta[variant] = {
-        "updated_at": datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S"),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
         "updated_by": user.get("user_code") or x_user_code,
         "original_name": file.filename,
         "width": image.width,
@@ -433,9 +433,33 @@ def _describe_sound(kind: str, meta: dict) -> dict:
 
 @router.get("/app/chat-sounds")
 def chat_sounds_meta():
-    """Public: client đọc để lấy URL âm thanh thông báo & nhạc chuông mặc định của công ty."""
+    """Public: client đọc để lấy URL âm thanh thông báo, nhạc chuông & chất lượng video mặc định."""
     meta = _sound_meta()
-    return {"status": "success", "data": {k: _describe_sound(k, meta) for k in SOUND_KINDS}}
+    vq = meta.get("video_quality") if meta.get("video_quality") in ("low", "medium", "high") else "medium"
+    data = {k: _describe_sound(k, meta) for k in SOUND_KINDS}
+    data["video_quality"] = vq
+    return {"status": "success", "data": data}
+
+
+@router.put("/admin/call-video-quality")
+def save_call_video_quality(
+    body: dict,
+    x_user_code=Header(None, alias="X-User-Code"),
+    x_user_role=Header(None, alias="X-User-Role"),
+    x_user_dept=Header(None, alias="X-User-Dept"),
+    x_user_token=Header(None, alias="X-User-Token"),
+):
+    """Admin đặt chất lượng video cuộc gọi mặc định cho toàn công ty (low | medium | high)."""
+    user = _admin(x_user_code, x_user_role, x_user_dept, x_user_token)
+    quality = str((body or {}).get("quality") or "medium").strip().lower()
+    if quality not in ("low", "medium", "high"):
+        raise HTTPException(400, "Chất lượng video không hợp lệ (chỉ nhận low, medium, high)")
+    meta = _sound_meta()
+    meta["video_quality"] = quality
+    meta["video_quality_updated_at"] = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    meta["video_quality_updated_by"] = user.get("user_code") or x_user_code
+    _save_sound_meta(meta)
+    return {"status": "success", "data": {"video_quality": quality}}
 
 
 @router.get("/app/chat-sounds/{kind}")
@@ -488,7 +512,7 @@ async def upload_chat_sound(
 
     meta = _sound_meta()
     meta[kind] = {
-        "updated_at": datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S"),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
         "updated_by": user.get("user_code") or x_user_code,
         "original_name": orig_name[:120],
         "size": target.stat().st_size,
@@ -514,3 +538,172 @@ def reset_chat_sound(
     meta.pop(kind, None)
     _save_sound_meta(meta)
     return {"status": "success", "data": _describe_sound(kind, meta)}
+
+
+# ---------------------------------------------------------- Tạm tắt giao diện Desktop PC
+# Admin bật trong Cài đặt trên điện thoại/app khi triển khai cài APK cho
+# nhân sự: desktop web hiện màn hình chờ + link tải APK, còn điện thoại,
+# APK, PWA và toàn bộ API vẫn hoạt động bình thường để admin tắt lại.
+# Desktop vẫn vào được màn hình login; phiên admin đã xác thực ở server
+# được dùng PC bình thường, user thường vẫn thấy Error 503. Ngoại lệ
+# 21/12/2026: whitelist theo mã nhân viên (allowed_user_codes trong
+# meta, admin sửa ở Cài đặt → Tạm tắt giao diện desktop PC) — user trong
+# whitelist đăng nhập qua /admin cũng dùng desktop bình thường mà không
+# cần nâng role; quyền module của họ không đổi.
+# Trạng thái lưu server (storage/desktop-gate/meta.json, bind-mount bền
+# qua restart/rebuild), mặc định TẮT khi chưa có file.
+
+DESKTOP_GATE_BASE = Path(
+    os.getenv(
+        "DESKTOP_GATE_STORAGE_DIR",
+        str(Path(__file__).resolve().parents[2] / "storage" / "desktop-gate"),
+    )
+)
+DESKTOP_GATE_META_FILE = DESKTOP_GATE_BASE / "meta.json"
+
+
+def _desktop_gate_meta() -> dict:
+    try:
+        if DESKTOP_GATE_META_FILE.is_file():
+            data = json.loads(DESKTOP_GATE_META_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _desktop_gate_allowed_codes(meta: dict) -> list:
+    raw = meta.get("allowed_user_codes") or []
+    codes = []
+    for item in raw if isinstance(raw, list) else []:
+        code = str(item or "").strip()
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
+def _describe_desktop_gate(meta: dict, admin_bypass: bool = False, include_allowed: bool = False) -> dict:
+    latest = {}
+    try:
+        releases = Path(os.getenv("APP_RELEASES_DIR", "/app-releases"))
+        latest = json.loads((releases / "latest.json").read_text(encoding="utf-8"))
+    except Exception:
+        latest = {}
+    data = {
+        "enabled": bool(meta.get("enabled")),
+        # admin_bypass = phiên này qua được gate (admin hoặc whitelist);
+        # giữ tên cũ để frontend bản trước vẫn hiểu đúng.
+        "admin_bypass": bool(admin_bypass),
+        "desktop_bypass": bool(admin_bypass),
+        "updated_at": meta.get("updated_at"),
+        "updated_by": meta.get("updated_by"),
+        "apk_url": (
+            f"/api/app/apk/GoldenFarm-ICT-v{latest.get('apk_version_name')}-code{latest.get('apk_version_code')}.apk"
+            if latest.get("apk_version_name") and latest.get("apk_version_code")
+            else "/api/app/apk"
+        ),
+        "apk_version_name": latest.get("apk_version_name"),
+        "apk_version_code": latest.get("apk_version_code"),
+        "bundle_version": latest.get("bundle_version"),
+    }
+    # Danh sách whitelist chỉ trả cho admin đã xác thực (màn hình Cài
+    # đặt), không lộ ra endpoint public của màn hình login.
+    if include_allowed:
+        data["allowed_user_codes"] = _desktop_gate_allowed_codes(meta)
+    return data
+
+
+@router.get("/app/desktop-gate")
+def desktop_gate_status(
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Desktop web đọc trạng thái gate; phiên admin hoặc user trong
+    whitelist mới bypass.
+
+    Endpoint vẫn public cho màn hình login/chưa đăng nhập: thiếu hoặc sai
+    phiên thì admin_bypass=false, không trả 401. Role/mã luôn lấy từ DB
+    qua verify_session, không tin X-User-Role/X-User-Code tự khai —
+    whitelist chỉ khớp khi token phiên hợp lệ của đúng mã đó.
+    """
+    meta = _desktop_gate_meta()
+    admin_bypass = False
+    is_admin = False
+    if x_user_code and x_user_token:
+        try:
+            user = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
+            is_admin = user.get("user_role") == "admin"
+            admin_bypass = is_admin or (user.get("user_code") or "") in _desktop_gate_allowed_codes(meta)
+        except Exception:
+            admin_bypass = False
+            is_admin = False
+    return {
+        "status": "success",
+        "data": _describe_desktop_gate(meta, admin_bypass=admin_bypass, include_allowed=is_admin),
+    }
+
+
+@router.put("/admin/desktop-gate")
+def save_desktop_gate(
+    body: dict,
+    x_user_code=Header(None, alias="X-User-Code"),
+    x_user_role=Header(None, alias="X-User-Role"),
+    x_user_dept=Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Admin bật/tắt gate và/hoặc sửa whitelist desktop (chỉ admin).
+
+    Body nhận enabled (true/false) và/hoặc allowed_user_codes (danh sách
+    mã nhân viên được vào desktop qua /admin khi gate bật); trường nào
+    không gửi thì giữ nguyên giá trị hiện tại. Mã phải tồn tại trong
+    bảng users, sai mã thì báo rõ để admin sửa, không lưu nửa vời.
+    """
+    user = _admin(x_user_code, x_user_role, x_user_dept, x_user_token)
+    body = body or {}
+    if "enabled" not in body and "allowed_user_codes" not in body:
+        raise HTTPException(400, "Thiếu trạng thái bật/tắt (enabled) hoặc danh sách whitelist (allowed_user_codes)")
+    if "enabled" in body and not isinstance(body.get("enabled"), bool):
+        raise HTTPException(400, "Trạng thái bật/tắt phải là true/false")
+    current = _desktop_gate_meta()
+    allowed = _desktop_gate_allowed_codes(current)
+    if "allowed_user_codes" in body:
+        raw = body.get("allowed_user_codes")
+        if not isinstance(raw, list) or len(raw) > 50:
+            raise HTTPException(400, "Whitelist phải là danh sách tối đa 50 mã nhân viên")
+        allowed = []
+        for item in raw:
+            code = str(item or "").strip()
+            if code and code not in allowed:
+                allowed.append(code)
+        if allowed:
+            rows = fetchall(
+                "SELECT employee_code FROM users WHERE employee_code = ANY(:codes)",
+                {"codes": allowed},
+            )
+            found = {str(r.get("employee_code")) for r in rows}
+            missing = [c for c in allowed if c not in found]
+            if missing:
+                raise HTTPException(400, f"Mã nhân viên không tồn tại: {', '.join(missing)}")
+    meta = {
+        "enabled": bool(body["enabled"]) if "enabled" in body else bool(current.get("enabled")),
+        "allowed_user_codes": allowed,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_by": user.get("user_code") or x_user_code,
+    }
+    try:
+        DESKTOP_GATE_BASE.mkdir(parents=True, exist_ok=True)
+        # Backend chay user nobody; thu muc bind-mount tao boi root (755)
+        # tung gay PermissionError khi luu meta.tmp (18/12/2026).
+        try:
+            DESKTOP_GATE_BASE.chmod(0o777)
+        except OSError:
+            pass
+        tmp = DESKTOP_GATE_META_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(DESKTOP_GATE_META_FILE)
+    except OSError as exc:
+        raise HTTPException(500, f"Không lưu được trạng thái Desktop PC: {exc.strerror or exc}") from exc
+    return {"status": "success", "data": _describe_desktop_gate(meta, admin_bypass=True, include_allowed=True)}

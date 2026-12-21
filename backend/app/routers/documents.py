@@ -6,6 +6,7 @@ import mimetypes
 import os
 import queue
 import re
+import unicodedata
 import json
 from datetime import datetime
 from typing import Optional
@@ -796,6 +797,37 @@ def _eval_folder_perm(perm_ctx: dict, folder_path: str, mode: str = 'read') -> b
     return False
 
 
+def _doc_search_normalize(value: str) -> str:
+    text = unicodedata.normalize('NFD', str(value or ''))
+    text = ''.join(ch for ch in text if unicodedata.category(ch) != 'Mn')
+    return text.replace('đ', 'd').replace('Đ', 'D').lower()
+
+
+def _doc_browse_sort(entries, sort_by: str):
+    # Thư mục luôn trước file như UI cũ; sort chỉ trong từng nhóm.
+    def name_key(e):
+        return _doc_search_normalize(e.get('name'))
+    def modified_key(e):
+        return str(e.get('modified') or '')
+    def size_key(e):
+        try:
+            return int(e.get('size') or 0)
+        except Exception:
+            return 0
+    dirs = [e for e in entries if e.get('is_dir')]
+    files = [e for e in entries if not e.get('is_dir')]
+    for group in (dirs, files):
+        if sort_by == 'name_desc':
+            group.sort(key=name_key, reverse=True)
+        elif sort_by == 'modified_desc':
+            group.sort(key=lambda e: (modified_key(e), name_key(e)), reverse=True)
+        elif sort_by == 'size_desc':
+            group.sort(key=lambda e: (size_key(e), name_key(e)), reverse=True)
+        else:
+            group.sort(key=name_key)
+    return dirs + files
+
+
 @router.get("/browse/{config_id}")
 def browse(
     config_id: int,
@@ -804,6 +836,10 @@ def browse(
     user_role: str = Query('user'),
     refresh: bool = Query(False),
     scope: str = Query(''),
+    limit: int = Query(0, ge=0, le=1000),
+    offset: int = Query(0, ge=0),
+    search: str = Query('', max_length=200),
+    sort_by: str = Query('name_asc', max_length=32),
 ):
     try:
         mine = scope == 'mine'
@@ -855,12 +891,34 @@ def browse(
             print(f"[WARN] Failed to check delete permission: {str(ex)}")
             can_delete = False
 
+        # Phân trang server (opt-in): client cũ không gửi limit vẫn nhận
+        # toàn bộ như trước. Client mới gửi limit/offset/search/sort_by để
+        # thư mục hàng nghìn file không phải tải/render một cục.
+        total_all = len(filtered)
+        if search.strip():
+            q = _doc_search_normalize(search.strip())
+            filtered = [e for e in filtered if q in _doc_search_normalize(e.get('name'))]
+        filtered = _doc_browse_sort(filtered, sort_by)
+        total = len(filtered)
+        total_dirs = sum(1 for e in filtered if e.get('is_dir'))
+        total_files = total - total_dirs
+        if limit > 0:
+            page = filtered[offset:offset + limit]
+        else:
+            page = filtered
         return {
-            "data": filtered, 
-            "path": path, 
+            "data": page,
+            "path": path,
             "config": {"id": cfg['id'], "name": cfg['name'], "type": cfg['type']},
             "can_upload": can_upload,
-            "can_delete": can_delete
+            "can_delete": can_delete,
+            "total": total,
+            "total_all": total_all,
+            "total_dirs": total_dirs,
+            "total_files": total_files,
+            "offset": offset if limit > 0 else 0,
+            "limit": limit,
+            "has_more": bool(limit > 0 and offset + len(page) < total),
         }
     except HTTPException:
         raise
@@ -2055,7 +2113,8 @@ def _head_storage_file(
     headers = {
         "Content-Disposition": _content_disposition(filename, inline=inline),
         "Accept-Ranges": "bytes",
-        "Cache-Control": "no-cache",
+        "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",
     }
 
@@ -2182,7 +2241,8 @@ def _download_ftp(
 
     headers = {
         "Content-Disposition": _content_disposition(filename, inline=inline),
-        "Cache-Control": "no-cache",
+        "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",
     }
     if file_size is not None:
@@ -2313,7 +2373,8 @@ def _download_smb(
         "Content-Disposition": _content_disposition(filename, inline=inline),
         "Content-Length": str(length),
         "Accept-Ranges": "bytes",
-        "Cache-Control": "no-cache",
+        "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",
     }
     if byte_range is not None:
@@ -2506,7 +2567,8 @@ def _download_gdrive(
             raise HTTPException(404 if code == 404 else 502, f"Google Drive export error: HTTP {code}")
         headers = {
             "Content-Disposition": _content_disposition(filename, inline=inline),
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
             "X-Content-Type-Options": "nosniff",
         }
         if resp.headers.get('Content-Length'):
@@ -2548,7 +2610,8 @@ def _download_gdrive(
     headers = {
         "Content-Disposition": _content_disposition(filename, inline=inline),
         "Accept-Ranges": "bytes",
-        "Cache-Control": "no-cache",
+        "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",
     }
     if resp.headers.get('Content-Length'):

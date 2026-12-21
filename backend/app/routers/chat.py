@@ -2,7 +2,7 @@
 Router Chat Nội bộ — WebSocket + REST API.
 
 Hoạt động ĐỘC LẬP với hệ thống SSE (`core/events.py`).
-- Realtime:   WS `/api/chat/ws?token=...&employee_code=...`
+- Realtime:   WS `/api/chat/ws` (token qua Sec-WebSocket-Protocol, dual-accept query cũ)...&employee_code=...`
 - REST:       `GET /api/chat/rooms`, `GET /api/chat/messages/{room_id}`,
               `POST /api/chat/rooms`
 
@@ -14,6 +14,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 import re
+import secrets
 import threading
 import time
 from datetime import datetime, timezone
@@ -35,9 +36,11 @@ from app.core.chat_persist import (
 from app.core.chat_files import signed_file_url, validate_attachment, verify_file_signature
 from app.core.chat_redis import ChatRedisBridge
 from app.core.chat_ws import ConnectionManager
+from app.core.logging_config import SensitiveDataFilter, set_request_id, get_request_id
+from app.core.rate_limit import allow as rate_allow
 from app.core.session import SessionLocal
 from app.models import ChatRoom, ChatRoomMember, ChatRoomUserState, ChatMessage, Employee, User
-from app.services.upload_service import save_chat_upload, CHAT_UPLOAD_BASE
+from app.services.upload_service import save_chat_upload, chat_image_thumbnail, CHAT_UPLOAD_BASE
 
 # Dedicated structured logger for Voice/Video Call diagnostics -> backend/logs/chat_call.log
 _CALL_LOG_PATH = Path(__file__).resolve().parents[2] / "logs" / "chat_call.log"
@@ -47,7 +50,8 @@ if not any(isinstance(h, RotatingFileHandler) for h in call_logger.handlers):
     try:
         _CALL_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         _fh = RotatingFileHandler(str(_CALL_LOG_PATH), maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
-        _fh.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
+        _fh.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | rid=%(request_id)s | %(message)s"))
+        _fh.addFilter(SensitiveDataFilter())
         call_logger.addHandler(_fh)
     except Exception:
         pass
@@ -106,6 +110,14 @@ class ForwardRequest(BaseModel):
     room_id: str
 
 
+class CallAckRequest(BaseModel):
+    call_id: str = ""
+    ack_token: str = ""
+    stage: str = "shown"
+    platform: str = ""
+    detail: str = ""
+
+
 class PresenceOfflineRequest(BaseModel):
     client_id: str = ""
 
@@ -131,6 +143,11 @@ _member_check_cache: Dict[Tuple[str, str], Tuple[float, bool]] = {}
 # khi người nhận còn thiết bị đã đăng ký push.
 _CALL_RING_TTL_SEC = 45.0
 _pending_calls: Dict[str, dict] = {}
+# Tín hiệu cuộc gọi đang diễn ra khi phía kia rớt WebSocket (restart offer/
+# answer/ICE/end...): đệm 60 giây theo người nhận, WS reconnect giao lại.
+# Media WebRTC chạy P2P độc lập; mất WS không được làm out cuộc gọi oan.
+_CALL_SIGNAL_TTL_SEC = 60.0
+_call_signal_buffer: Dict[str, list] = {}
 
 
 def _prune_pending_calls() -> None:
@@ -140,23 +157,55 @@ def _prune_pending_calls() -> None:
 
 
 def _push_incoming_call(targets: List[str], caller_name: str, call_type: str,
-                        room_id: str, call_id: str) -> None:
-    """Push đánh thức máy nhận; bấm thông báo mở /chat, WS connect sẽ nhận
-    lại offer đang chờ. TTL push = TTL đổ chuông, hết chuông không hiện nữa."""
+                        room_id: str, call_id: str, ack_token: str = "",
+                        attempt: int = 1, ttl: int = None) -> None:
+    """Push đánh thức máy nhận; bấm thông báo mở đúng phòng/call, WS connect
+    nhận lại offer đang chờ. Nhắc lại nhiều lượt trong 45s: iOS renotify,
+    Android native chuông/rung lặp; hết chuông push hết TTL."""
     try:
         from app.core.push import notify_user
         label = "Cuộc gọi video" if call_type == "video" else "Cuộc gọi thoại"
+        url = f"/chat?incoming_call=1&call_id={call_id}&room_id={room_id}"
         for code in targets:
             notify_user(
                 code,
-                caller_name or "GoldenFarm",
-                f"{label} đến — bấm để nghe máy",
-                "/chat?incoming_call=1",
-                data={"type": "incoming_call", "call_id": call_id, "room_id": room_id},
-                ttl=int(_CALL_RING_TTL_SEC),
+                f"{label} đến",
+                f"{caller_name or 'GoldenFarm'} đang gọi — bấm để nghe máy",
+                url,
+                data={"type": "incoming_call", "call_id": call_id, "room_id": room_id,
+                      "call_type": call_type, "caller_name": caller_name or "",
+                      "ack_token": ack_token, "attempt": str(attempt)},
+                ttl=max(5, int(ttl if ttl is not None else _CALL_RING_TTL_SEC)),
             )
     except Exception as exc:  # push hỏng không được làm hỏng luồng gọi
-        print(f"Call push error: {exc}")
+        call_logger.warning("CALL_PUSH_ERROR call_id=%s err=%s", call_id, type(exc).__name__)
+
+
+def _push_call_cancel(targets: List[str], call_id: str) -> None:
+    """Tắt chuông native/thông báo iOS khi đã nghe/từ chối/kết thúc ở máy khác."""
+    try:
+        from app.core.push import notify_user
+        for code in targets:
+            notify_user(code, "", "", "/chat",
+                        data={"type": "call_cancel", "call_id": call_id}, ttl=60)
+    except Exception:
+        pass
+
+
+def _buffer_call_signal(target: str, relay: dict) -> None:
+    now = time.monotonic()
+    buf = [item for item in _call_signal_buffer.get(target, []) if item["expires"] > now]
+    buf.append({"relay": relay, "expires": now + _CALL_SIGNAL_TTL_SEC})
+    _call_signal_buffer[target] = buf[-100:]
+
+
+async def _deliver_buffered_call_signals(code: str) -> None:
+    now = time.monotonic()
+    buf = [item for item in _call_signal_buffer.pop(code, []) if item["expires"] > now]
+    for item in buf:
+        await manager.send_personal_message(item["relay"], code)
+    for relay in await redis_bridge.pop_signals(code):
+        await manager.send_personal_message(relay, code)
 
 
 async def _deliver_pending_calls(code: str) -> None:
@@ -165,12 +214,16 @@ async def _deliver_pending_calls(code: str) -> None:
     rồi mở lại vẫn nhận được, frontend tự bỏ qua offer trùng call_id."""
     _prune_pending_calls()
     now = time.monotonic()
+    remote_pending = await redis_bridge.load_pending_for(code)
+    for pending in remote_pending:
+        await manager.send_personal_message(pending["relay"], code)
+        for ice in pending.get("ice", []):
+            await manager.send_personal_message(ice, code)
     for pending in list(_pending_calls.values()):
         if code not in pending["targets"]:
             continue
-        if not manager.is_online(pending["caller"]):
-            _pending_calls.pop(pending["relay"]["call_id"], None)
-            continue
+        # Người gọi rớt WS tạm thời vẫn giữ pending tới hết TTL đổ chuông;
+        # xoá ngay ở đây làm máy nhận mở app không thấy cuộc gọi.
         last = pending["delivered"].get(code, 0.0)
         if now - last < 1.0:
             continue
@@ -664,10 +717,25 @@ async def chat_ws(
     employee_code: str = Query(default=""),
     client_id: str = Query(default="", max_length=80),
 ):
-    # Auth sync — chỉ 1 lần lúc connect; chạy executor để không block loop.
+    # Auth: ưu tiên token qua Sec-WebSocket-Protocol (không nằm trong URL/log
+    # proxy). Dual-accept query token cho client cũ, có log warning để biết
+    # khi nào tắt fallback. Mốc tắt: sau khi OTA mới phủ hết máy đang dùng.
+    set_request_id()
+    _protocols = [x.strip() for x in (websocket.headers.get("sec-websocket-protocol") or "").split(",") if x.strip()]
+    _auth_token = ""
+    _auth_mode = "none"
+    if "gf-auth.v1" in _protocols:
+        _idx = _protocols.index("gf-auth.v1")
+        if _idx + 1 < len(_protocols):
+            _auth_token = _protocols[_idx + 1]
+            _auth_mode = "subprotocol"
+    if not _auth_token and token.strip():
+        _auth_token = token.strip()
+        _auth_mode = "legacy-query"
+        call_logger.warning("WS_AUTH_LEGACY_QUERY user=%s (client cu, can OTA moi)", employee_code.strip())
     loop = asyncio.get_running_loop()
     user = await loop.run_in_executor(
-        None, _resolve_ws_user, employee_code.strip(), token.strip()
+        None, _resolve_ws_user, employee_code.strip(), _auth_token
     )
     if user is None:
         # accept rồi close, hoặc close trước accept tuỳ Starlette version.
@@ -678,10 +746,13 @@ async def chat_ws(
         return
 
     code = user["employee_code"]
-    await manager.connect(websocket, code, client_id=client_id.strip())
+    await manager.connect(websocket, code, client_id=client_id.strip(),
+                          subprotocol="gf-auth.v1" if _auth_mode == "subprotocol" else None)
+    call_logger.info("WS_CONNECT user=%s auth=%s", code, _auth_mode)
     try:
         await _broadcast_presence(code)
         await _deliver_pending_calls(code)
+        await _deliver_buffered_call_signals(code)
         while True:
             try:
                 data = await websocket.receive_json()
@@ -730,6 +801,14 @@ async def chat_ws(
                     else:
                         targets = [m for m in members if m != code]
                     call_id = str(data.get("call_id") or "")[:64]
+                    if ev == "call_offer" and not data.get("restart") and not rate_allow(f"chat:call:{code}", 10, 60):
+                        call_logger.warning("RATE_LIMIT call_offer user=%s", code)
+                        await manager.send_personal_message({
+                            "event": "call_unavailable", "room_id": room_id,
+                            "call_id": call_id,
+                            "reason": "Gọi quá nhanh, vui lòng chờ một phút rồi thử lại",
+                        }, code)
+                        continue
                     relay = {
                         "event": ev,
                         "room_id": room_id,
@@ -772,31 +851,45 @@ async def chat_ws(
                         # Luôn giữ pending call trong 45s VÀ luôn bắn push đánh thức
                         # (kể cả khi manager.is_online=True do socket treo khi khóa màn hình
                         # hoặc người nhận còn mở tab PC nhưng điện thoại đang tắt màn hình).
+                        ack_token = secrets.token_urlsafe(24)
                         _pending_calls[call_id] = {
                             "relay": relay,
                             "targets": targets,
                             "caller": code,
+                            "ack_token": ack_token,
                             "ice": [],
                             "delivered": {},
                             "expires": time.monotonic() + _CALL_RING_TTL_SEC,
                         }
+                        await redis_bridge.save_pending(call_id, _pending_calls[call_id])
                         if push_targets:
                             call_logger.info("CALL_PUSH call_id=%s targets=%s online=%s", call_id, ",".join(push_targets), online_any)
                             _push_incoming_call(
                                 push_targets, relay["from_name"], relay["call_type"],
-                                room_id, call_id,
+                                room_id, call_id, ack_token=ack_token, attempt=1,
                             )
                             # Nhắc lại push lúc +12s/+25s nếu vẫn đang đổ chuông:
                             # máy Xiaomi ngủ sâu/Doze có thể nuốt lượt đầu.
                             def _repeat_call_push():
-                                for delay in (12, 13):
-                                    time.sleep(delay)
-                                    if call_id not in _pending_calls:
+                                # Nhắc 8/16/25/35s. Redis là nguồn sự thật khi
+                                # 2 worker: answer ở worker khác xoá pending
+                                # Redis, thread này phải dừng (bug cũ: local
+                                # còn pending nên nhắc cả sau khi đã nghe).
+                                elapsed = 0
+                                for attempt, at_sec in enumerate((8, 16, 25, 35), start=2):
+                                    time.sleep(at_sec - elapsed); elapsed = at_sec
+                                    if redis_bridge.enabled:
+                                        still = redis_bridge.pending_exists_sync(call_id)
+                                    else:
+                                        _prune_pending_calls(); still = call_id in _pending_calls
+                                    if not still:
+                                        call_logger.info("CALL_PUSH_REPEAT_STOP call_id=%s attempt=%s", call_id, attempt)
                                         return
-                                    call_logger.info("CALL_PUSH_REPEAT call_id=%s targets=%s", call_id, ",".join(push_targets))
+                                    call_logger.info("CALL_PUSH_REPEAT call_id=%s targets=%s attempt=%s", call_id, ",".join(push_targets), attempt)
                                     _push_incoming_call(
                                         push_targets, relay["from_name"], relay["call_type"],
-                                        room_id, call_id,
+                                        room_id, call_id, ack_token=ack_token,
+                                        attempt=attempt, ttl=int(_CALL_RING_TTL_SEC - at_sec),
                                     )
                             threading.Thread(target=_repeat_call_push, daemon=True).start()
                         else:
@@ -816,10 +909,22 @@ async def chat_ws(
                         ice_buf = _pending_calls[call_id]["ice"]
                         if len(ice_buf) < 50:
                             ice_buf.append(relay)
+                            await redis_bridge.add_pending_ice(call_id, relay)
                         if not any(manager.is_online(m) for m in targets):
                             continue
+                    if ev == "call_ice" and call_id not in _pending_calls:
+                        await redis_bridge.add_pending_ice(call_id, relay)
                     if ev in ("call_end", "call_reject", "call_answer", "call_busy"):
                         _pending_calls.pop(call_id, None)
+                        await redis_bridge.delete_pending(call_id)
+                        _push_call_cancel(list({*targets, code}), call_id)
+                    # Phía kia đang rớt WS: đệm tín hiệu để giao lại khi
+                    # reconnect (trừ offer đầu đã có pending-call riêng).
+                    if ev != "call_offer" or data.get("restart"):
+                        for target in targets:
+                            if not manager.is_online(target):
+                                _buffer_call_signal(target, relay)
+                                await redis_bridge.buffer_signal(target, relay)
                     await manager.broadcast_to_room(relay, targets)
                     # Đồng bộ đa thiết bị (PC Web + App điện thoại của cùng 1 user):
                     # khi bấm Nghe / Từ chối / Kết thúc ở 1 thiết bị, lập tức tắt giao diện
@@ -846,6 +951,14 @@ async def chat_ws(
                                 "CALL_SYNC_OTHER_DEVICES user=%s call_id=%s action=%s others=%d",
                                 code, call_id, ev, len(other_metas),
                             )
+                continue
+            if not rate_allow(f"chat:send:{code}", 120, 60):
+                call_logger.warning("RATE_LIMIT chat_send user=%s", code)
+                await manager.send_personal_message({
+                    "event": "message_error",
+                    "detail": "Gửi tin quá nhanh, vui lòng chờ một phút",
+                    "client_temp_id": data.get("client_temp_id") if isinstance(data, dict) else None,
+                }, code)
                 continue
             try:
                 message = await _handle_incoming_message(user, data)
@@ -910,8 +1023,44 @@ def get_chat_ice_servers(
     return {"success": True, "iceServers": servers}
 
 
+@router.post("/call-ack")
+async def call_ack(body: CallAckRequest):
+    """ACK máy nhận đã hiện chuông/thông báo (SW iOS / native Android).
+    Xác thực bằng ack_token bí mật chỉ gửi trong push của chính call đó."""
+    cid = (body.call_id or "")[:64]
+    pending = _pending_calls.get(cid) or await redis_bridge.get_pending(cid)
+    expected = (pending or {}).get("ack_token") or ""
+    if not pending or not expected or not secrets.compare_digest(expected, body.ack_token or ""):
+        call_logger.info("CALL_ACK_REJECT call_id=%s stage=%s", cid, (body.stage or "")[:24])
+        return {"success": False}
+    stage = (body.stage or "shown")[:24]
+    call_logger.info("CALL_ACK call_id=%s targets=%s stage=%s platform=%s detail=%s",
+                     cid, ",".join(pending.get("targets") or []),
+                     stage, (body.platform or "")[:24], (body.detail or "")[:80])
+    if stage in ("rejected", "declined"):
+        # Bấm Từ chối ở màn hình gọi native trên khoá máy: báo người gọi
+        # ngay, xoá pending để dừng nhắc push, tắt chuông các máy còn lại.
+        relay = pending.get("relay") or {}
+        caller = pending.get("caller") or relay.get("from_code") or ""
+        targets = pending.get("targets") or []
+        _pending_calls.pop(cid, None)
+        await redis_bridge.delete_pending(cid)
+        if caller:
+            await manager.broadcast_to_room({
+                "event": "call_reject",
+                "room_id": relay.get("room_id") or "",
+                "call_id": cid,
+                "call_type": relay.get("call_type") or "audio",
+                "from_code": targets[0] if targets else "",
+                "from_name": targets[0] if targets else "",
+                "reason": "Đã từ chối",
+            }, [caller])
+        _push_call_cancel(list({*targets, caller}), cid)
+    return {"success": True}
+
+
 @router.get("/pending-call")
-def get_pending_incoming_call(
+async def get_pending_incoming_call(
     x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
     x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
     x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
@@ -921,8 +1070,13 @@ def get_pending_incoming_call(
     identity = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
     code = identity.get("user_code") or x_user_code or ""
     _prune_pending_calls()
-    for cid, pending in list(_pending_calls.items()):
-        if code in pending.get("targets", []) and manager.is_online(pending.get("caller", "")):
+    candidates = list(_pending_calls.items())
+    for pending in await redis_bridge.load_pending_for(code):
+        cid = (pending.get("relay") or {}).get("call_id") or ""
+        if cid and cid not in _pending_calls:
+            candidates.append((cid, pending))
+    for cid, pending in candidates:
+        if code in pending.get("targets", []):
             relay = pending.get("relay") or {}
             return {
                 "has_call": True,
@@ -1242,6 +1396,21 @@ def restore_chat_archive_endpoint(
 # ---------------------------------------------------------------------------
 # REST — danh sách phòng & lịch sử tin nhắn
 # ---------------------------------------------------------------------------
+def _push_ready_codes(db, codes=None) -> set:
+    """User đã đăng ký push (FCM APK / Web Push PWA): nhắn/gọi đánh thức được
+    kể cả khi app nền/offline. Phân biệt với online thật và ngoại tuyến hẳn."""
+    try:
+        q = "SELECT DISTINCT user_code FROM push_subscriptions WHERE endpoint IS NOT NULL AND endpoint <> ''"
+        params = {}
+        if codes:
+            q += " AND user_code = ANY(:codes)"
+            params["codes"] = list(codes)
+        rows = db.execute(text(q), params).fetchall()
+        return {r[0] for r in rows}
+    except Exception:
+        return set()
+
+
 @router.get("/contacts")
 def chat_contacts(
     q: str = Query(""),
@@ -1256,6 +1425,8 @@ def chat_contacts(
     'Mã nhân viên không tồn tại' khi tạo phòng.
     """
     user = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
+    if q.strip() and not rate_allow(f"chat:search:{user['user_code']}", 120, 60):
+        raise HTTPException(status_code=429, detail="Tìm kiếm quá nhanh, vui lòng chờ một phút")
 
     db = SessionLocal()
     try:
@@ -1274,6 +1445,7 @@ def chat_contacts(
             )
         rows = query.order_by(Employee.full_name).limit(500).all()
         presence = manager.presence_snapshot([r.employee_code for r in rows])
+        push_ready = _push_ready_codes(db, [r.employee_code for r in rows])
         return {
             "status": "success",
             "data": [
@@ -1286,6 +1458,7 @@ def chat_contacts(
                     "online": presence.get(r.employee_code, {}).get("online", False),
                     "presence_status": presence.get(r.employee_code, {}).get("status", "offline"),
                     "last_seen_at": presence.get(r.employee_code, {}).get("last_seen_at"),
+                    "push_ready": r.employee_code in push_ready,
                 }
                 for r in rows
             ],
@@ -1306,12 +1479,12 @@ def get_online_users(
     user = _normalize_user(user)
 
     snapshot = manager.presence_snapshot()
-    codes = list(snapshot.keys())
-    if not codes:
-        return {"status": "success", "data": []}
-
     db = SessionLocal()
     try:
+        push_ready = _push_ready_codes(db)
+        codes = sorted(set(snapshot.keys()) | push_ready)
+        if not codes:
+            return {"status": "success", "data": []}
         rows = (
             db.query(Employee.employee_code, Employee.full_name, Employee.department, Employee.position)
             .filter(Employee.employee_code.in_(codes))
@@ -1321,7 +1494,7 @@ def get_online_users(
         data = []
         for code in codes:
             r = info.get(code)
-            presence = snapshot[code]
+            presence = snapshot.get(code) or {"online": False, "connected": False, "status": "offline", "last_seen_at": None, "grace_seconds": 300}
             data.append({
                 "employee_code": code,
                 "full_name": r.full_name if r else code,
@@ -1332,6 +1505,7 @@ def get_online_users(
                 "presence_status": presence["status"],
                 "last_seen_at": presence["last_seen_at"],
                 "grace_seconds": presence["grace_seconds"],
+                "push_ready": code in push_ready,
             })
         return {"status": "success", "data": data}
     finally:
@@ -1428,6 +1602,11 @@ def get_rooms(
 
         rooms = []
         presence = manager.presence_snapshot()
+        push_ready = _push_ready_codes(db)
+        for _code, _item in presence.items():
+            _item["push_ready"] = _code in push_ready
+        for _code in push_ready:
+            presence.setdefault(_code, {"employee_code": _code, "status": "offline", "online": False, "connected": False, "last_seen_at": None, "grace_seconds": 300, "push_ready": True})
         online = {
             code for code, item in presence.items()
             if item["status"] in ("online", "recent")
@@ -1684,6 +1863,7 @@ def room_members(
         members = []
         if codes:
             presence = manager.presence_snapshot(codes)
+            push_ready = _push_ready_codes(db, codes)
             rows = (
                 db.query(Employee.employee_code, Employee.full_name, Employee.department, Employee.position)
                 .filter(Employee.employee_code.in_(codes))
@@ -1702,6 +1882,7 @@ def room_members(
                     "online": item.get("online", False),
                     "presence_status": item.get("status", "offline"),
                     "last_seen_at": item.get("last_seen_at"),
+                    "push_ready": code in push_ready,
                 })
         return {"status": "success", "data": members}
     finally:
@@ -2163,6 +2344,8 @@ def search_messages(room_id: str, q: str = Query("", max_length=200),
         needle = q.strip()
         if not needle:
             return {"status": "success", "data": []}
+        if not rate_allow(f"chat:search:{user['employee_code']}", 120, 60):
+            raise HTTPException(status_code=429, detail="Tìm kiếm quá nhanh, vui lòng chờ một phút")
         state = _room_user_state(db, room_id, user["employee_code"])
         query = (db.query(ChatMessage)
                 .filter(ChatMessage.room_id == room_id, ChatMessage.recalled_at.is_(None),
@@ -2235,7 +2418,7 @@ async def upload_chat_file(
 
 
 @router.get("/uploads/{filename}")
-def serve_chat_file(filename: str, expires: int = Query(0), signature: str = Query("", max_length=64)):
+def serve_chat_file(filename: str, expires: int = Query(0), signature: str = Query("", max_length=64), thumb: int = Query(0)):
     if not verify_file_signature(filename, expires, signature):
         raise HTTPException(status_code=403, detail="Liên kết hết hạn hoặc không hợp lệ; mở lại phòng chat")
     file_path = os.path.join(CHAT_UPLOAD_BASE, filename)
@@ -2248,6 +2431,14 @@ def serve_chat_file(filename: str, expires: int = Query(0), signature: str = Que
 
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="File không tồn tại")
+
+    # Thumbnail nhẹ cho bong bóng chat (ảnh cũ nặng chỉ tải vài chục KB);
+    # không có thumb = bản đủ nét khi bấm Xem ảnh.
+    if thumb:
+        thumb_path = chat_image_thumbnail(file_path, thumb)
+        if thumb_path:
+            return FileResponse(thumb_path, media_type="image/webp" if thumb_path.endswith(".webp") else None,
+                                headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
     media_types = {".webm": "audio/webm", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".mp3": "audio/mpeg"}
     media_type = media_types.get(os.path.splitext(filename)[1].lower())

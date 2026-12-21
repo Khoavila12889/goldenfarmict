@@ -12,6 +12,8 @@ User lấy từ phiên đăng nhập (verify_session) — không tin user_code t
 """
 
 from typing import Optional
+import asyncio
+import time
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
@@ -77,3 +79,45 @@ def test_push(user: dict = Depends(_require_user)):
         "/",
     )
     return {"success": True}
+
+
+_probe_last_run = 0.0
+
+def _require_admin(user: dict = Depends(_require_user)) -> dict:
+    if user.get("user_role") != "admin":
+        raise HTTPException(status_code=403, detail="Chỉ admin được kiểm tra tín hiệu thiết bị")
+    return user
+
+@router.get("/admin/probe")
+def device_probe_status(user: dict = Depends(_require_admin)):
+    from app.routers.chat import manager
+    snap = manager.presence_snapshot()
+    online = [c for c, v in snap.items() if v.get("status") == "online"]
+    data = push_core.probe_status()
+    data["ws"] = {"online_users": len(online), "connected_users": len(manager.active_connections()),
+                  "local_sockets": sum(len(v) for v in manager._by_code.values())}
+    return {"status": "success", "data": data}
+
+@router.post("/admin/probe")
+async def device_probe_run(user: dict = Depends(_require_admin)):
+    global _probe_last_run
+    now = time.time()
+    if now - _probe_last_run < 5:
+        raise HTTPException(status_code=429, detail="Vừa gửi tín hiệu kiểm tra, đợi vài giây rồi thử lại")
+    _probe_last_run = now
+    from app.routers.chat import manager
+    snap = manager.presence_snapshot()
+    online = [c for c, v in snap.items() if v.get("status") == "online"]
+    ws = {"online_users": len(online), "connected_users": len(manager.active_connections()),
+          "local_sockets": sum(len(v) for v in manager._by_code.values()),
+          "success": 0, "failed": 0, "error": None}
+    try:
+        await manager.broadcast_all_online({"type": "device_probe", "silent": True})
+        ws["success"] = ws["connected_users"]
+    except Exception as exc:
+        ws["failed"] = ws["connected_users"]; ws["error"] = type(exc).__name__
+    loop = asyncio.get_running_loop()
+    result = await loop.run_in_executor(None, push_core.probe_all, user.get("user_code") or "admin")
+    result["ws"] = ws
+    push_core.save_probe_result(result)
+    return {"status": "success", "data": result}

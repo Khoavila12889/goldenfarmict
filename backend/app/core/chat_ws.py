@@ -123,6 +123,7 @@ class ConnectionManager:
         # Hook cluster (Redis): nếu set, local broadcast chỉ gửi local sockets;
         # publish ra Redis do caller/hook xử lý.
         self._cluster_publish: Optional[BroadcastHook] = None
+        self._remote_presence: Dict[str, dict] = {}
         # Worker id — dùng khi multi-worker để tránh echo (nếu cần).
         self.worker_id: str = f"w-{id(self):x}"
 
@@ -131,6 +132,9 @@ class ConnectionManager:
     def set_cluster_publish(self, hook: Optional[BroadcastHook]) -> None:
         """Gắn hook publish Redis (hoặc None để tắt)."""
         self._cluster_publish = hook
+
+    def set_remote_presence(self, data: Dict[str, dict]) -> None:
+        self._remote_presence = dict(data or {})
 
     def set_presence_hook(self, hook: Optional[PresenceHook]) -> None:
         """Gắn callback broadcast khi presence tự hết grace / socket chết."""
@@ -179,9 +183,10 @@ class ConnectionManager:
         websocket: WebSocket,
         employee_code: str,
         client_id: str = "",
+        subprotocol: str = None,
     ) -> ConnectionMeta:
         """Accept connection và đăng ký theo employee_code (multi-tab OK)."""
-        await websocket.accept()
+        await websocket.accept(subprotocol=subprotocol)
         meta = ConnectionMeta(
             ws=websocket,
             employee_code=employee_code,
@@ -340,6 +345,13 @@ class ConnectionManager:
                 logger.debug("send_personal unexpected: %s", r)
         if dead:
             await self._drop_dead(dead)
+        if self._cluster_publish is not None:
+            try:
+                maybe = self._cluster_publish(message, [employee_code])
+                if asyncio.iscoroutine(maybe) or asyncio.isfuture(maybe):
+                    await maybe
+            except Exception as exc:
+                logger.warning("cluster personal publish failed: %s", exc)
 
     async def broadcast_to_codes(
         self,
@@ -359,6 +371,9 @@ class ConnectionManager:
         codes = list(employee_codes)
         if not codes:
             return
+        publish_codes = codes
+        if codes == ["*"]:
+            codes = list(self._by_code.keys())
 
         # Thu thập toàn bộ meta cần gửi (snapshot).
         targets: List[ConnectionMeta] = []
@@ -384,7 +399,7 @@ class ConnectionManager:
         # Publish cluster (nếu có hook và không phải local-only echo).
         if not local_only and self._cluster_publish is not None:
             try:
-                maybe = self._cluster_publish(message, codes)
+                maybe = self._cluster_publish(message, publish_codes)
                 if asyncio.iscoroutine(maybe) or asyncio.isfuture(maybe):
                     await maybe  # type: ignore[misc]
             except Exception as exc:
@@ -404,17 +419,16 @@ class ConnectionManager:
 
     async def broadcast_all_online(self, message: dict, *, local_only: bool = False) -> None:
         """Gửi tới mọi user đang online trên worker này (+ cluster nếu có)."""
-        codes = self.active_connections()
-        await self.broadcast_to_codes(message, codes, local_only=local_only)
+        await self.broadcast_to_codes(message, ["*"], local_only=local_only)
 
     # ── Introspection ──────────────────────────────────────────────────────
 
     def active_connections(self) -> List[str]:
         """Danh sách employee_code đang có ≥1 WebSocket thật (debug/monitor)."""
-        return list(self._by_code.keys())
+        return sorted(set(self._by_code) | {c for c,v in self._remote_presence.items() if v.get('connected')})
 
     def is_online(self, employee_code: str) -> bool:
-        return bool(self._by_code.get(employee_code))
+        return bool(self._by_code.get(employee_code)) or bool((self._remote_presence.get(employee_code) or {}).get('connected'))
 
     def presence_snapshot(
         self,
@@ -434,6 +448,21 @@ class ConnectionManager:
         requested = set(codes) if codes is not None else None
         known = set(self._by_code.keys())
         known.update(code for code, _client in self._last_seen_by_client.keys())
+        # Hoat dong API/SSE gan day cung la online that: user dang dung app o
+        # module khac, hoac WS vua rot/xuong nen nhung van nhan tin qua API
+        # (vd NV 10474 nhan 14:33 ma header hien cam "vua moi hoat dong").
+        # <=180s: online (xanh); <= grace: recent (cam).
+        api_activity = {}
+        try:
+            from .auth import get_recent_api_activity
+            api_activity = get_recent_api_activity(
+                online_window_sec=180.0,
+                recent_window_sec=max(600.0, self._presence_grace),
+            )
+        except Exception:
+            api_activity = {}
+        known.update(api_activity.keys())
+        known.update(self._remote_presence.keys())
         if requested is not None:
             known = requested
 
@@ -446,9 +475,20 @@ class ConnectionManager:
                 if seen_code == code
             ]
             seen_values.extend(meta.last_seen_wall for meta in metas)
+            remote = self._remote_presence.get(code) or {}
+            if remote.get("last_seen_at_ts"):
+                seen_values.append(float(remote["last_seen_at_ts"]))
+            remote_api_ts = remote.get("api_last_seen_at_ts")
+            if remote_api_ts:
+                seen_values.append(float(remote_api_ts))
+            api_info = api_activity.get(code) or {}
+            api_last_seen = api_info.get("last_seen")
+            if api_last_seen:
+                seen_values.append(float(api_last_seen))
             last_seen = max(seen_values) if seen_values else None
-            connected = bool(metas)
-            if connected:
+            connected = bool(metas) or bool(remote.get('connected'))
+            remote_api_online = bool(remote_api_ts) and current - float(remote_api_ts) <= 180.0
+            if connected or api_info.get("status") == "online" or remote_api_online:
                 status = "online"
             elif last_seen is not None and current - last_seen <= self._presence_grace:
                 status = "recent"

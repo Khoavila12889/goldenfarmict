@@ -214,7 +214,7 @@ async def _sync_orders_cache(max_pages: int = 24, force: bool = False):
                     resps = await asyncio.gather(*[
                         client.get(
                             f"{base_url}/api/zalo-personal/orders",
-                            params={"status": "all", "page": p, "page_size": 50},
+                            params={"status": "all", "page": p, "page_size": 500},
                             headers={"X-Bot-Key": api_key},
                         )
                         for p in range(start_p, end_p + 1)
@@ -357,9 +357,9 @@ async def orders_monthly_report(
     _ensure_analytics_table()
     existing = fetchone("SELECT COUNT(*) AS cnt FROM orders_analytics_cache") or {}
     if int(existing.get("cnt") or 0) == 0:
-        await _sync_orders_cache(max_pages=60, force=True)
+        await _sync_orders_cache(max_pages=160, force=True)
     elif (time.time() - _LAST_SYNC_AT) >= 180:
-        asyncio.create_task(_sync_orders_cache(max_pages=16, force=True))
+        asyncio.create_task(_sync_orders_cache(max_pages=2, force=True))
 
     monthly_rows = fetchall("""
         SELECT order_month AS month,
@@ -576,7 +576,7 @@ async def orders_customers_analytics(
     _ensure_analytics_table()
     existing = fetchone("SELECT COUNT(*) AS cnt FROM orders_analytics_cache") or {}
     if int(existing.get("cnt") or 0) == 0:
-        await _sync_orders_cache(max_pages=60, force=True)
+        await _sync_orders_cache(max_pages=160, force=True)
 
     where = ["o.ma_kh <> ''"]
     params = {}

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from sqlalchemy import text
-from app.core.logging_config import configure_logging
+from app.core.logging_config import configure_logging, set_request_id, get_request_id
 
 # Cấu hình root logger trước khi import router để log của mọi module
 # (kể cả các module dùng logging.info/error trực tiếp) vào cùng file.
@@ -23,9 +23,33 @@ from app.core.auth import hash_password, verify_session
 from app.core.db import fetchone
 from app.core.todo_permissions import can_view
 from app.core import events
-from app.routers import auth, employees, equipment, tickets, bookings, dashboard, licenses, software, approvals, business_trips, departments, salary_slips, salary_user, documents, todos, comments, attachments, monitor, shares, chat, forum, formulas, module_backups, craft, orders, mail, reports, wa_records, zalo_records, attendance, gps_attendance, attendance_work, ncud, push, devices, app_update, diacraft, feedback, bot_demo, app_settings, public_best_sellers, document_index
+from app.routers import auth, employees, equipment, tickets, bookings, dashboard, licenses, software, approvals, business_trips, departments, salary_slips, salary_user, documents, todos, comments, attachments, monitor, shares, chat, forum, formulas, module_backups, server_backup, craft, orders, mail, reports, wa_records, zalo_records, attendance, gps_attendance, attendance_work, ncud, push, devices, app_update, diacraft, feedback, bot_demo, app_settings, public_best_sellers, document_index, ai_business_studio
 
 app = FastAPI(title="GOLDENFARM ICT API", version="1.0.0")
+
+
+@app.middleware("http")
+async def observability_middleware(request: Request, call_next):
+    """request_id xuyên HTTP -> log/push + đo latency endpoint (p95 từ log).
+
+    Không log query string (tránh token), không log body.
+    """
+    import time as _time
+    rid = set_request_id(request.headers.get("x-request-id"))
+    started = _time.perf_counter()
+    response = await call_next(request)
+    dur_ms = (_time.perf_counter() - started) * 1000.0
+    response.headers["X-Request-ID"] = rid
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    if request.url.path not in ("/api/events", "/api/health"):
+        logger.info(
+            "HTTP method=%s path=%s status=%s dur_ms=%.1f",
+            request.method, request.url.path, response.status_code, dur_ms,
+        )
+    return response
 
 _CORS_ORIGINS = os.environ.get(
     'CORS_ORIGINS',
@@ -66,6 +90,7 @@ app.include_router(chat.router)
 app.include_router(forum.router)
 app.include_router(formulas.router)
 app.include_router(module_backups.router)
+app.include_router(server_backup.router)
 app.include_router(orders.router)
 app.include_router(mail.router)
 app.include_router(reports.router)
@@ -82,6 +107,7 @@ app.include_router(feedback.router)
 app.include_router(bot_demo.router)
 app.include_router(app_settings.router)
 app.include_router(public_best_sellers.router)
+app.include_router(ai_business_studio.router)
 
 
 @app.on_event("startup")
@@ -93,13 +119,22 @@ async def on_startup():
     from app.routers.chat import start_chat_runtime
     await start_chat_runtime()
 
-    # Mail sync runtime: poll IMAP cho các hộp thư bật đồng bộ
-    from app.routers.mail import start_mail_runtime
-    await start_mail_runtime()
-
-    # Auto-backup scheduler runtime
-    from app.services.module_backup_service import start_backup_scheduler
-    await start_backup_scheduler()
+    # Job nen chi chay o 1 worker (leader flock trong container) khi uvicorn 2 workers.
+    import fcntl
+    _leader_file = open("/tmp/goldenfarm-background.lock", "w")
+    try:
+        fcntl.flock(_leader_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _is_leader = True
+    except BlockingIOError:
+        _is_leader = False
+    app.state.background_leader = _is_leader
+    app.state._leader_file = _leader_file
+    logger.info("Background leader=%s", _is_leader)
+    if _is_leader:
+        from app.routers.mail import start_mail_runtime
+        await start_mail_runtime()
+        from app.services.module_backup_service import start_backup_scheduler
+        await start_backup_scheduler()
 
     from app.models import Base
     from app.core.session import engine, SessionLocal
@@ -114,10 +149,11 @@ async def on_startup():
         print(f"  → ensure gps_attendance tables: {e}")
 
     # Ensure bảng công/ca làm việc (att_*) + seed HC/CA1/CA2/CA3
-    try:
-        document_index.start_index_runtime()
-    except Exception as e:
-        print(f"  → document ai index runtime: {e}")
+    if getattr(app.state, "background_leader", True):
+        try:
+            document_index.start_index_runtime()
+        except Exception as e:
+            print(f"  → document ai index runtime: {e}")
 
     try:
         attendance_work.ensure_work_tables()

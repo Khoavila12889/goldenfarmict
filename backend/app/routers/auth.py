@@ -133,6 +133,24 @@ def _get_effective_permissions(code: str) -> dict:
     return effective
 
 
+
+def _require_diagram_access(code, token, role, allow_head=False):
+    """Sơ đồ phân quyền: mặc định chỉ admin; user được cấp Xem module
+    'permission-diagram' (cá nhân > phòng ban > vai trò) mới xem được.
+    Chưa đăng nhập/token sai -> 401, đăng nhập nhưng không có quyền -> 403."""
+    code = (code or "").strip()
+    if not code or not token:
+        raise HTTPException(401, "Chưa đăng nhập")
+    if not verify_token(code, token, role or "user"):
+        raise HTTPException(401, "Invalid token")
+    if role == "admin" or (allow_head and role == "head"):
+        return
+    perms = _get_effective_permissions(code)
+    if (perms.get("permission-diagram") or {}).get("can_view"):
+        return
+    raise HTTPException(403, "Chưa được cấp quyền xem Sơ đồ phân quyền")
+
+
 class ChangePasswordRequest(BaseModel):
     employee_code: str
     old_password: str
@@ -377,6 +395,7 @@ ALL_MODULES = [
     {"key": "announcements", "label": "Tạo thông báo Dashboard", "group": "support"},
     {"key": "password-reset", "label": "Reset mật khẩu", "group": "support"},
     {"key": "drawio", "label": "Vẽ sơ đồ (Draw.io)", "group": "support"},
+    {"key": "permission-diagram", "label": "Sơ đồ phân quyền", "group": "admin"},
     {"key": "formula-management", "label": "Quản lý Công thức", "group": "admin"},
     {"key": "factory-printing", "label": "In Công thức (Nhà máy)", "group": "admin"},
 ]
@@ -405,10 +424,7 @@ ADMIN_MODULES = {m["key"] for m in ALL_MODULES if m["group"] == "admin"}
 
 @router.get("/users")
 def list_users(admin_code: str = None, token: str = None, role: str = None):
-    if role != "admin":
-        raise HTTPException(403, "Admin access required")
-    if not verify_token(admin_code, token, role):
-        raise HTTPException(401, "Invalid token")
+    _require_diagram_access(admin_code, token, role)
     rows = fetchall("""
         SELECT u.employee_code, u.role, u.created_at, u.is_locked,
                e.full_name, e.department, e.position, e.status
@@ -549,10 +565,7 @@ def get_role_permissions(
     token: str = None,
     admin_role: str = None
 ):
-    if admin_role not in ("admin", "head"):
-        raise HTTPException(403, "Admin access required")
-    if not verify_token(admin_code, token, admin_role):
-        raise HTTPException(401, "Invalid token")
+    _require_diagram_access(admin_code, token, admin_role, allow_head=True)
     rows = fetchall(
         "SELECT module, can_view, can_edit FROM role_permissions WHERE role = :role",
         {"role": role}
@@ -646,10 +659,7 @@ def get_user_permissions(
     token: str = None,
     role: str = None
 ):
-    if role not in ("admin", "head"):
-        raise HTTPException(403, "Admin access required")
-    if not verify_token(admin_code, token, role):
-        raise HTTPException(401, "Invalid token")
+    _require_diagram_access(admin_code, token, role, allow_head=True)
     user_info = fetchone("""
         SELECT u.role, e.full_name, e.department, e.position
         FROM users u

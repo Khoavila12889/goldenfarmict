@@ -78,8 +78,8 @@ def get_db():
 
 
 def get_current_user(
-    x_user_code: str = Query(..., alias="user_code"),
-    x_user_role: str = Query(..., alias="user_role"),
+    x_user_code: str = Query("", alias="user_code"),
+    x_user_role: str = Query("", alias="user_role"),
     x_user_dept: str = Query("", alias="user_dept"),
     x_user_token: str = Query("", alias="token")
 ):
@@ -87,19 +87,56 @@ def get_current_user(
     return verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
 
 
+def _formula_perms(user_code: str = None) -> dict:
+    if not user_code:
+        return {}
+    from .auth import _get_effective_permissions
+    return _get_effective_permissions(user_code)
+
+
 def check_office_permission(user_role: str, user_code: str = None):
-    """Kiểm tra quyền quản lý công thức (upload/edit/delete)"""
-    if user_role in ["admin", "head"]:
+    """Quyền SỬA quản lý công thức (upload/edit/delete): chỉ admin hoặc
+    user/phòng ban/vai trò được cấp Sửa module 'formula-management'
+    trong Phân quyền. Mặc định ẩn, trưởng phòng không tự có quyền."""
+    if user_role == "admin":
         return
-    # Kiểm tra quyền module 'formula-management' từ DB
-    if user_code:
-        from .auth import _get_effective_permissions
-        perms = _get_effective_permissions(user_code)
-        if perms.get("formula-management", {}).get("can_edit"):
-            return
+    perms = _formula_perms(user_code)
+    if perms.get("formula-management", {}).get("can_edit"):
+        return
     raise HTTPException(
         status_code=403,
         detail="Bạn không có quyền quản lý công thức. Liên hệ quản trị viên."
+    )
+
+
+def check_office_view_permission(user_role: str, user_code: str = None):
+    """Quyền XEM quản lý công thức: admin hoặc được cấp Xem/Sửa
+    module 'formula-management' trong Phân quyền."""
+    if user_role == "admin":
+        return
+    p = _formula_perms(user_code).get("formula-management", {})
+    if p.get("can_view") or p.get("can_edit"):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Bạn không có quyền xem quản lý công thức. Liên hệ quản trị viên."
+    )
+
+
+def check_any_formula_permission(user_role: str, user_code: str = None):
+    """Xem danh sách/category: cần Xem/Sửa Quản lý công thức hoặc
+    Xem In công thức. User thường không quyền -> 403, không lộ metadata."""
+    if user_role == "admin":
+        return
+    perms = _formula_perms(user_code)
+    mgmt = perms.get("formula-management", {})
+    if mgmt.get("can_view") or mgmt.get("can_edit"):
+        return
+    if perms.get("factory-printing", {}).get("can_view"):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Bạn chưa được cấp quyền công thức. Liên hệ quản trị viên."
     )
 
 
@@ -398,11 +435,13 @@ def list_formulas(
     Văn phòng: Trả về đầy đủ thông tin (bao gồm file paths, created_by)
     Nhà máy: Chỉ trả về metadata cơ bản (id, code, name, category, version)
     """
-    is_office = current_user["user_role"] in ["admin", "head"]
-    if not is_office:
-        from .auth import _get_effective_permissions
-        perms = _get_effective_permissions(current_user["user_code"])
-        is_office = perms.get("formula-management", {}).get("can_view", False)
+    check_any_formula_permission(current_user["user_role"], current_user["user_code"])
+    if current_user["user_role"] == "admin":
+        is_office = True
+    else:
+        perms = _formula_perms(current_user["user_code"])
+        mgmt = perms.get("formula-management", {})
+        is_office = bool(mgmt.get("can_view") or mgmt.get("can_edit"))
     
     query = db.query(FormulaRecipe)
     
@@ -475,6 +514,7 @@ def get_categories(
     db: Session = Depends(get_db)
 ):
     """Lấy danh sách category (dòng sản phẩm) để filter"""
+    check_any_formula_permission(current_user["user_role"], current_user["user_code"])
     categories = db.query(FormulaRecipe.category).filter(
         FormulaRecipe.category != "",
         FormulaRecipe.is_active == True
@@ -616,14 +656,13 @@ def delete_formula(
 # ═══════════════════════════════════════════════════════════════════════════
 
 def check_print_permission(user_role: str, user_code: str = None):
-    """Kiểm tra quyền in công thức (factory-printing module)"""
-    if user_role in ["admin", "head"]:
+    """Quyền in công thức: chỉ admin hoặc được cấp Xem module
+    'factory-printing' trong Phân quyền. Mặc định ẩn khỏi client."""
+    if user_role == "admin":
         return
-    if user_code:
-        from .auth import _get_effective_permissions
-        perms = _get_effective_permissions(user_code)
-        if perms.get("factory-printing", {}).get("can_view"):
-            return
+    perms = _formula_perms(user_code)
+    if perms.get("factory-printing", {}).get("can_view"):
+        return
     raise HTTPException(
         status_code=403,
         detail="Bạn không có quyền in công thức. Liên hệ quản trị viên."
@@ -939,7 +978,7 @@ def get_print_logs(
     
     Hiển thị audit trail: ai in, khi nào, từ IP nào
     """
-    check_office_permission(current_user["user_role"], current_user["user_code"])
+    check_office_view_permission(current_user["user_role"], current_user["user_code"])
     
     recipe = db.query(FormulaRecipe).filter(FormulaRecipe.id == recipe_id).first()
     if not recipe:
@@ -988,7 +1027,7 @@ def get_statistics(
     - Số lần in trong tháng
     - Top công thức được in nhiều nhất
     """
-    check_office_permission(current_user["user_role"], current_user["user_code"])
+    check_office_view_permission(current_user["user_role"], current_user["user_code"])
     
     total = db.query(FormulaRecipe).count()
     active = db.query(FormulaRecipe).filter(FormulaRecipe.is_active == True).count()

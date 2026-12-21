@@ -1,12 +1,31 @@
 """Cấu hình logging dùng chung cho toàn bộ backend."""
+import contextvars
 import logging
 import os
 import re
+import uuid
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 
 _DEFAULT_LOG_DIR = Path(__file__).resolve().parents[2] / "logs"
+_request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("gf_request_id", default="-")
+_RID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def set_request_id(value=None) -> str:
+    """Gắn request_id cho context hiện tại (HTTP/WS/push thread)."""
+    rid = str(value or "").strip()
+    if not _RID_RE.match(rid):
+        rid = uuid.uuid4().hex[:16]
+    _request_id_var.set(rid)
+    return rid
+
+
+def get_request_id() -> str:
+    return _request_id_var.get() or "-"
+
+
 _SECRET_QUERY_RE = re.compile(
     r"([?&](?:token|admin_token|access_token|refresh_token)=)[^&\s\"]+",
     re.IGNORECASE,
@@ -29,6 +48,7 @@ class SensitiveDataFilter(logging.Filter):
     """Che token trong message/arguments trước khi ghi file log."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = get_request_id()
         record.msg = _redact(record.msg)
         record.args = _redact(record.args)
         return True
@@ -64,7 +84,7 @@ def configure_logging() -> Path:
         handler.setLevel(level)
         handler.addFilter(SensitiveDataFilter())
         handler.setFormatter(logging.Formatter(
-            "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+            "%(asctime)s | %(levelname)s | %(name)s | rid=%(request_id)s | %(message)s"
         ))
         root.addHandler(handler)
 

@@ -169,6 +169,9 @@ class FileTests(unittest.TestCase):
         for bad in ('https://evil.test/file', '/api/chat/uploads/../../secret', 'javascript:alert(1)'):
             with self.assertRaises(ValueError): signed_file_url(bad)
         self.assertFalse(verify_file_signature('a.pdf', 0, ''))
+        for ext in ('webm', 'ogg', 'm4a', 'mp3'):
+            audio_path = '/api/chat/uploads/' + 'c' * 32 + '.' + ext
+            self.assertEqual(validate_attachment(signed_file_url(audio_path)), audio_path)
 
 
 class FakeSocket:

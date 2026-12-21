@@ -23,7 +23,7 @@ def _signature(filename: str, expires: int) -> str:
 def canonical_file_url(url: str) -> str:
     parsed = urlsplit(url)
     filename = parsed.path.removeprefix(PREFIX)
-    if parsed.scheme or parsed.netloc or not parsed.path.startswith(PREFIX) or not re.fullmatch(r"[a-f0-9]{32}\.(?:pdf|doc|docx|xlsx|jpg|jpeg|png|webp)", filename):
+    if parsed.scheme or parsed.netloc or not parsed.path.startswith(PREFIX) or not re.fullmatch(r"[a-f0-9]{32}\.(?:pdf|doc|docx|xlsx|jpg|jpeg|png|webp|webm|ogg|m4a|mp3)", filename):
         raise ValueError("Đường dẫn tệp chat không hợp lệ")
     return PREFIX + filename
 

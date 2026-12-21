@@ -1,15 +1,35 @@
 import asyncio
 import json
+import os
+import uuid
 from threading import Lock
 
 _subscribers = set()
 _lock = Lock()
 _loop: asyncio.AbstractEventLoop | None = None
+_worker_id = uuid.uuid4().hex
+_redis_task = None
 
 
 def init(loop: asyncio.AbstractEventLoop):
-    global _loop
+    global _loop, _redis_task
     _loop = loop
+    url = os.environ.get("CHAT_REDIS_URL") or os.environ.get("REDIS_URL")
+    if url and (_redis_task is None or _redis_task.done()):
+        _redis_task = loop.create_task(_redis_listener(url))
+
+async def _redis_listener(url):
+    try:
+        import redis.asyncio as aioredis
+        client = aioredis.from_url(url, decode_responses=True)
+        pubsub = client.pubsub(); await pubsub.subscribe("gf:events")
+        async for raw in pubsub.listen():
+            if raw.get("type") != "message": continue
+            env = json.loads(raw["data"])
+            if env.get("origin") == _worker_id: continue
+            await publish(env["event"], env["data"], _cluster=False)
+    except Exception:
+        pass
 
 
 def subscribe():
@@ -24,7 +44,7 @@ def unsubscribe(q):
         _subscribers.discard(q)
 
 
-async def publish(event: str, data: dict):
+async def publish(event: str, data: dict, _cluster: bool = True):
     payload = f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
     dead = []
     with _lock:
@@ -36,6 +56,16 @@ async def publish(event: str, data: dict):
     with _lock:
         for q in dead:
             _subscribers.discard(q)
+    if _cluster:
+        url = os.environ.get("CHAT_REDIS_URL") or os.environ.get("REDIS_URL")
+        if url:
+            try:
+                import redis.asyncio as aioredis
+                client = aioredis.from_url(url, decode_responses=True, socket_timeout=2)
+                await client.publish("gf:events", json.dumps({"origin": _worker_id, "event": event, "data": data}, ensure_ascii=False))
+                await client.close()
+            except Exception:
+                pass
 
 
 def publish_sync(event: str, data: dict):

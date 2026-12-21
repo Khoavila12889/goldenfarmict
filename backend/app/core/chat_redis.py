@@ -46,6 +46,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from typing import TYPE_CHECKING, List, Optional
 
 logger = logging.getLogger("chat.redis")
@@ -74,6 +75,8 @@ class ChatRedisBridge:
         self._enabled = False
         self.published = 0
         self.received = 0
+        self._presence_task = None
+        self._sync_redis = None
 
     @property
     def enabled(self) -> bool:
@@ -115,6 +118,7 @@ class ChatRedisBridge:
                 self._listen(), name="chat-redis-listener"
             )
             self._enabled = True
+            self._presence_task = asyncio.create_task(self._presence_loop(), name="chat-redis-presence")
             # Gắn hook publish vào manager.
             self.manager.set_cluster_publish(self.publish)
             logger.info(
@@ -130,6 +134,9 @@ class ChatRedisBridge:
 
     async def stop(self) -> None:
         self._enabled = False
+        if self._presence_task:
+            self._presence_task.cancel()
+            self._presence_task = None
         self.manager.set_cluster_publish(None)
         if self._listener_task:
             self._listener_task.cancel()
@@ -214,6 +221,106 @@ class ChatRedisBridge:
             pass
         except Exception as exc:
             logger.exception("Redis listener died: %s", exc)
+
+
+    async def _presence_loop(self) -> None:
+        while self._enabled and self._redis is not None:
+            try:
+                local = {}
+                for code, metas in list(getattr(self.manager, "_by_code", {}).items()):
+                    if metas:
+                        local[code] = {"connected": True, "last_seen_at_ts": max(m.last_seen_wall for m in metas)}
+                for (code, _client), ts in list(getattr(self.manager, "_last_seen_by_client", {}).items()):
+                    item = local.setdefault(code, {"connected": False, "last_seen_at_ts": ts})
+                    item["last_seen_at_ts"] = max(item.get("last_seen_at_ts") or 0, ts)
+                # API activity truoc day chi nam trong RAM tung worker: user dung
+                # app o worker kia bi worker nay dem thieu online. Dong bo qua Redis.
+                try:
+                    from app.core.auth import get_recent_api_activity
+                    for code, info in get_recent_api_activity(online_window_sec=180.0, recent_window_sec=600.0).items():
+                        ts = float(info.get("last_seen") or 0)
+                        if not ts:
+                            continue
+                        item = local.setdefault(code, {"connected": False, "last_seen_at_ts": ts})
+                        item["api_last_seen_at_ts"] = max(item.get("api_last_seen_at_ts") or 0, ts)
+                        item["last_seen_at_ts"] = max(item.get("last_seen_at_ts") or 0, ts)
+                except Exception:
+                    pass
+                await self._redis.set(f"chat:presence:{self.manager.worker_id}", json.dumps(local), ex=15)
+                merged = {}
+                async for key in self._redis.scan_iter(match="chat:presence:*"):
+                    if key.endswith(self.manager.worker_id):
+                        continue
+                    raw = await self._redis.get(key)
+                    if not raw:
+                        continue
+                    for code, item in json.loads(raw).items():
+                        old = merged.get(code) or {}
+                        merged[code] = {"connected": bool(old.get("connected") or item.get("connected")), "last_seen_at_ts": max(old.get("last_seen_at_ts") or 0, item.get("last_seen_at_ts") or 0) or None, "api_last_seen_at_ts": max(old.get("api_last_seen_at_ts") or 0, item.get("api_last_seen_at_ts") or 0) or None}
+                self.manager.set_remote_presence(merged)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                logger.warning("Redis presence loop: %s", exc)
+            await asyncio.sleep(5)
+
+    async def save_pending(self, call_id, pending):
+        if self._enabled and self._redis:
+            data = dict(pending); data["expires_wall"] = time.time() + 45; data.pop("expires", None)
+            await self._redis.hset("chat:pending_calls", call_id, json.dumps(data, default=str))
+    async def add_pending_ice(self, call_id, relay):
+        if self._enabled and self._redis:
+            raw = await self._redis.hget("chat:pending_calls", call_id)
+            if raw:
+                data = json.loads(raw); data.setdefault("ice", []).append(relay); data["ice"] = data["ice"][-50:]
+                await self._redis.hset("chat:pending_calls", call_id, json.dumps(data, default=str))
+    async def get_pending(self, call_id):
+        if not (self._enabled and self._redis):
+            return None
+        raw = await self._redis.hget("chat:pending_calls", call_id)
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+        except Exception:
+            return None
+        if data.get("expires_wall", 0) <= time.time():
+            await self._redis.hdel("chat:pending_calls", call_id)
+            return None
+        return data
+    async def delete_pending(self, call_id):
+        if self._enabled and self._redis:
+            await self._redis.hdel("chat:pending_calls", call_id)
+    async def load_pending_for(self, code):
+        if not (self._enabled and self._redis):
+            return []
+        out = []; now = time.time()
+        for cid, raw in (await self._redis.hgetall("chat:pending_calls")).items():
+            try: data = json.loads(raw)
+            except Exception: continue
+            if data.get("expires_wall", 0) <= now:
+                await self._redis.hdel("chat:pending_calls", cid); continue
+            if code in data.get("targets", []): out.append(data)
+        return out
+    def pending_exists_sync(self, call_id):
+        if not self._enabled:
+            return False
+        try:
+            if self._sync_redis is None:
+                import redis as sync_redis
+                self._sync_redis = sync_redis.from_url(REDIS_URL, decode_responses=True, socket_timeout=2)
+            return bool(self._sync_redis.hexists("chat:pending_calls", call_id))
+        except Exception:
+            return False
+    async def buffer_signal(self, target, relay):
+        if self._enabled and self._redis:
+            key = f"chat:call_signals:{target}"
+            await self._redis.rpush(key, json.dumps(relay, default=str)); await self._redis.ltrim(key, -100, -1); await self._redis.expire(key, 60)
+    async def pop_signals(self, code):
+        if not (self._enabled and self._redis):
+            return []
+        key = f"chat:call_signals:{code}"; vals = await self._redis.lrange(key, 0, -1); await self._redis.delete(key)
+        return [json.loads(v) for v in vals]
 
     def stats(self) -> dict:
         return {

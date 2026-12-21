@@ -54,3 +54,5 @@ httpx>=0.27.0
 # Sử dụng OnlyOffice Document Server (đã có sẵn trong docker-compose.yml)
 # để convert Excel -> PDF thay vì LibreOffice
 # Yêu cầu: requests, pyjwt (đã có sẵn)
+
+redis>=5.0.0,<6.0.0
