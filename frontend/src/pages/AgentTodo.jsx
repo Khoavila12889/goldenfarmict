@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import api, { apiErrorMessage } from '../services/api'
+import FactCards from './FactCards'
 
 // Agent Todo — giao việc cho agent theo phòng ban, quản trị kiểu Paperclip:
 // mục tiêu/KPI gắn việc, ngân sách AI, routine quét việc thật, thread/blocker,
@@ -269,7 +270,7 @@ export default function AgentTodo() {
                 {t.dossier?.facts?.length > 0 && (
                   <>
                     <strong>Số liệu thật kèm nguồn</strong>
-                    <ul>{t.dossier.facts.map((f, i) => <li key={i}>{f}</li>)}</ul>
+                    <FactCards facts={t.dossier.facts} />
                   </>
                 )}
                 {t.dossier?.options?.length > 0 && (

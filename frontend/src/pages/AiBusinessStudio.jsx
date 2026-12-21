@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import api, { apiErrorMessage } from '../services/api'
 import './AiBusinessStudio.css'
 import AgentTodo from './AgentTodo'
+import FactCards from './FactCards'
 
 // AI Business Studio — CHỈ ADMIN (route StrictAdmin + API server khóa 403).
 // MVP: đọc KPI ITG/CRM, xem 11 agent/12 skill/6 workflow, test tình huống
@@ -98,15 +99,15 @@ function evidenceFor(id, ev) {
   const top = ev.top_customers?.[0]
   const map = {
     'business-analyst': `${num(ev.orders)} đơn · ${money(ev.revenue)} · cửa sổ ${dmy(ev.window_from)} → ${dmy(ev.latest_order_date)} · đơn 0 đ: ${num(ev.zero_revenue_orders)}`,
-    'sales-manager': `CRM thật ${num(ev.crm_customers)} khách từ orders cache · hồ sơ meta ${num(ev.crm_profiles)} · deal ${num(ev.crm_deals)} · activity ${num(ev.crm_activities)}/việc mở ${num(ev.crm_open_tasks)}`,
-    'sales-consultant': `Giá trị đơn trung bình ${money(ev.avg_order_value)} (${num(ev.orders)} đơn cache) — chưa phải bảng giá sỉ chính sách`,
+    'sales-manager': `CRM thật ${num(ev.crm_customers)} khách ITG thật · hồ sơ meta ${num(ev.crm_profiles)} · deal ${num(ev.crm_deals)} · activity ${num(ev.crm_activities)}/việc mở ${num(ev.crm_open_tasks)}`,
+    'sales-consultant': `Giá trị đơn trung bình ${money(ev.avg_order_value)} (${num(ev.orders)} đơn ITG) — chưa phải bảng giá sỉ chính sách`,
     'deal-closer': `Đơn trung bình ${money(ev.avg_order_value)} · chưa có giá đối thủ/biên giá sàn trong hệ thống`,
     'product-pricing-inventory': (() => { const items=(ev.inventory?.items||[]).filter(i=>Number(i.ton)!==0); const upd=items.map(i=>String(i.updated_at||'').slice(0,10)).sort().pop(); return items.length ? `Tồn ITG cdvt13: ${items.map(i=>`${i.ten_kho||i.ma_kho} ${num(i.ton)} ${i.dvt||''}`).join(' · ')}${upd?` · cập nhật ${dmy(upd)}`:''} · đơn chưa xuất ${num(ev.unshipped_orders)}` : `Tồn kho: chưa đọc được cdvt13 · đơn chưa xuất ${num(ev.unshipped_orders)} (${money(ev.unshipped_revenue)})` })(),
     'order-payment-coordinator': `Đơn chưa xuất ${num(ev.unshipped_orders)} · giá trị ${money(ev.unshipped_revenue)} · công nợ: [CẦN DỮ LIỆU]`,
     'customer-care-retention': `CRM thật ${num(ev.crm_customers)} khách · ${num(ev.crm_activity_customers)} khách có activity · ${num(ev.crm_open_tasks)} việc đang mở`,
     'ceo-orchestrator': `${num(ev.orders)} đơn · ${money(ev.revenue)} · cửa sổ ${dmy(ev.window_from)} → ${dmy(ev.latest_order_date)}`,
   }
-  return map[id] || `${num(ev.orders)} đơn · ${num(ev.customers)} khách · nguồn ${ev.source || 'ITG cache'}`
+  return map[id] || `${num(ev.orders)} đơn · ${num(ev.customers)} khách · nguồn ${ev.source || 'ITG thật'}`
 }
 function Dossier({ d }) {
   if (!d) return null
@@ -115,13 +116,13 @@ function Dossier({ d }) {
       <h3>📋 {d.title || 'Tờ trình duyệt'}</h3>
       <p><strong>1. Bối cảnh:</strong> {d.context}</p>
       <p><strong>2. Dữ kiện thật của việc này:</strong></p>
-      {(d.facts||[]).map(f=><p key={f} className="abs-fact">📌 {f}</p>)}
+      <FactCards facts={d.facts||[]} />
       <div className="abs-evidence">
         {d.evidence.map(e => (
           <div key={e.label}><span>{e.label}</span><strong>{e.money ? money(e.value) : (typeof e.value === 'string' ? e.value : num(e.value))}</strong><small>{e.source}</small></div>
         ))}
       </div>
-      <p><strong>Nguồn:</strong> {d.source} · <strong>Cửa sổ dữ liệu:</strong> {d.data_window} · <strong>Đồng bộ cuối:</strong> {d.synced_at} · <strong>Lập hồ sơ:</strong> {d.generated_at}</p>
+      <p><strong>Nguồn:</strong> {d.source} · <strong>Cửa sổ dữ liệu:</strong> {d.data_window} · <strong>Thời điểm dữ liệu:</strong> {d.synced_at} · <strong>Lập hồ sơ:</strong> {d.generated_at}</p>
       <p className="abs-warn">⚠️ {d.freshness_warning}</p>
       <p><strong>3. Phương án:</strong></p>
       {d.options.map(o => <p key={o.label}><strong>{o.label}</strong><br />✓ {o.pros}<br />✗ {o.cons}</p>)}
@@ -157,6 +158,84 @@ function buildSteps(res, agentsById, ev) {
 }
 const clock = (d) => d ? d.toLocaleTimeString('vi-VN', { hour12: false }) : ''
 
+
+const MANUAL_FIELDS = [
+  ['objective','Mục tiêu'],['when_to_use','Khi nào dùng'],['inputs','Đầu vào'],
+  ['process','Quy trình'],['output','Đầu ra'],['criteria','Tiêu chí đánh giá'],
+  ['example','Ví dụ thực tế'],['permission','Quyền / cổng duyệt'],
+]
+function ManualDetail({ kind, item, onClose, onSaved }) {
+  const [detail, setDetail] = useState(item)
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState({})
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let alive = true
+    api.get(`/ai-business-studio/${kind}s/${item.id}`)
+      .then(r => { if (alive) setDetail(r.data[kind]) })
+      .catch(e => { if (alive) setErr(apiErrorMessage(e)) })
+    return () => { alive = false }
+  }, [kind, item.id])
+  function startEdit() {
+    const f = {}; MANUAL_FIELDS.forEach(([k]) => { f[k] = detail?.[k] || '' })
+    setForm(f); setEditing(true); setErr('')
+  }
+  async function save() {
+    setBusy('save'); setErr('')
+    try {
+      const r = await api.put(`/ai-business-studio/${kind}s/${item.id}`, form)
+      setDetail(r.data[kind]); setEditing(false); onSaved && onSaved()
+    } catch (e) { setErr(apiErrorMessage(e)) } finally { setBusy('') }
+  }
+  async function reset() {
+    if (!window.confirm('Khôi phục bản gốc? Nội dung đã sửa sẽ vào lịch sử.')) return
+    setBusy('reset'); setErr('')
+    try {
+      const r = await api.post(`/ai-business-studio/${kind}s/${item.id}/reset`)
+      setDetail(r.data[kind]); setEditing(false); onSaved && onSaved()
+    } catch (e) { setErr(apiErrorMessage(e)) } finally { setBusy('') }
+  }
+  if (!detail) return null
+  return (
+    <section className="abs-card abs-manual">
+      <div className="abs-manual-head">
+        <div>
+          <small>{kind === 'skill' ? 'Skill' : `Agent · ${detail.dept || ''}`} · v{detail.version || 1}{detail.edited ? ' · đã sửa manual' : ' · bản gốc'}</small>
+          <h2>{detail.name}</h2>
+        </div>
+        <button className="abs-btn ghost" onClick={onClose}>Đóng</button>
+      </div>
+      {err && <div className="abs-error">{err}</div>}
+      {kind === 'skill' && detail.agents?.length > 0 && (
+        <p><strong>Agent dùng skill:</strong> {detail.agents.map(a => `${a.name} (${a.dept})`).join(' · ')}</p>)}
+      {kind === 'agent' && detail.skill_manuals?.length > 0 && (
+        <p><strong>Skill của agent:</strong> {detail.skill_manuals.map(x => `${x.name} v${x.version}`).join(' · ')}</p>)}
+      {!editing && MANUAL_FIELDS.map(([k, label]) => (
+        <div className="abs-manual-field" key={k}><strong>{label}</strong><p>{detail[k] || '—'}</p></div>
+      ))}
+      {editing && MANUAL_FIELDS.map(([k, label]) => (
+        <label className="abs-manual-field" key={k}><strong>{label}</strong>
+          <textarea rows={3} value={form[k] || ''} onChange={e => setForm({ ...form, [k]: e.target.value })} />
+        </label>
+      ))}
+      <div className="abs-live-controls">
+        {!editing && <button className="abs-btn" onClick={startEdit}>✏️ Sửa manual</button>}
+        {editing && <button className="abs-btn" disabled={!!busy} onClick={save}>{busy === 'save' ? 'Đang lưu…' : 'Lưu manual'}</button>}
+        {editing && <button className="abs-btn ghost" disabled={!!busy} onClick={() => setEditing(false)}>Hủy</button>}
+        {detail.edited && <button className="abs-btn danger" disabled={!!busy} onClick={reset}>Khôi phục bản gốc</button>}
+      </div>
+      <p className="abs-muted">Sửa xong lưu server, tăng version, hiệu lực ngay cho agent chạy việc và eval skill.</p>
+      {detail.history?.length > 0 && (
+        <div className="abs-manual-history"><strong>Lịch sử sửa</strong>
+          {detail.history.map((h, i) => (
+            <p key={i}>v{h.version} · {h.action === 'reset' ? 'Khôi phục gốc' : 'Sửa'} · {h.created_by || 'admin'} · {String(h.created_at || '').slice(0, 16).replace('T', ' ')}</p>
+          ))}
+        </div>)}
+    </section>
+  )
+}
+
 export default function AiBusinessStudio() {
   const [tab, setTab] = useState('live')
   const [data, setData] = useState(null)
@@ -169,6 +248,7 @@ export default function AiBusinessStudio() {
   const [live, setLive] = useState(null) // {res, steps, idx, status, decision, times}
   const [speed, setSpeed] = useState(1)
   const [liveScenario, setLiveScenario] = useState('')
+  const [manualSel, setManualSel] = useState(null) // {kind, item}
   const autoRan = useRef(false)
 
   async function load() {
@@ -371,10 +451,11 @@ export default function AiBusinessStudio() {
       {data && tab === 'overview' && (
         <>
           <section className="abs-kpis">
-            <div className="abs-kpi"><span>Doanh thu cửa sổ cache {dmy(kpi.window_from)} → {dmy(kpi.latest_order_date)}</span><strong>{money(kpi.revenue)}</strong><small>{num(kpi.orders)} đơn · {num(kpi.customers)} khách</small></div>
+            <div className="abs-kpi"><span>Doanh thu ITG toàn kỳ {dmy(kpi.window_from)} → {dmy(kpi.latest_order_date)}</span><strong>{money(kpi.revenue)}</strong><small>{num(kpi.orders)} đơn · {num(kpi.customers)} khách · nguồn ITG ph96</small></div>
+            <div className="abs-kpi"><span>Doanh thu 30 ngày / hôm nay</span><strong>{money(kpi.revenue_30d)}</strong><small>{num(kpi.orders_30d)} đơn 30 ngày · hôm nay {money(kpi.revenue_today)} ({num(kpi.orders_today)} đơn)</small></div>
             <div className="abs-kpi"><span>Đơn chưa xuất</span><strong>{num(kpi.unshipped_orders)}</strong><small>{money(kpi.unshipped_revenue)} · đơn 0 đ: {num(kpi.zero_revenue_orders)}</small></div>
             <div className="abs-kpi"><span>CRM khách thật</span><strong>{num(kpi.crm_customers)}</strong><small>hồ sơ meta {num(kpi.crm_profiles)} · deal {num(kpi.crm_deals)} · activity {num(kpi.crm_activities)}/việc mở {num(kpi.crm_open_tasks)}</small></div>
-            <div className="abs-kpi"><span>Giá trị đơn trung bình</span><strong>{money(kpi.avg_order_value)}</strong><small>doanh thu cache / số đơn cache (gồm đơn 0 đ)</small></div>
+            <div className="abs-kpi"><span>Giá trị đơn trung bình</span><strong>{money(kpi.avg_order_value)}</strong><small>doanh thu ITG / tổng đơn ITG (gồm đơn 0 đ)</small></div>
           </section>
           <section className="abs-card">
             <h2>Nguồn dữ liệu</h2>
@@ -392,16 +473,31 @@ export default function AiBusinessStudio() {
 
       {data && tab === 'agents' && (
         <>
+          <p className="abs-muted">Bấm từng agent hoặc skill để xem chi tiết và sửa manual theo đặc thù Golden Farm.</p>
+          {manualSel && <ManualDetail kind={manualSel.kind} item={manualSel.item}
+            onClose={() => setManualSel(null)} onSaved={load} />}
           <section className="abs-grid">
             {data.agents.map(a => (
-              <article className="abs-card" key={a.id}>
-                <small>{a.dept}</small><h2>{a.name}</h2><p>{a.output}</p>
-                <div className="abs-chips">{a.skills.map(s => <span key={s}>{s}</span>)}</div>
+              <article className="abs-card abs-clickable" key={a.id}
+                onClick={() => setManualSel({ kind: 'agent', item: a.manual || a })}>
+                <small>{a.dept} · manual v{a.manual_version || 1}{a.manual_edited ? ' · đã sửa' : ''}</small>
+                <h2>{a.name}</h2><p>{a.output}</p>
+                <div className="abs-chips">{a.skills.map(sid => {
+                  const sk = (data.skills || []).find(x => x.id === sid)
+                  return <button type="button" key={sid} className="abs-chipbtn"
+                    onClick={e => { e.stopPropagation(); setManualSel({ kind: 'skill', item: sk || { id: sid, name: sid } }) }}>
+                    {sk?.name || sid}</button>
+                })}</div>
+                <p className="abs-muted">Bấm xem chi tiết / sửa manual →</p>
               </article>
             ))}
           </section>
-          <section className="abs-card"><h2>12 Skill MVP</h2>
-            <div className="abs-chips">{data.skills.map(s => <span key={s.id}>{s.name}</span>)}</div>
+          <section className="abs-card"><h2>12 Skill — bấm xem chi tiết / sửa manual</h2>
+            <div className="abs-chips">{data.skills.map(sk => (
+              <button type="button" key={sk.id} className="abs-chipbtn"
+                onClick={() => setManualSel({ kind: 'skill', item: sk })}>
+                {sk.name} · v{sk.version || 1}{sk.edited ? ' ✏️' : ''}</button>
+            ))}</div>
           </section>
         </>
       )}
@@ -439,7 +535,7 @@ export default function AiBusinessStudio() {
               <p><strong>Chuỗi agent:</strong> {result.chain_names.join(' → ')}</p>{Object.entries(result.scenario.proposals||{}).map(([id,txt])=><p key={id}><strong>Đề xuất {id}:</strong> {txt}</p>)}
               <p><strong>Workflow:</strong> {result.scenario.workflow}</p>
               <p><strong>Phê duyệt:</strong> {result.approval_required ? 'CẦN DUYỆT — ' + result.scenario.why : 'Không cần (nội bộ)'}</p>
-              {(result.scenario.facts||[]).map(f=><p key={f}>📌 {f}</p>)}<p><strong>Nháp:</strong> {result.scenario.draft}</p>
+              <FactCards facts={result.scenario.facts||[]} /><p><strong>Nháp:</strong> {result.scenario.draft}</p>
               <Dossier d={result.dossier} /><p className="abs-safe">Chưa gửi khách · Chưa giao dịch</p>
             </section>
           )}

@@ -2037,3 +2037,91 @@ từ chối tại **Cài đặt → Trợ lý AI (LLM)**.
   - **WebRTC Audio/Video Frequency Telemetry:** Thu thập & hiển thị tần số âm thanh (`Hz/kHz`), `FPS`, độ phân giải, `Bitrate`, `Jitter`, `RTT`, `Packet Loss` và nhật ký `chat_call.log`.
 - **Nhân sự HRM Việt Nam & Phân quyền:** Nâng cấp `/employees` chuẩn HRM Việt Nam và bổ sung cấp bậc `Cấp quản lý` (`manager`).
 - **Tài liệu hướng dẫn chi tiết (Markdown & PDF):** Xem tại `docs/HDSD_Chat_GiamSat_HRM.md` và `docs/HDSD_Chat_GiamSat_HRM.pdf`.
+
+---
+
+## AI Business Studio + Agent Todo (admin-only, OTA 1.0.249)
+
+Module điều hành đội agent kinh doanh trong app, **chỉ tài khoản admin**
+thấy và gọi được API (chưa đăng nhập 401, user/trưởng phòng 403).
+Đường vào: **Dashboard → AI Business Studio**. APK hiện tại
+1.0.238/code 39; Studio cập nhật qua OTA, không cần build APK mới.
+Chưa share cho phòng ban — mở quyền sau này qua Phân quyền khi được duyệt.
+
+### Dữ liệu thật, không cache đơn
+
+- Đơn hàng/khách/doanh thu đọc **trực tiếp ITG** qua Sales Bot API
+  read-only (endpoint analytics), không dùng bảng cache đơn cũ và
+  không ghi nhãn "cache" trên UI/tờ trình. Số liệu kèm nguồn và
+  thời điểm dữ liệu, ngày đơn mới nhất.
+- CRM: khách suy từ đơn ITG thật + activity/việc mở trong CRM nội bộ.
+- Tồn kho ITG theo kho/lô: tồn bán được = Kho Thành phẩm + Kho Tạm +
+  Kho TMĐT (loại Kho Tái Chế/Mẫu), đối chiếu đủ/thiếu từng dòng hàng.
+  Tồn chưa trừ đơn chờ xuất; cam kết giao vẫn qua cổng duyệt.
+- Thiếu dữ kiện (sản phẩm/quy cách/số lượng/giá/công nợ) ghi rõ
+  **[CẦN DỮ LIỆU]**, agent không tự bịa số lượng, giá hay tồn kho.
+- Studio chưa chạy LLM riêng: agent là logic/routing trên dữ liệu
+  thật; chi phí/token hiện bằng 0, ngân sách là cổng chặn sẵn khi
+  nối LLM.
+
+### Việc thật + tờ trình duyệt
+
+Tab Việc thật/Live demo sinh việc từ dữ kiện thật: CRM trễ chu kỳ
+đặt hàng, đơn chưa xuất, tồn sắp hết theo tốc độ bán, khách lâu
+chưa mua lại, đơn doanh thu 0 đ, báo cáo ngày. Mỗi đề xuất của
+từng bộ phận bám đúng khách/đơn/sản phẩm của việc đó; thẻ tồn kho
+tách từng sản phẩm, chi tiết từng kho thu gọn, badge ĐỦ/THIẾU.
+
+Việc nhạy cảm (giá/chiết khấu, tồn/giao hàng, thanh toán/công nợ,
+gửi tin khách) dừng ở cổng **Chờ anh duyệt** với tờ trình chuẩn
+doanh nghiệp: bối cảnh, dữ kiện thật kèm nguồn, phương án A/B,
+rủi ro + dữ kiện thiếu, khuyến nghị. Agent không tự gửi khách,
+không giao dịch, không đổi giá/tồn.
+
+### Agent Todo theo phòng ban
+
+Giao việc giống Todo, nâng cấp kiểu agent: chọn phòng ban thật
+(số nhân sự/trưởng phòng từ dữ liệu nội bộ), agent tự gợi theo
+phòng ban hoặc chọn tay trong 11 agent, ưu tiên, hạn dd/mm/yyyy.
+Trạng thái: Chờ agent → Đang xử lý → Chờ anh duyệt → Đã xong /
+Đã từ chối, có log từng bước. Việc chờ duyệt ghim đầu danh sách,
+form giao việc thu sau nút ＋ Giao việc mới.
+
+Quản trị kiểu Paperclip (không thay app, chỉ admin):
+
+- **Mục tiêu/KPI:** giao việc gắn mục tiêu + KPI, đếm việc mở/đã
+  xong theo mục tiêu, tờ trình hiện mục tiêu gắn việc.
+- **Ngân sách AI:** giới hạn tháng sửa được, cảnh báo 80%, dừng
+  cứng khi chạm ngân sách, run history từng lượt chạy.
+- **Routine:** quét CRM trễ chu kỳ / đơn chưa xuất / tồn sắp hết /
+  khách chưa mua lại, bật/tắt, quét ngay, chống tạo việc trùng.
+- **Thread/blocker:** trao đổi trong việc, báo vướng/gỡ vướng.
+- **Khóa nhận việc nguyên tử:** một agent/người nhận việc, chạy
+  trùng bị chặn, khóa có hạn và mở khóa thủ công.
+- **Pause/reassign:** tạm dừng/tiếp tục, chuyển agent, có log.
+- **Eval skill:** chấm 12 skill theo tiêu chí an toàn/logic trên
+  dữ kiện thật, lưu điểm/version/lịch sử.
+- **Sơ đồ báo cáo:** CEO Orchestrator → trưởng bộ phận agent →
+  agent chuyên môn; việc vượt quyền leo cấp về cổng duyệt.
+
+### Manual agent/skill sửa trong app
+
+**AI Business Studio → tab Agent**: bấm từng agent hoặc skill xem
+chi tiết (mục tiêu, khi dùng, đầu vào, quy trình, đầu ra, tiêu
+chí, ví dụ, quyền/cổng duyệt). Nút **Sửa manual** chỉnh nội dung
+theo đặc thù Golden Farm ngay trong app, lưu server DB
+(`ai_studio_manuals`), tăng version, lịch sử sửa
+(`ai_studio_manual_history`), khôi phục bản gốc. Agent chạy việc
+ghi manual + version vào tờ trình; eval chạy theo version hiện
+hành. API manual admin-only.
+
+### File chính
+
+- Backend: `backend/app/routers/ai_business_studio.py`
+- Frontend: `frontend/src/pages/AiBusinessStudio.jsx`,
+  `frontend/src/pages/AgentTodo.jsx`,
+  `frontend/src/pages/FactCards.jsx`,
+  `frontend/src/pages/AiBusinessStudio.css`
+- Bảng việc/log/mục tiêu/routine/manual nằm trong PostgreSQL nội
+  bộ (`ai_agent_tasks`, `ai_agent_task_logs`, `ai_studio_manuals`,
+  `ai_studio_manual_history` và các bảng quản trị liên quan).

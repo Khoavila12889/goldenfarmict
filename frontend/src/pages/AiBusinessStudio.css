@@ -131,3 +131,48 @@
  .abs-task-actions .abs-btn,.abs-task-actions .abs-reassign{flex:1 1 100%;min-height:48px}
  .abs-row-btns{justify-content:stretch}.abs-row-btns .abs-btn{flex:1 1 100%}
 }
+
+/* Số liệu thật dạng thẻ: tồn kho từng sản phẩm, đối chiếu đủ/thiếu */
+.abs-facts{display:flex;flex-direction:column;gap:10px;margin:8px 0}
+.abs-fact-block{background:#fff;border:1px solid #e2ece4;border-radius:12px;padding:10px}
+.abs-fact-title{font-weight:800;color:#0a5b35;margin-bottom:8px}
+.abs-fact-title span{font-weight:600;color:#66756c;font-size:13px}
+.abs-stock-grid{display:grid;grid-template-columns:1fr;gap:8px}
+@media(min-width:768px){.abs-stock-grid{grid-template-columns:repeat(2,1fr)}}
+.abs-stock-card{border:1px solid #e2ece4;border-left:4px solid #0a5b35;border-radius:12px;padding:10px 12px;background:#fbfdfb}
+.abs-stock-name{font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.abs-stock-code{display:inline-block;margin-top:3px;background:#eaf5ec;color:#0a5b35;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
+.abs-stock-qty{font-size:24px;font-weight:800;color:#0a5b35;line-height:1.2;margin-top:6px;font-variant-numeric:tabular-nums}
+.abs-stock-qty small{font-size:13px;font-weight:700}
+.abs-stock-label{color:#66756c;font-size:12px;font-weight:600}
+.abs-stock-detail{margin-top:6px;border-top:1px dashed #d7e4da}
+.abs-stock-detail summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:#0a5b35;font-weight:700;font-size:14px}
+.abs-stock-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid #eef3ef;font-size:14px}
+.abs-stock-row span{color:#5b6b60}.abs-stock-row b{font-variant-numeric:tabular-nums}
+.abs-cmp-list{display:flex;flex-direction:column;gap:8px}
+.abs-cmp-card{border:1px solid #e2ece4;border-radius:12px;padding:10px 12px;background:#fbfdfb}
+.abs-cmp-card.ok{border-left:4px solid #0a5b35}
+.abs-cmp-card.short{border-left:4px solid #b3261e;background:#fff8f7}
+.abs-cmp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.abs-cmp-name{font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.abs-cmp-badge{flex:0 0 auto;border-radius:999px;padding:4px 11px;font-size:13px;font-weight:800}
+.abs-cmp-badge.ok{background:#0a5b35;color:#fff}
+.abs-cmp-badge.short{background:#b3261e;color:#fff}
+.abs-cmp-nums{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:6px;color:#5b6b60;font-size:14px}
+.abs-cmp-nums b{color:#17211b;font-variant-numeric:tabular-nums}
+.abs-cmp-verdict{color:#b3261e;font-weight:700;margin-top:4px}
+.abs-fact-lines{margin:0;padding-left:18px;line-height:1.6}
+.abs-fact-lines li{margin:4px 0;overflow-wrap:anywhere}
+
+/* Manual skill/agent chi tiết + sửa trong app */
+.abs-clickable{cursor:pointer}
+.abs-manual{border:2px solid #0a5b35}
+.abs-manual-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.abs-manual-head h2{margin:2px 0 8px}
+.abs-manual-field{display:block;margin:10px 0}
+.abs-manual-field strong{color:#0a5b35}
+.abs-manual-field p{margin:4px 0;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
+.abs-manual-field textarea{width:100%;box-sizing:border-box;margin-top:6px;padding:10px 12px;border:1px solid #cfd8d2;border-radius:10px;font:inherit;line-height:1.5}
+.abs-manual-history{border-top:1px solid #eef3ef;margin-top:12px;padding-top:10px}
+.abs-manual-history p{margin:4px 0;color:#5b6b60;font-size:14px}
+@media(max-width:767px){.abs-manual-head{flex-direction:column}.abs-manual .abs-live-controls .abs-btn{flex:1 1 100%;min-height:48px}}
