@@ -5,10 +5,9 @@ import { leaveTypeDisplay, leaveTypeLabel } from '../utils/leaveTypes'
 import { Ticket, Calendar, Users, Monitor, Clock, AlertCircle, CheckCircle2, XCircle, ArrowRight, CalendarOff,
   ChevronRight } from 'lucide-react'
 import PhosphorDuotoneIcon from '../components/PhosphorDuotoneIcon'
-import { Link } from 'react-router-dom'
+import { Link, useOutletContext } from 'react-router-dom'
 import BrandLogo from '../components/BrandLogo'
 import AnnouncementsBox from '../components/AnnouncementsBox'
-import { isGpsPlatformAllowed } from '../services/platform'
 import './dashboard.css'
 
 
@@ -25,42 +24,42 @@ import './dashboard.css'
 // giống menu Layout.jsx. Icon tile to 56px, Phosphor Duotone 30px (nguồn dùng chung PhosphorDuotoneIcon.jsx), nhãn ngắn dễ đọc.
 const MOBILE_GROUPS = [
   { title: 'Quản lý & Vận hành', items: [
-    { path: '/reports', label: 'Báo cáo', icon: 'reports', roles: ['head','deputy','admin'], perm: 'reports' },
-    { path: '/todos', label: 'Công việc', icon: 'todos', roles: ['user','head','deputy','admin'], perm: 'todos' },
-    { path: '/orders', label: 'Đơn hàng', icon: 'orders', roles: ['admin'], perm: 'orders' },
-    { path: '/approvals', label: 'Phê duyệt', icon: 'approvals', roles: ['user','head','deputy','admin'], perm: 'approvals' },
-    { path: '/workflows', label: 'Quy trình', icon: 'workflows', roles: ['head','deputy','admin'], perm: 'workflows' },
-    { path: '/bookings', label: 'Lịch Booking', icon: 'bookings', roles: ['user','head','deputy','admin'], perm: 'bookings' },
-    { path: '/nghiphep', label: 'Nghỉ phép', icon: 'leave', roles: ['user','head','deputy','admin'], perm: 'nghiphep' },
-    { path: '/employees', label: 'Nhân viên', icon: 'employees', roles: ['head','deputy','admin'], perm: 'employees' },
+    { path: '/reports', label: 'Báo cáo', icon: 'reports' },
+    { path: '/todos', label: 'Công việc', icon: 'todos' },
+    { path: '/orders', label: 'Đơn hàng', icon: 'orders' },
+    { path: '/approvals', label: 'Phê duyệt', icon: 'approvals' },
+    { path: '/workflows', label: 'Quy trình', icon: 'workflows' },
+    { path: '/bookings', label: 'Lịch Booking', icon: 'bookings' },
+    { path: '/nghiphep', label: 'Nghỉ phép', icon: 'leave' },
+    { path: '/employees', label: 'Nhân viên', icon: 'employees' },
   ]},
   { title: 'Giao tiếp & Tiện ích', items: [
-    { path: '/attendance', label: 'Chấm công', icon: 'attendance', roles: ['admin'], perm: 'attendance' },
-    { path: '/cham-cong-gps', label: 'Chấm công GPS', icon: 'gpsAttendance', roles: ['user','head','deputy','admin'], perm: 'gps-attendance' },
-    { path: '/zalo-records', label: 'TB Zalo', icon: 'zalo', roles: ['admin'], perm: 'zalo-records' },
-    { path: '/wa-records', label: 'TB WhatsApp', icon: 'whatsapp', roles: ['admin'], perm: 'wa-records' },
-    { path: '/chat', label: 'Chat', icon: 'chat', roles: ['user','head','deputy','admin'], perm: 'chat' },
-    { path: '/bot-demo', label: 'Trợ lý AI', icon: 'ai', roles: ['user','head','deputy','admin'], perm: 'bot-demo' },
-    { path: '/mail', label: 'Mail', icon: 'mail', roles: ['user','head','deputy','admin'], perm: 'mail' },
-    { path: '/tickets', label: 'Tickets', icon: 'tickets', roles: ['user','head','deputy','admin'], perm: 'tickets' },
-    { path: '/documents', label: 'Tài liệu', icon: 'documents', roles: ['user','head','deputy','admin'], perm: 'documents' },
+    { path: '/attendance', label: 'Chấm công', icon: 'attendance' },
+    { path: '/cham-cong-gps', label: 'Chấm công GPS', icon: 'gpsAttendance' },
+    { path: '/zalo-records', label: 'TB Zalo', icon: 'zalo' },
+    { path: '/wa-records', label: 'TB WhatsApp', icon: 'whatsapp' },
+    { path: '/chat', label: 'Chat', icon: 'chat' },
+    { path: '/bot-demo', label: 'Trợ lý AI', icon: 'ai' },
+    { path: '/mail', label: 'Mail', icon: 'mail' },
+    { path: '/tickets', label: 'Tickets', icon: 'tickets' },
+    { path: '/documents', label: 'Tài liệu', icon: 'documents' },
   ]},
   { title: 'Thu nhập & Tài nguyên', items: [
-    { path: '/equipment', label: 'Thiết bị', icon: 'equipment', roles: ['head','deputy','admin'], perm: 'equipment' },
-    { path: '/licenses', label: 'License Keys', icon: 'licenses', roles: ['head','deputy','admin'], perm: 'licenses' },
-    { path: '/tools/drawio', label: 'Vẽ sơ đồ', icon: 'drawio', roles: ['user','head','deputy','admin'], perm: 'drawio' },
-    { path: '/formulas/print', label: 'In công thức', icon: 'formulaPrint', roles: ['user','head','deputy','admin'], perm: 'factory-printing' },
-    { path: '/formulas/manage', label: 'Quản lý công thức', icon: 'formulaManage', roles: ['user','head','deputy','admin'], perm: 'formula-management' },
-    { path: '/ncud', label: 'Trợ lý NCUD', icon: 'ncud', roles: ['user','head','deputy','admin'], perm: 'ncud' },
-    { path: '/ncud/bao-cao', label: 'Báo cáo NCUD', icon: 'ncudReports', roles: ['user','head','deputy','admin'], perm: 'ncud' },
-    { path: '/salary-slip', label: 'Phiếu lương', icon: 'salary', roles: ['user','head','deputy','admin'], perm: 'salary' },
-    { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin', roles: ['head','deputy','admin'], perm: 'salary-admin' },
+    { path: '/equipment', label: 'Thiết bị', icon: 'equipment' },
+    { path: '/licenses', label: 'License Keys', icon: 'licenses' },
+    { path: '/tools/drawio', label: 'Vẽ sơ đồ', icon: 'drawio' },
+    { path: '/formulas/print', label: 'In công thức', icon: 'formulaPrint' },
+    { path: '/formulas/manage', label: 'Quản lý công thức', icon: 'formulaManage' },
+    { path: '/ncud', label: 'Trợ lý NCUD', icon: 'ncud' },
+    { path: '/ncud/bao-cao', label: 'Báo cáo NCUD', icon: 'ncudReports' },
+    { path: '/salary-slip', label: 'Phiếu lương', icon: 'salary' },
+    { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin' },
   ]},
   { title: 'Hệ thống & Cá nhân', items: [
-    { path: '/devices', label: 'Điện thoại NV', icon: 'devices', roles: ['admin'], perm: 'devices' },
-    { path: '/admin/settings', label: 'Cài đặt', icon: 'settings', roles: ['user','head','deputy','admin'], perm: 'settings' },
-    { path: '/ai-business-studio', label: 'AI Business Studio', icon: 'ai', roles: ['admin'], perm: 'ai-business-studio' },
-    { path: '/help', label: 'Trợ giúp', icon: 'help', roles: ['user','head','deputy','admin'], perm: 'help' },
+    { path: '/devices', label: 'Điện thoại NV', icon: 'devices' },
+    { path: '/admin/settings', label: 'Cài đặt', icon: 'settings' },
+    { path: '/ai-business-studio', label: 'AI Business Studio', icon: 'ai' },
+    { path: '/help', label: 'Trợ giúp', icon: 'help' },
   ]},
 ]
 
@@ -74,6 +73,7 @@ const STATUS_MAP = {
 }
 
 export default function Dashboard() {
+  const hasModuleAccess = useOutletContext()
   const userRole = sessionStorage.getItem('user_role') || ''
   const userCode = sessionStorage.getItem('user_code') || ''
   const token = sessionStorage.getItem('token') || ''
@@ -140,29 +140,6 @@ export default function Dashboard() {
 
   const userName = sessionStorage.getItem('user_name') || sessionStorage.getItem('full_name') || emp?.full_name || userCode || 'Nhân viên'
   const userDepartment = sessionStorage.getItem('user_department') || emp?.department || ''
-
-  // Lọc module mobile giống menu Layout: admin thấy hết; NCUD chỉ phòng NCUD;
-  // có quyền động thì theo quyền động, chưa có thì theo role tĩnh.
-  const canSeeMobileModule = useCallback((item) => {
-    // Chấm công GPS chỉ hiện trên APK Android / PWA iOS, kể cả admin.
-    if (item.path === '/cham-cong-gps' && !isGpsPlatformAllowed()) return false
-    if (item.path === '/ai-business-studio') return isAdmin
-    if (isAdmin) return true
-    if (item.path.startsWith('/ncud')) return userDepartment === 'Nghiên cứu ứng dụng'
-    if (item.path === '/chat' || item.path === '/bot-demo' || item.path === '/help') return true
-    // Vẽ sơ đồ + In/Quản lý công thức: ẩn khỏi client, chỉ hiện khi
-    // được cấp quyền Xem trong Phân quyền (admin đã return ở trên).
-    if (item.perm === 'drawio') return !!userPerms?.drawio?.can_view
-    if (item.perm === 'factory-printing' || item.perm === 'formula-management') return !!userPerms?.[item.perm]?.can_view
-    if (item.path === '/admin/settings') return !!userPerms?.attendance?.can_edit || !!userPerms?.['permission-diagram']?.can_view
-    if (userPerms && userPerms[item.perm] !== undefined) return !!userPerms[item.perm]?.can_view
-    if (item.path === '/employees' && userPerms) {
-      const pr = userPerms['password-reset']
-      if (pr && (pr.can_view || pr.can_edit)) return true
-      if (userPerms['employees.import']?.can_edit || userPerms['employees.delete']?.can_edit) return true
-    }
-    return item.roles.includes(userRole)
-  }, [isAdmin, userDepartment, userPerms, userRole])
 
   // 2. Hàm load dữ liệu chính sử dụng Async/Await & Promise.all
   const loadData = useCallback(async () => {
@@ -475,9 +452,9 @@ export default function Dashboard() {
     { label: 'Ticket chờ', value: isAdmin ? (stats?.pending_tickets ?? 0) : pendingTickets.length, sub: 'Cần xử lý', path: '/tickets', icon: 'tickets' },
     { label: 'Phê duyệt', value: isAdmin ? (stats?.pending_absences?.total_employees ?? 0) : isHead ? pendingReqs.length : activeMyReqs.length, sub: isAdmin || isHead ? 'Cần xử lý' : 'Đơn của tôi', path: '/approvals', icon: 'approvals' },
     { label: 'Lịch hôm nay', value: stats?.bookings_today?.length ?? 0, sub: 'Lịch đặt', path: '/bookings', icon: 'bookings' },
-  ]
+  ].filter(({ path }) => hasModuleAccess(path))
   const mobileGroups = MOBILE_GROUPS
-    .map(g => ({ ...g, items: g.items.filter(canSeeMobileModule) }))
+    .map(g => ({ ...g, items: g.items.filter(({ path }) => hasModuleAccess(path)) }))
     .filter(g => g.items.length > 0)
   // Chữ cái đầu avatar profile trong hero (họ + tên), vd "NGUYỄN VĂN TEST" → NT
   // Không hiện số module trên giao diện (chốt 2026-12-15).
@@ -515,20 +492,22 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <div className="gf-mstats">
-        {mobileQuickStats.map(q => {
-          return (
-            <Link key={q.label} to={q.path} className="gf-mstat">
-              <span className="gf-mstat-icon"><PhosphorDuotoneIcon name={q.icon} size={26} /></span>
-              <span className="gf-mstat-label">{q.label}</span>
-              <span className="gf-mstat-row">
-                <strong>{q.value}</strong>
-                <em>{q.sub}</em>
-              </span>
-            </Link>
-          )
-        })}
-      </div>
+      {mobileQuickStats.length > 0 && (
+        <div className="gf-mstats" style={{ '--gf-mobile-stat-count': mobileQuickStats.length }}>
+          {mobileQuickStats.map(q => {
+            return (
+              <Link key={q.label} to={q.path} className="gf-mstat">
+                <span className="gf-mstat-icon"><PhosphorDuotoneIcon name={q.icon} size={26} /></span>
+                <span className="gf-mstat-label">{q.label}</span>
+                <span className="gf-mstat-row">
+                  <strong>{q.value}</strong>
+                  <em>{q.sub}</em>
+                </span>
+              </Link>
+            )
+          })}
+        </div>
+      )}
 
       {mobileGroups.map(group => (
         <section key={group.title} className="gf-mgroup">

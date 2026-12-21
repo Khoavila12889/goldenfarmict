@@ -804,7 +804,7 @@
 
   /* 3 thẻ số liệu nổi chồng lên hero */
   .gf-mstats {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    display: grid; grid-template-columns: repeat(var(--gf-mobile-stat-count, 3), minmax(0, 1fr)); gap: 10px;
     margin: -36px 0 20px; position: relative; z-index: 1;
   }
   .gf-mstat {

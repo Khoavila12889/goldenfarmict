@@ -14,6 +14,7 @@ import { reportDevice } from '../services/deviceReport'
 import { checkNativeUpdate, snoozeNativeUpdate, installNativeUpdate, installDownloadedApk, openInstallPermissionSettings } from '../services/appUpdate'
 import { initGpsBackgroundServices, stopAllGpsBackgroundServices } from '../services/gpsTracking'
 import { isGpsPlatformAllowed } from '../services/platform'
+import { canShowNavigation } from '../utils/navigationVisibility'
 import FeedbackBot from './FeedbackBot'
 import { driver } from 'driver.js'
 import 'driver.js/dist/driver.css'
@@ -88,34 +89,6 @@ const allNavItems = [
   { path: '/ai-business-studio', label: 'AI Business Studio', icon: 'botDemo', roles: ['admin'] },
   { path: '/help', label: 'Trợ giúp', icon: 'help', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
 ]
-
-const MODULE_MAP = {
-  '/': 'dashboard',
-  '/todos': 'todos',
-  '/chat': 'chat',
-  '/mail': 'mail',
-  '/employees': 'employees',
-  '/equipment': 'equipment',
-  '/licenses': 'licenses',
-  '/tickets': 'tickets',
-  '/reports': 'reports',
-  '/wa-records': 'wa-records',
-  '/zalo-records': 'zalo-records',
-  '/attendance': 'attendance',
-  '/orders': 'orders',
-  '/approvals': 'approvals',
-  '/workflows': 'workflows',
-  '/bookings': 'bookings',
-  '/nghiphep': 'nghiphep',
-  '/documents': 'documents',
-  '/salary-slip': 'salary',
-  '/salary-slip-admin': 'salary-admin',
-  '/tools/drawio': 'drawio',
-  '/formulas/print': 'factory-printing',
-  '/formulas/manage': 'formula-management',
-  '/admin/settings': 'settings',
-  '/help': 'help',
-}
 
 export default function Layout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
@@ -488,64 +461,18 @@ export default function Layout() {
     }
   }, [navigate, userRole, isTourActive, location.pathname, userCode])
 
-  // ─── HÀM KIỂM TRA QUYỀN TRUY CẬP MODULE CHUẨN RBAC ──────────────────
+  // One visibility rule for desktop navigation and all mobile shortcuts.
+  const navigationPermissions = userPerms ?? (() => {
+    try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
+  })()
   function hasModuleAccess(path) {
-    if (path === '/' || path === '/help' || path === '/chat' || path === '/bot-demo') return true
-    // Chấm công GPS chỉ APK Android / PWA iOS: desktop/web không hiện menu.
-    if (path === '/cham-cong-gps') {
-      if (!isGpsPlatformAllowed()) return false
-      if (userRole === 'admin') return true
-      const gpsPerms = userPerms !== null ? userPerms : (() => {
-        try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
-      })()
-      if (gpsPerms?.['gps-attendance'] !== undefined) return !!gpsPerms['gps-attendance']?.can_view
-      return ['user', 'head', 'deputy', 'manager', 'admin'].includes(userRole)
-    }
-    if (path === '/ai-business-studio') return userRole === 'admin'
-    if (userRole === 'admin') return true
-    if (path === '/ncud') return (userDepartment || '') === 'Nghiên cứu ứng dụng'
-    if (path === '/permissions') return false
-    if (path === '/tools/drawio' || path === '/formulas/print' || path === '/formulas/manage') {
-      // Vẽ sơ đồ + In/Quản lý công thức mặc định ẩn: chỉ admin (đã
-      // return ở trên) hoặc user được cấp Xem trong Phân quyền.
-      const dp = userPerms !== null ? userPerms : (() => {
-        try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
-      })()
-      const key = path === '/tools/drawio' ? 'drawio'
-        : path === '/formulas/print' ? 'factory-printing' : 'formula-management'
-      return !!dp?.[key]?.can_view
-    }
-    if (path === '/admin/settings') {
-      // Cài đặt: attendance.can_edit (Chấm công GPS) hoặc
-      // permission-diagram.can_view (Sơ đồ phân quyền) được vào.
-      const sp = userPerms !== null ? userPerms : (() => {
-        try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
-      })()
-      return !!sp?.attendance?.can_edit || !!sp?.['permission-diagram']?.can_view
-    }
-
-    const moduleKey = MODULE_MAP[path]
-    if (!moduleKey) return false
-
-    // 1. Dùng runtime state (từ API fetch hoặc sessionStorage)
-    const perms = userPerms !== null ? userPerms : (() => {
-      try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
-    })()
-
-    if (perms && typeof perms === 'object') {
-      if (perms[moduleKey] !== undefined) return !!perms[moduleKey]?.can_view
-      // Được cấp module con hoặc "Reset mật khẩu" → cho vào trang Nhân viên
-      if (path === '/employees') {
-        const pr = perms['password-reset']
-        if (pr && (pr.can_view || pr.can_edit)) return true
-        if (perms['employees.import']?.can_edit || perms['employees.delete']?.can_edit) return true
-      }
-      return false
-    }
-
-    // 2. Fallback static role config (chờ API load lần đầu)
-    const navItem = allNavItems.find(i => i.path === path)
-    return navItem?.roles?.includes(userRole) ?? false
+    return canShowNavigation(path, {
+      role: userRole,
+      department: userDepartment,
+      permissions: navigationPermissions,
+      gpsAllowed: path === '/cham-cong-gps' && isGpsPlatformAllowed(),
+      fallbackRoles: allNavItems.find(item => item.path === path)?.roles,
+    })
   }
 
   async function handleLogout() {
@@ -593,6 +520,7 @@ export default function Layout() {
   }
 
   const navItems = allNavItems.filter(item => hasModuleAccess(item.path))
+  const showMobileTodos = hasModuleAccess('/todos')
 
   function closeMenu() { setIsSidebarOpen(false) }
 
@@ -1016,7 +944,7 @@ export default function Layout() {
           }
           .gf-mbottom {
             position: fixed; left: 0; right: 0; bottom: 0; z-index: 80;
-            display: grid; grid-template-columns: repeat(5, 1fr);
+            display: grid; grid-template-columns: repeat(var(--gf-mobile-tab-count, 5), minmax(0, 1fr));
             background: rgba(255,255,255,0.96);
             backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
             border-top: 1px solid #e2e8f0;
@@ -1305,19 +1233,21 @@ export default function Layout() {
       )}
 
       <main className="main-content">
-        <Outlet />
+        <Outlet context={hasModuleAccess} />
       </main>
 
       {/* Thanh đáy mobile toàn app (thay drawer): ẩn ở Chat/Trợ lý AI
           vì hai trang này có ô nhập cố định ở đáy màn hình. */}
       {!location.pathname.startsWith('/chat') && location.pathname !== '/bot-demo' && (
-        <nav className="gf-mbottom" aria-label="Điều hướng chính">
+        <nav className="gf-mbottom" aria-label="Điều hướng chính" style={{ '--gf-mobile-tab-count': showMobileTodos ? 5 : 4 }}>
           <NavLink to="/" end className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
             <PhosphorDuotoneIcon name="dashboard" size={26} /><span>Dashboard</span>
           </NavLink>
-          <NavLink to="/todos" className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
-            <PhosphorDuotoneIcon name="todos" size={26} /><span>Công việc</span>
-          </NavLink>
+          {showMobileTodos && (
+            <NavLink to="/todos" className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
+              <PhosphorDuotoneIcon name="todos" size={26} /><span>Công việc</span>
+            </NavLink>
+          )}
           <NavLink to="/bot-demo" className="gf-mbottom-item gf-mbottom-ai">
             <span className="gf-mbottom-ai-btn"><PhosphorDuotoneIcon name="ai" size={28} /></span>
             <span>Trợ lý AI</span>
