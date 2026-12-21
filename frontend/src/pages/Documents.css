@@ -2461,3 +2461,538 @@ button.doc-context-menu-item {
 .doc-ai-index-switch.on{background:#0a5b35;border-color:#0a5b35}
 .doc-ai-index-switch.on span{transform:translateX(20px)}
 @media(max-width:767px){.doc-ai-index{margin:8px;padding:12px}.doc-ai-index-head{flex-direction:column}.doc-ai-index-actions{width:100%}.doc-ai-index-actions .doc-btn-primary{flex:1;min-height:44px}}
+
+
+/* ─── Tìm file Tài liệu: gọn khi đóng, mở rộng khi bấm (2026-12-18) ───
+   Breadcrumb giữ hàng riêng; khi mở, thanh tìm chiếm một hàng/khoảng
+   linh hoạt và các nút menu xuống hàng thay vì bị che. */
+.doc-toolbar.doc-search-is-open {
+  flex-wrap: wrap;
+}
+.doc-toolbar.doc-search-is-open .doc-breadcrumb-desktop {
+  flex: 1 1 220px;
+}
+.doc-toolbar.doc-search-is-open .doc-toolbar-actions {
+  flex: 1 1 420px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.doc-search-expand {
+  flex: 0 0 auto;
+  min-width: 0;
+  transition: flex-basis 220ms cubic-bezier(.22, 1, .36, 1), opacity 160ms ease;
+}
+.doc-search-expand.is-open {
+  flex: 1 1 320px;
+  max-width: 560px;
+}
+.doc-search-open-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 44px;
+  height: 40px;
+  padding: 0 13px;
+  border: 1px solid #dbe4df;
+  border-radius: 999px;
+  background: #fff;
+  color: #40534a;
+  font: inherit;
+  font-size: .84rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+.doc-search-open-btn:hover {
+  background: #f0fdf4;
+  border-color: #b9d4c5;
+  color: #0a5b35;
+}
+.doc-search-open-btn:active { transform: scale(.97); }
+.doc-search-open-btn:focus-visible,
+.doc-search-form:focus-within {
+  outline: 3px solid rgba(10, 91, 53, .18);
+  outline-offset: 2px;
+}
+.doc-search-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 4px 0 13px;
+  box-sizing: border-box;
+  border: 1px solid #b9d4c5;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 8px 22px -16px rgba(10, 91, 53, .45);
+  animation: docSearchExpandIn 220ms cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes docSearchExpandIn {
+  from { opacity: .35; transform: translateX(10px) scaleX(.96); transform-origin: right center; }
+  to { opacity: 1; transform: translateX(0) scaleX(1); }
+}
+.doc-search-form .doc-search-mini-icon {
+  width: 18px;
+  height: 18px;
+  color: #0a5b35;
+  flex: 0 0 auto;
+}
+.doc-search-form .doc-search-mini-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #0f172a;
+  font: inherit;
+  font-size: 16px;
+}
+.doc-search-form .doc-search-mini-input::placeholder { color: #84948c; }
+.doc-search-form .doc-search-mini-input::-webkit-search-cancel-button { display: none; }
+.doc-search-count {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #eaf5ee;
+  color: #0a5b35;
+  font-size: .72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.doc-search-form .doc-search-mini-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border: 0;
+  border-radius: 999px;
+  background: #f1f5f3;
+  color: #52645b;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+.doc-search-form .doc-search-mini-clear:hover { background: #fee2e2; color: #b91c1c; }
+.doc-search-form .doc-search-mini-clear:active { transform: scale(.94); }
+
+@media (max-width: 767px) {
+  .doc-toolbar.doc-search-is-open .doc-toolbar-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .doc-search-expand {
+    order: 1;
+  }
+  .doc-search-expand.is-open {
+    flex: 1 1 100%;
+    max-width: none;
+    width: 100%;
+  }
+  .doc-search-open-btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 12px;
+  }
+  .doc-search-open-btn span { display: none; }
+  .doc-search-form {
+    min-height: 48px;
+    border-radius: 14px;
+    padding-left: 12px;
+  }
+  .doc-search-form .doc-search-mini-input { height: 46px; }
+  .doc-search-form .doc-search-mini-clear {
+    width: 44px;
+    height: 44px;
+    flex-basis: 44px;
+    border-radius: 11px;
+  }
+  .doc-search-count { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-search-expand,
+  .doc-search-open-btn,
+  .doc-search-form .doc-search-mini-clear {
+    transition: none;
+  }
+  .doc-search-form { animation: none; }
+}
+
+
+/* Tìm file mở rộng hết hàng, chừa ⋮ gọn; cao chuẩn 44px (2026-12-18). */
+.doc-toolbar.doc-search-is-open {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.doc-toolbar.doc-search-is-open .doc-breadcrumb-desktop {
+  flex: none;
+  width: 100%;
+}
+.doc-toolbar.doc-search-is-open .doc-toolbar-actions {
+  flex: none;
+  width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.doc-toolbar.doc-search-is-open .doc-search-expand.is-open {
+  order: 1;
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+}
+.doc-toolbar.doc-search-is-open .doc-more-wrap {
+  display: block;
+  order: 2;
+  flex: 0 0 44px;
+  width: 44px;
+  position: relative;
+}
+.doc-toolbar.doc-search-is-open .doc-more-wrap .doc-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 12px;
+}
+.doc-toolbar.doc-search-is-open .doc-toolbar-actions > *:not(.doc-search-expand):not(.doc-more-wrap) {
+  order: 3;
+}
+.doc-search-open-btn,
+.doc-search-form {
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  box-sizing: border-box;
+}
+.doc-search-form {
+  width: 100%;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.doc-search-form .doc-search-mini-input {
+  height: 42px;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.doc-search-form .doc-search-mini-clear {
+  width: 38px;
+  height: 38px;
+  flex-basis: 38px;
+}
+@media (max-width: 767px) {
+  .doc-toolbar.doc-search-is-open .doc-toolbar-actions::after {
+    order: 3;
+  }
+  .doc-toolbar.doc-search-is-open .doc-search-expand.is-open {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+  }
+  .doc-search-form {
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    border-radius: 12px;
+  }
+  .doc-search-form .doc-search-mini-input {
+    height: 42px;
+  }
+  .doc-search-form .doc-search-mini-clear {
+    width: 38px;
+    height: 38px;
+    flex-basis: 38px;
+    border-radius: 10px;
+  }
+}
+
+
+/* Một hàng chung mobile: Tìm file + Tên↑↓/số lượng + list/grid + ⋮.
+   Không còn hàng subbar trắng riêng; mọi nút cao 44px. */
+.doc-mobile-sort-btn,
+.doc-mobile-view-btn { display: none; }
+@media (max-width: 767px) {
+  .doc-toolbar-actions {
+    flex-wrap: nowrap !important;
+    width: 100%;
+    gap: 6px;
+  }
+  .doc-search-expand {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .doc-search-open-btn {
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    justify-content: flex-start;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: #e9f0ec;
+    border-color: transparent;
+    color: #52635b;
+    box-shadow: none;
+  }
+  .doc-search-open-btn span { display: inline; }
+  .doc-search-form {
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    border-radius: 999px;
+    background: #fff;
+  }
+  .doc-mobile-sort-btn {
+    order: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 124px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 9px;
+    border: 1px solid #dbe4df;
+    border-radius: 999px;
+    background: #fff;
+    color: #334155;
+    font: inherit;
+    font-size: .82rem;
+    font-weight: 650;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .doc-mobile-sort-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .doc-mobile-count { color: #7c8a83; font-weight: 550; }
+  .doc-mobile-view-btn {
+    order: 3;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid #dbe4df;
+    border-radius: 12px;
+    background: #fff;
+    color: #334155;
+    cursor: pointer;
+  }
+  .doc-more-wrap {
+    order: 4;
+    flex: 0 0 44px;
+    width: 44px;
+  }
+  .doc-more-wrap .doc-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 12px;
+  }
+  .doc-toolbar.doc-search-is-open .doc-toolbar-actions {
+    flex-wrap: nowrap !important;
+    justify-content: flex-start;
+  }
+  .doc-toolbar.doc-search-is-open .doc-search-expand.is-open {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    max-width: none;
+  }
+  .doc-toolbar.doc-search-is-open .doc-mobile-sort-btn { order: 2; }
+  .doc-toolbar.doc-search-is-open .doc-mobile-view-btn { order: 3; }
+  .doc-toolbar.doc-search-is-open .doc-more-wrap { order: 4; }
+  .doc-mobile-subbar { display: none !important; }
+}
+
+
+/* Fix vỡ hàng công cụ Tài liệu: bỏ flex-break ::after cũ bóp ô tìm;
+   Tìm file một dòng, Tên/số lượng không co/chồng, cao 44px. */
+@media (max-width: 767px) {
+  .doc-toolbar-actions::after {
+    display: none !important;
+    content: none !important;
+    flex: none !important;
+  }
+  .doc-toolbar-actions {
+    flex-wrap: nowrap !important;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    gap: 6px;
+  }
+  .doc-search-expand,
+  .doc-toolbar.doc-search-is-open .doc-search-expand.is-open {
+    flex: 1 1 auto !important;
+    min-width: 112px;
+    width: auto;
+    max-width: none;
+  }
+  .doc-search-open-btn {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow: hidden;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+  }
+  .doc-search-open-btn svg {
+    flex: 0 0 auto;
+  }
+  .doc-search-open-btn span {
+    display: inline-block;
+    white-space: nowrap;
+    line-height: 1;
+  }
+  .doc-search-form {
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .doc-search-form .doc-search-mini-input {
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .doc-mobile-sort-btn {
+    flex: 0 0 auto !important;
+    width: auto;
+    min-width: max-content;
+    max-width: none;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    overflow: visible;
+    white-space: nowrap;
+  }
+  .doc-mobile-sort-btn svg,
+  .doc-mobile-sort-label,
+  .doc-mobile-count {
+    flex: 0 0 auto;
+    position: static;
+    white-space: nowrap;
+    line-height: 1;
+  }
+  .doc-mobile-sort-label {
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .doc-mobile-view-btn,
+  .doc-more-wrap,
+  .doc-more-wrap .doc-btn {
+    flex: 0 0 44px !important;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+  }
+}
+@media (max-width: 380px) {
+  .doc-toolbar-actions { gap: 4px; }
+  .doc-search-expand,
+  .doc-toolbar.doc-search-is-open .doc-search-expand.is-open {
+    min-width: 96px;
+  }
+  .doc-search-open-btn { padding: 0 10px; gap: 5px; }
+  .doc-mobile-sort-btn { padding: 0 7px; gap: 3px; font-size: .78rem; }
+}
+
+/* ─── Grid Tài liệu: thẻ ảnh chỉ hiện ảnh (2026-12-19, OTA 1.0.226) ──
+   File ảnh: bỏ tên/dung lượng/ngày/icon, ảnh phủ kín thẻ, giữ ⋮ nhỏ
+   phủ góc phải trên. Thẻ file thường mobile: tên tối đa 2 dòng
+   ellipsis, meta một dòng, card đều nhau. */
+.doc-card.doc-card-image {
+  position: relative !important;
+  padding: 0 !important;
+  height: auto !important;
+  aspect-ratio: 4 / 3;
+  overflow: hidden !important;
+  border-radius: 12px !important;
+}
+.doc-card.doc-card-image .doc-card-icon {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  flex: none !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  overflow: hidden;
+}
+.doc-card.doc-card-image .doc-card-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 0 !important;
+}
+.doc-card.doc-card-image .doc-card-icon::after { content: none !important; }
+.doc-card-more-overlay {
+  position: absolute !important;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px;
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none !important;
+  border-radius: 999px !important;
+  background: rgba(15, 23, 42, 0.45) !important;
+  color: #fff !important;
+  backdrop-filter: blur(2px);
+  cursor: pointer;
+}
+.doc-card-more-overlay:active { background: rgba(10, 91, 53, 0.75) !important; }
+
+@media (max-width: 767px) {
+  .doc-card-grid { align-items: stretch !important; }
+  .doc-card:not(.doc-card-image) { height: 100% !important; box-sizing: border-box; }
+  .doc-card.doc-card-file .doc-card-name {
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical;
+    overflow: hidden !important;
+    text-overflow: ellipsis;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .doc-card.doc-card-file .doc-card-meta {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis;
+  }
+  .doc-card.doc-card-file .doc-card-foot { min-height: 44px; }
+}
+
+.doc-card.doc-card-image {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.doc-card.doc-card-image .doc-card-thumb { -webkit-user-drag: none; pointer-events: none; }

@@ -12,8 +12,8 @@ RUN npm install && npm cache clean --force
 # Copy source code
 COPY . .
 
-# Build production bundle
-RUN npm run build
+# Build production bundle + nén sẵn Brotli/gzip cho asset tĩnh
+RUN npm run build && node scripts/precompress.mjs
 
 # Stage 2: Serve with Nginx
 FROM nginx:alpine

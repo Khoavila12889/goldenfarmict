@@ -141,3 +141,39 @@
 .ai-analytics-groups{grid-template-columns:1fr 1fr}
 @media(max-width:900px){.ai-analytics-kpis{grid-template-columns:repeat(3,1fr)}.ai-analytics-groups{grid-template-columns:1fr}}
 @media(max-width:767px){.ai-analytics-kpis{grid-template-columns:repeat(2,1fr)}}
+
+/* Tạm tắt giao diện Desktop PC — công tắc lớn, chạm rõ trên điện thoại */
+.desktop-gate-box{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid #cbd5e1;border-radius:14px;padding:16px;background:#f8fafc}
+.desktop-gate-box.on{border-color:#0a5b35;background:#e8f5ee}
+.desktop-gate-state{display:grid;gap:3px;min-width:0}
+.desktop-gate-state strong{font-size:1rem;color:#0f172a}
+.desktop-gate-box.on .desktop-gate-state strong{color:#0a5b35}
+.desktop-gate-state small{color:#64748b}
+.desktop-gate-switch{flex:0 0 auto;width:68px;height:40px;border:0;border-radius:999px;background:#cbd5e1;padding:4px;cursor:pointer;transition:background-color .18s ease}
+.desktop-gate-switch span{display:block;width:32px;height:32px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(15,23,42,.25);transition:transform .18s ease}
+.desktop-gate-switch.on{background:#0a5b35}
+.desktop-gate-switch.on span{transform:translateX(28px)}
+.desktop-gate-switch:disabled{opacity:.55;cursor:not-allowed}
+.desktop-gate-apk{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.55rem .9rem;border-radius:10px;background:#0a5b35;color:#fff;font-weight:750;text-decoration:none}
+.desktop-gate-link{margin:.6rem 0 0;word-break:break-all;font-weight:600;color:#0a5b35}
+@media(prefers-reduced-motion:reduce){.desktop-gate-switch,.desktop-gate-switch span{transition:none}}
+
+
+/* Kiểm tra tín hiệu thiết bị ngầm (admin) */
+.device-probe-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:.65rem;margin:1rem 0}
+.device-probe-kpi{border:1px solid #dce6df;border-radius:14px;padding:14px;background:#f7faf8;display:grid;gap:3px;min-width:0}
+.device-probe-kpi span{color:#64748b;font-size:.82rem;font-weight:700}
+.device-probe-kpi strong{color:#0a5b35;font-size:1.45rem;line-height:1.15;overflow-wrap:anywhere}
+.device-probe-kpi small{color:#64748b}
+.device-probe-run{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border:0;border-radius:12px;padding:0 18px;background:#0a5b35;color:#fff;font:inherit;font-weight:800;cursor:pointer}
+.device-probe-run:disabled{opacity:.6;cursor:wait}
+.device-probe-result{margin-top:1rem;border:1px solid #dce6df;border-radius:14px;padding:14px;background:#fff}
+.device-probe-result h3{margin:0 0 .7rem;color:#0a5b35}
+.device-probe-table-wrap{overflow-x:auto}
+.device-probe-table{border-collapse:collapse;width:100%;min-width:560px}
+.device-probe-table th{background:#e8f5ee;color:#0a5b35;text-align:left;padding:.6rem}
+.device-probe-table td{padding:.6rem;border-top:1px solid #eef2f0}
+.device-probe-log{margin-top:.8rem;color:#475569}
+.device-probe-log summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:750;color:#0a5b35}
+@media(max-width:767px){.device-probe-kpis{grid-template-columns:repeat(2,1fr)}.device-probe-run{width:100%}}
+@media(prefers-reduced-motion:reduce){.device-probe-run{transition:none}}

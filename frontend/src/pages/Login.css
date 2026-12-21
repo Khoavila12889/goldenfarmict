@@ -476,7 +476,22 @@ html, body {
     padding:
       calc(env(safe-area-inset-top, 0px) + clamp(220px, min(45dvh, calc(100dvh - 410px)), 440px))
       20px
-      calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
+      calc(env(safe-area-inset-bottom, 0px) + 1rem);
+  }
+
+  /* Bàn phím mở: bỏ khoảng đệm 45dvh dành cho nền 2027, card lên sát
+     trên để ô nhập + nút Đăng nhập + footer nằm gọn phần màn còn lại,
+     cuộn được, không gì đè lên nút (fix 19/12). */
+  .login-page.login-kb-open {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+  }
+
+  .login-page.login-kb-open .login-logo {
+    margin-bottom: 0.6rem;
+  }
+
+  .login-page.login-kb-open .login-logo img {
+    height: 36px;
   }
 
   .login-overlay {
@@ -489,6 +504,7 @@ html, body {
   }
 
   .login-card {
+    flex: none;
     width: min(78vw, 318px);
     max-width: 318px;
     padding: 1.1rem 1.05rem 0.95rem;
@@ -612,13 +628,17 @@ html, body {
   }
 
   .login-footer {
-    left: 16px;
-    right: 16px;
+    /* Trong luồng trang, luôn dưới card/nút Đăng nhập: margin-top auto
+       đẩy xuống đáy khi màn trống; bàn phím mở thì cuộn theo trang,
+       không còn fixed trồi lên đè nút (fix 19/12). */
+    position: static;
+    flex: none;
+    align-self: stretch;
+    margin-top: auto;
     width: auto;
     max-width: none;
     transform: none;
-    padding: 0;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 0.9rem);
+    padding: 1.1rem 0 0;
     font-size: 0.78rem;
     line-height: 1.45;
     color: rgba(255, 255, 255, 0.94);
@@ -641,8 +661,9 @@ html, body {
   }
 }
 
-/* Màn thấp / xoay ngang: co dọc, không tràn */
-@media (max-width: 767px) and (max-height: 540px) {
+/* Xoay ngang màn thấp: co dọc, không tràn. Chỉ landscape — bàn phím mở
+   làm viewport dọc thấp dưới 540px vẫn phải thấy slogan/version. */
+@media (max-width: 767px) and (max-height: 540px) and (orientation: landscape) {
   .login-page {
     padding-top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   }

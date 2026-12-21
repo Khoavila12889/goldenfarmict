@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, ArrowRight, ArrowLeft, Check, Mail, Lock, KeyRound, Server } from 'lucide-react'
 import { login, forgotPassword, verifyReset, setServerUrl, getServerOrigin, apiErrorMessage, isNativeApp, getLoginBackground, apiUrl } from '../services/api'
 import { APP_VERSION } from '../version'
-import logoSrc from '../assets/logo.webp'
+import BrandLogo from '../components/BrandLogo'
 import './Login.css'
 
 // Nền login: mặc định desktop 2026 ngang, mobile ≤767px ảnh dọc 2027
@@ -44,6 +44,37 @@ export default function Login() {
   const [fpMsgType, setFpMsgType] = useState('')
   const [fpLoading, setFpLoading] = useState(false)
   const [loginBg, setLoginBg] = useState(cachedLoginBg)
+  // Bàn phím mở trên mobile: footer slogan/version trước đây fixed ở đáy
+  // viewport nên trồi lên đè nút Đăng nhập (ảnh anh báo 19/12). Nay footer
+  // nằm trong luồng trang dưới card; khi bàn phím mở thì co padding-top
+  // để card + nút + footer cuộn gọn trong phần màn còn lại.
+  const [kbOpen, setKbOpen] = useState(false)
+
+  useEffect(() => {
+    const vv = window.visualViewport
+    const checkViewport = () => {
+      if (vv && window.innerHeight - vv.height > 120) setKbOpen(true)
+    }
+    const onFocusIn = (e) => {
+      if (e.target?.matches?.('input, textarea')) {
+        setKbOpen(true)
+        setTimeout(() => e.target.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 250)
+      }
+    }
+    const onFocusOut = () => {
+      setTimeout(() => {
+        if (!document.activeElement?.matches?.('input, textarea')) setKbOpen(false)
+      }, 120)
+    }
+    vv?.addEventListener('resize', checkViewport)
+    document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('focusout', onFocusOut)
+    return () => {
+      vv?.removeEventListener('resize', checkViewport)
+      document.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('focusout', onFocusOut)
+    }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -81,6 +112,9 @@ export default function Login() {
       }
       const res = await login(code, password)
       if (res.data.success) {
+        // Cờ mở form login qua /admin chỉ dùng một lần; đăng nhập xong
+        // DesktopGate quyết định theo admin_bypass của server.
+        try { sessionStorage.removeItem('gf_admin_login_flow') } catch { /* noop */ }
         sessionStorage.setItem('token', res.data.token)
         sessionStorage.setItem('user_code', res.data.employee_code)
         sessionStorage.setItem('user_role', res.data.role)
@@ -160,12 +194,12 @@ export default function Login() {
   }
 
   return (
-    <div className="login-page" style={loginBgStyle}>
+    <div className={`login-page${kbOpen ? ' login-kb-open' : ''}`} style={loginBgStyle}>
       <div className="login-overlay" />
 
       <div className="login-card">
         <div className="login-logo">
-          <img src={logoSrc} alt="Golden Farm" />
+          <BrandLogo alt="Golden Farm" />
         </div>
         {!showForgot ? (
           <>

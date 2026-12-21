@@ -150,6 +150,9 @@ export function presenceStatusOf(presence, nowValue = Date.now()) {
   const graceSeconds = Number(presence.grace_seconds || 300)
   if (lastSeen && nowValue - lastSeen.getTime() <= graceSeconds * 1000) return 'recent'
   if (presence.status === 'recent' && !lastSeen) return 'recent'
+  // Máy đã cài app/PWA + đăng ký push: không online nhưng nhắn/gọi
+  // đánh thức được — không hiện xám như ngoại tuyến hẳn.
+  if (presence.push_ready || presence.status === 'push_ready') return 'push'
   return 'offline'
 }
 
@@ -157,8 +160,9 @@ export function presenceLabel(presence, nowValue = Date.now()) {
   const status = presenceStatusOf(presence, nowValue)
   if (status === 'online') return 'Đang trực tuyến'
   if (status === 'recent') return 'Vừa mới hoạt động'
+  if (status === 'push') return 'Có thể nhận thông báo · nhắn/gọi được'
   const lastSeen = parseChatUtc(presence?.last_seen_at || presence?.last_seen)
-  if (!lastSeen) return 'Ngoại tuyến'
+  if (!lastSeen) return 'Ngoại tuyến · chưa bật thông báo'
   const minutes = Math.max(1, Math.floor((nowValue - lastSeen.getTime()) / 60000))
   if (minutes < 60) return `Hoạt động ${minutes} phút trước`
   const hours = Math.floor(minutes / 60)

@@ -48,6 +48,7 @@ export default function AnnouncementsBox({ compact = false }) {
   const saveReads = (ids) => {
     setReadIds(ids)
     try { localStorage.setItem(readKey, JSON.stringify(ids)) } catch (_) {}
+    window.dispatchEvent(new Event('gf-announcement-read'))
   }
 
   const markRead = (id) => {

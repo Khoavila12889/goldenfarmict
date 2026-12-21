@@ -1,8 +1,10 @@
 // Popup cập nhật OTA giữa màn hình (thay nút Cập nhật trong menu):
-// - Kiểm tra khi mở app/đăng nhập, khi app quay lại tiền cảnh, mỗi 10 phút.
-// - Có bản mới -> modal nhấp nháy; bấm "Cập nhật ngay" tải + áp dụng + nạp lại.
+// - Kiểm tra khi mở app/đăng nhập, khi app quay lại tiền cảnh, khi mạng
+//   trở lại và mỗi 2 phút — user nhận OTA nhanh nhất, không chờ cài APK.
+// - Có bản mới -> tải nền sẵn ngay; bấm "Cập nhật ngay" là áp dụng + nạp
+//   lại tức thì, không chờ tải. Thay đổi web không bao giờ bắt cài APK.
 // - "Để sau" ẩn trong phiên này (trừ khi server đặt forceUpdate).
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Rocket } from 'lucide-react'
 import { APP_VERSION } from '../version'
 
@@ -14,9 +16,15 @@ export default function AppUpdateButton() {
   const [progress, setProgress] = useState(null)
   const [error, setError] = useState(false)
   const isNative = !!window.Capacitor?.isNativePlatform?.()
+  const lastCheckRef = useRef(0)
+  const downloadedRef = useRef(null) // { version, id } đã tải nền sẵn
 
   const check = useCallback(async () => {
     if (!isNative) return
+    // Chống dồn dập focus/visibility (quay lại từ camera...) — tối đa
+    // một lần kiểm tra mỗi 15 giây, vẫn đủ nhanh nhận bản mới.
+    if (Date.now() - lastCheckRef.current < 15000) return
+    lastCheckRef.current = Date.now()
     try {
       const resp = await fetch(UPDATE_URL, {
         method: 'POST',
@@ -31,20 +39,32 @@ export default function AppUpdateButton() {
       if (data?.version && data?.url && data.version !== APP_VERSION) {
         const snoozed = sessionStorage.getItem('gf_ota_snooze') === data.version
         if (!snoozed || data.forceUpdate) setOffer(data)
+        // Tải nền sẵn một lần cho mỗi version để bấm cập nhật là xong ngay.
+        if (downloadedRef.current?.version !== data.version) {
+          downloadedRef.current = { version: data.version, id: null }
+          import('@capgo/capacitor-updater')
+            .then(({ CapacitorUpdater }) => CapacitorUpdater.download({
+              url: data.url, version: data.version, checksum: data.checksum || undefined,
+            }))
+            .then(dl => { if (downloadedRef.current?.version === data.version) downloadedRef.current.id = dl.id })
+            .catch(() => { downloadedRef.current = null })
+        }
       }
     } catch { /* mất mạng: bỏ qua, lần kiểm tra sau */ }
   }, [isNative])
 
   useEffect(() => {
     check()
-    const t = setInterval(check, 600000)
+    const t = setInterval(check, 120000)
     const onVisible = () => { if (document.visibilityState === 'visible') check() }
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', onVisible)
+    window.addEventListener('online', check)
     return () => {
       clearInterval(t)
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', onVisible)
+      window.removeEventListener('online', check)
     }
   }, [check])
 
@@ -58,7 +78,9 @@ export default function AppUpdateButton() {
           if (typeof e?.percent === 'number') setProgress(Math.round(e.percent))
         })
       } catch { /* plugin cũ không có sự kiện tiến trình */ }
-      const dl = await CapacitorUpdater.download({
+      const readyId = downloadedRef.current?.version === offer.version
+        ? downloadedRef.current.id : null
+      const dl = readyId ? { id: readyId } : await CapacitorUpdater.download({
         url: offer.url,
         version: offer.version,
         checksum: offer.checksum || undefined,

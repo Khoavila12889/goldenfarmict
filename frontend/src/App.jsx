@@ -1,41 +1,82 @@
-import React, { useEffect, useRef } from 'react'
+import React, { Suspense, lazy, useEffect, useRef } from 'react'
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
-import Employees from './pages/Employees'
-import Tickets from './pages/Tickets'
-import BookingPage from './pages/booking/BookingPage'
-import NghiPhep from './pages/nghiphep'
-import Licenses from './pages/Licenses'
-import Equipment from './pages/Equipment'
-import Approvals from './pages/Approvals'
-import WorkflowTemplates from './pages/WorkflowTemplates'
-import SalarySlip from './pages/SalarySlip'
-import SalarySlipAdmin from './pages/SalarySlipAdmin'
-import Documents from './pages/Documents'
-import Profile from './pages/Profile'
-import Todos from './pages/Todos'
-import HelpPage from './pages/HelpPage'
-import Devices from './pages/Devices'
-import Chat from './pages/Chat'
-import MailPage from './pages/Mail'
-import CraftDemo from './pages/CraftDemo'
-import PublicSharePage from './pages/PublicSharePage'
-import ToolsDrawio from './pages/ToolsDrawio'
-import FactoryPrinting from './pages/FactoryPrinting'
-import FormulaManagement from './pages/FormulaManagement'
-import Ncud from './pages/Ncud'
-import NcudShare from './pages/NcudShare'
-import NcudWorkReport from './pages/NcudWorkReport'
-import AdminSettings from './pages/AdminSettings'
-import Orders from './pages/Orders'
-import Reports from './pages/Reports'
-import WaRecords from './pages/WaRecords'
-import ZaloRecords from './pages/ZaloRecords'
-import Attendance from './pages/Attendance'
-import GpsAttendance from './pages/GpsAttendance'
-import BotDemo from './pages/BotDemo'
+// Chunk lazy tải lỗi (deploy mới lúc tab cũ đang mở, mạng chập, service
+// worker cache response lỗi) không được sập toàn app như GF-IZ7X3S:
+// thử lại một lần, vẫn lỗi thì nạp lại trang một lần để lấy index/chunk
+// mới nhất (giữ nguyên route), có chốt chống vòng lặp 60 giây.
+function isChunkLoadError(error) {
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Loading chunk .* failed/i
+    .test(String(error?.message || error || ''))
+}
+function reloadOnceForChunk() {
+  try {
+    const key = 'gf_chunk_reload_at'
+    const last = Number(sessionStorage.getItem(key) || 0)
+    if (Date.now() - last < 60000) return false
+    sessionStorage.setItem(key, String(Date.now()))
+  } catch { /* sessionStorage bị chặn: vẫn reload một lần */ }
+  window.location.reload()
+  return true
+}
+function lazyWithRetry(loader) {
+  return lazy(async () => {
+    try {
+      return await loader()
+    } catch (error) {
+      if (!isChunkLoadError(error)) throw error
+      await new Promise(resolve => setTimeout(resolve, 700))
+      try {
+        return await loader()
+      } catch (retryError) {
+        if (isChunkLoadError(retryError) && reloadOnceForChunk()) {
+          return new Promise(() => {}) // chờ reload, không hiện màn hình lỗi
+        }
+        throw retryError
+      }
+    }
+  })
+}
+const Employees = lazyWithRetry(() => import('./pages/Employees'))
+const Tickets = lazyWithRetry(() => import('./pages/Tickets'))
+const BookingPage = lazyWithRetry(() => import('./pages/booking/BookingPage'))
+const NghiPhep = lazyWithRetry(() => import('./pages/nghiphep'))
+const Licenses = lazyWithRetry(() => import('./pages/Licenses'))
+const Equipment = lazyWithRetry(() => import('./pages/Equipment'))
+const Approvals = lazyWithRetry(() => import('./pages/Approvals'))
+const WorkflowTemplates = lazyWithRetry(() => import('./pages/WorkflowTemplates'))
+const SalarySlip = lazyWithRetry(() => import('./pages/SalarySlip'))
+const SalarySlipAdmin = lazyWithRetry(() => import('./pages/SalarySlipAdmin'))
+const Documents = lazyWithRetry(() => import('./pages/Documents'))
+const Profile = lazyWithRetry(() => import('./pages/Profile'))
+const Todos = lazyWithRetry(() => import('./pages/Todos'))
+const HelpPage = lazyWithRetry(() => import('./pages/HelpPage'))
+const Devices = lazyWithRetry(() => import('./pages/Devices'))
+const Chat = lazyWithRetry(() => import('./pages/Chat'))
+const MailPage = lazyWithRetry(() => import('./pages/Mail'))
+const CraftDemo = lazyWithRetry(() => import('./pages/CraftDemo'))
+const PublicSharePage = lazyWithRetry(() => import('./pages/PublicSharePage'))
+const ToolsDrawio = lazyWithRetry(() => import('./pages/ToolsDrawio'))
+const FactoryPrinting = lazyWithRetry(() => import('./pages/FactoryPrinting'))
+const FormulaManagement = lazyWithRetry(() => import('./pages/FormulaManagement'))
+const Ncud = lazyWithRetry(() => import('./pages/Ncud'))
+const NcudShare = lazyWithRetry(() => import('./pages/NcudShare'))
+const NcudWorkReport = lazyWithRetry(() => import('./pages/NcudWorkReport'))
+const AdminSettings = lazyWithRetry(() => import('./pages/AdminSettings'))
+const Orders = lazyWithRetry(() => import('./pages/Orders'))
+const Reports = lazyWithRetry(() => import('./pages/Reports'))
+const WaRecords = lazyWithRetry(() => import('./pages/WaRecords'))
+const ZaloRecords = lazyWithRetry(() => import('./pages/ZaloRecords'))
+const Attendance = lazyWithRetry(() => import('./pages/Attendance'))
+const GpsAttendance = lazyWithRetry(() => import('./pages/GpsAttendance'))
+const BotDemo = lazyWithRetry(() => import('./pages/BotDemo'))
+const AiBusinessStudio = lazyWithRetry(() => import('./pages/AiBusinessStudio'))
 import Layout from './components/Layout'
+import DesktopGate, { ADMIN_LOGIN_FLOW_KEY } from './components/DesktopGate'
+import MobileInstallPrompt from './components/MobileInstallPrompt'
+import AppUpdateButton from './components/AppUpdate'
+import PushPermissionPrompt from './components/PushPermissionPrompt'
 import AppErrorBoundary from './components/AppErrorBoundary'
 import { registerNativeBackButton } from './services/backButton'
 
@@ -70,7 +111,7 @@ function SettingsRoute({ children }) {
   if (sessionStorage.getItem('user_role') === 'admin') return children
   let perms = {}
   try { perms = JSON.parse(sessionStorage.getItem('user_permissions') || '{}') } catch (_) {}
-  return perms.attendance?.can_edit ? children : <Navigate to="/" replace />
+  return (perms.attendance?.can_edit || perms['permission-diagram']?.can_view) ? children : <Navigate to="/" replace />
 }
 
 function NcudRoute({ children }) {
@@ -83,6 +124,29 @@ function NcudRoute({ children }) {
 function LoginGuard() {
   const token = sessionStorage.getItem('token')
   return token ? <Navigate to="/" replace /> : <Login />
+}
+
+// Đường ẩn /admin: mở màn hình login để admin chuyển phiên khi Desktop
+// PC đang tạm tắt. Không hiện lối này trong box Error 503. Xóa phiên
+// hiện tại (kể cả phiên user thường đang bị gate chặn) rồi về /login;
+// đăng nhập xong DesktopGate hỏi server xác thực admin_bypass như cũ,
+// nên user thường đăng nhập qua đây vẫn thấy Error 503.
+function AdminLoginRoute() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem('token')
+      sessionStorage.removeItem('user_code')
+      sessionStorage.removeItem('user_role')
+      sessionStorage.removeItem('user_department')
+      sessionStorage.removeItem('user_name')
+      sessionStorage.removeItem('user_permissions')
+      sessionStorage.setItem(ADMIN_LOGIN_FLOW_KEY, '1')
+      localStorage.removeItem('gf_session')
+    } catch { /* noop */ }
+    navigate('/login', { replace: true })
+  }, [navigate])
+  return null
 }
 
 // Chuyển trang luôn về đầu trang: trước đây vị trí cuộn của Dashboard
@@ -123,7 +187,7 @@ function BackToDashboardGuard() {
   useEffect(() => {
     if (seededRef.current) return
     const { pathname, search } = location
-    if (pathname === '/' || pathname === '/login') return
+    if (pathname === '/' || pathname === '/login' || pathname === '/admin' || pathname === '/admin/') return
     if (pathname.startsWith('/s/') || pathname.startsWith('/share/')) return
     if (!sessionStorage.getItem('token')) return
     const idx = window.history.state?.idx
@@ -156,14 +220,40 @@ function NativeBackButtonHandler() {
   return null
 }
 
+// Nạp trước lúc rảnh các module thanh đáy (Chat/Tài liệu/Trợ lý AI) để
+// bấm là mở ngay, nhưng không chặn lần tải/parse đầu tiên (go-live opt).
+function PreloadIdleModules() {
+  useEffect(() => {
+    if (!sessionStorage.getItem('token')) return undefined
+    const preload = () => { void import('./pages/Chat').catch(() => {}); void import('./pages/Documents').catch(() => {}); void import('./pages/BotDemo').catch(() => {}) }
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(preload, { timeout: 4000 })
+      return () => window.cancelIdleCallback?.(id)
+    }
+    const t = setTimeout(preload, 2500)
+    return () => clearTimeout(t)
+  }, [])
+  return null
+}
+
 export default function App() {
   return (
-    <>
+    <DesktopGate>
+    {/* OTA check ở gốc app, kể cả màn login chưa đăng nhập: trước đây
+        popup chỉ gắn trong Layout sau đăng nhập nên máy mới cài APK
+        1.0.197 đứng ở login không thấy bản mới (ảnh anh báo 19/12). */}
+    <AppUpdateButton />
+    <MobileInstallPrompt />
+    <PushPermissionPrompt />
     <ScrollToTop />
     <BackToDashboardGuard />
     <NativeBackButtonHandler />
+    <PreloadIdleModules />
+    <Suspense fallback={<div style={{padding:24,textAlign:'center',color:'#64748b'}}>Đang tải…</div>}>
     <Routes>
       <Route path="/login" element={<LoginGuard />} />
+      <Route path="/admin" element={<AdminLoginRoute />} />
+      <Route path="/admin/" element={<AdminLoginRoute />} />
       <Route path="/s/:token" element={<PublicSharePage />} />
       <Route path="/share/ncud/:token" element={<NcudShare />} />
       <Route
@@ -209,9 +299,11 @@ export default function App() {
         <Route path="attendance" element={<AdminRoute requiredModule="attendance"><Attendance /></AdminRoute>} />
         <Route path="cham-cong-gps" element={<GpsRoute />} />
         <Route path="bot-demo" element={<BotDemo />} />
+        <Route path="ai-business-studio" element={<StrictAdminRoute><AiBusinessStudio /></StrictAdminRoute>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
-    </>
+    </Suspense>
+    </DesktopGate>
   )
 }

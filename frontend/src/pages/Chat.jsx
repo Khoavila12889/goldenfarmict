@@ -4,16 +4,17 @@ import {
   MessageCircle, User as UserIcon, Paperclip, RefreshCw, ArrowLeft,
   FileText, FileSpreadsheet, File as FileIcon, Download, ExternalLink,
   Building2, Pencil, Trash2, Settings, Crown, UserPlus, Pin, PinOff, ChevronUp,
-  Archive, RotateCcw, Upload, Camera, MonitorUp, Smile, Reply, Forward, Undo2, CheckSquare, Square, Heart,
+  Archive, RotateCcw, Upload, Camera, MonitorUp, Smile, Reply, Forward, Undo2, Heart,
   MoreHorizontal, Mic, EyeOff, MapPin, AlarmClock, Zap, ContactRound, FolderOpen, Copy, Info, Save, Image as ImageIcon, Check,
-  CheckCheck, ArrowDown, Wifi, WifiOff, RotateCw, Phone, Video, Volume2,
+  CheckCheck, ArrowDown, RotateCw, Phone, Video, Volume2,
 } from 'lucide-react'
+import ChatImageViewer from '../components/ChatImageViewer'
 import ChatCallModal, { createPeerConnection, logCallEvent, optimizeAudioSdp } from '../components/ChatCallModal'
 import ChatSoundSettingsModal from '../components/ChatSoundSettingsModal'
 import { playMessageSound } from '../services/chatSounds'
-import { acquireCallMedia, applyCallBitrateCaps, preferOpusAudio, setNativeCallAudio, checkFullScreenIntent, openFullScreenIntentSettings } from '../components/callMedia'
+import { acquireCallMedia, acquireCallCamera, applyCallBitrateCaps, preferOpusAudio, preferH264Video, acquireCallWakeLock, releaseCallWakeLock, setNativeCallAudio, checkFullScreenIntent, openFullScreenIntentSettings } from '../components/callMedia'
 import {
-  getChatRooms, getChatMessages, createChatRoom, uploadChatFile, getChatContacts, chatWebSocketUrl,
+  getChatRooms, getChatMessages, createChatRoom, uploadChatFile, getChatContacts, chatWebSocketConnection,
   getChatRoomMembers, renameChatRoom, deleteChatRoom, addChatRoomMembers, removeChatRoomMember,
   getChatPinnedMessages, pinChatMessage, unpinChatMessage, getChatOnline, getChatIceServers,
   previewChatArchive, createChatArchive, getChatArchives, restoreChatArchive, downloadChatArchive,
@@ -32,6 +33,7 @@ import {
   roomUnreadCount,
   sortChatRooms,
 } from './chatRoomListState'
+import { compressChatImage, chatThumbUrl, isCompressibleChatImage } from '../utils/chatImage'
 import './Chat.css'
 
 const PAGE_SIZE = 50
@@ -148,7 +150,9 @@ const PresenceDot = React.memo(({ online, status, title }) => {
       ? 'Đang trực tuyến'
       : resolvedStatus === 'recent'
         ? 'Vừa mới hoạt động'
-        : 'Đang ngoại tuyến'
+        : resolvedStatus === 'push'
+          ? 'Có thể nhận thông báo · nhắn/gọi được'
+          : 'Ngoại tuyến · chưa bật thông báo'
   )
   return (
     <span
@@ -295,7 +299,7 @@ const EMOJIS = [
   '📎','📄','📊','📅','⏰','📞','💼','🚚','📦','☕',
 ]
 const REACTIONS = ['❤️','👍','😆','😮','😢','😡','🙏','🔥']
-const ChatInput = React.memo(({ wsStatus, uploading, attachment, setAttachment, onFileChange, onPickCloudFile, onSendFiles, handlePaste, onSend, attachError, replyTo, setReplyTo, onTyping, onScreenshot, employees, userCode, userName, userDept }) => {
+const ChatInput = React.memo(({ wsStatus, uploading, uploadLabel, attachment, setAttachment, onFileChange, onPickCloudFile, onSendFiles, handlePaste, onSend, attachError, replyTo, setReplyTo, onTyping, onScreenshot, employees, userCode, userName, userDept }) => {
   const [text, setText] = useState('')
   const [showEmoji, setShowEmoji] = useState(false)
   const [showAttachMenu, setShowAttachMenu] = useState(false)
@@ -463,6 +467,40 @@ Thời gian: ${when}
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
     return new File([bytes], name || `anh-${Date.now()}.jpg`, { type: mimeType || 'image/jpeg' })
   }
+  // Chụp ảnh: APK dùng plugin native ChatCamera (camera hệ thống + cấp
+  // quyền ghi EXTRA_OUTPUT chuẩn MIUI + nén native). Input capture của
+  // WebView trên Xiaomi mở camera lên là văng ra chưa kịp chụp — chỉ còn
+  // là đường dự phòng cho web/APK cũ chưa có plugin.
+  const takeNativePhoto = async () => {
+    const plugin = window.Capacitor?.isNativePlatform?.() ? window.Capacitor?.Plugins?.ChatCamera : null
+    if (!plugin?.takePhoto) return null
+    const r = await plugin.takePhoto()
+    if (!r || r.cancelled) return 'cancelled'
+    if (!r.data) throw new Error('Camera không trả về ảnh. Anh/chị chụp lại giúp em.')
+    return base64ToFile(r.data, r.name || `anh-chup-${Date.now()}.jpg`, r.mimeType || 'image/jpeg')
+  }
+  const openCameraAttach = async () => {
+    closePanels()
+    try {
+      const file = await takeNativePhoto()
+      if (file === 'cancelled') return
+      if (file) { await onPickCloudFile?.(file); return }
+    } catch (err) { setPanelError(err?.message || 'Không mở được camera. Anh/chị thử lại.'); return }
+    cameraInputRef.current?.click()
+  }
+  const openPickerCamera = async () => {
+    try {
+      const file = await takeNativePhoto()
+      if (file === 'cancelled') return
+      if (file) {
+        setPhotoBusy(true)
+        try { if (await onSendFiles?.([file])) closePhotoPicker() }
+        finally { setPhotoBusy(false) }
+        return
+      }
+    } catch (err) { setPhotoError(err?.message || 'Không mở được camera. Anh/chị thử lại.'); return }
+    pickerCameraInputRef.current?.click()
+  }
   const sendSelectedPhotos = async () => {
     if (!selectedPhotoIds.length || photoBusy || uploading) return
     setPhotoBusy(true); setPhotoError('')
@@ -563,10 +601,10 @@ Thời gian: ${when}
       )}
       {(attachment || uploading) && (
         <div className="chat-pending-attach">
-          {attachment && isImageType(attachment.type) && <img className="chat-pending-thumb" src={chatFileUrl(attachment.url)} alt="" />}
+          {attachment && isImageType(attachment.type) && <img className="chat-pending-thumb" src={chatThumbUrl(chatFileUrl(attachment.url), 320)} alt="" />}
           <span className="chat-pending-icon">{attachment && !isImageType(attachment.type) && <FileIcon size={18} />}{uploading && !attachment && <Loader2 size={18} className="chat-spin" />}</span>
           <div className="chat-pending-meta">
-            <span className="chat-pending-name">{uploading && !attachment ? 'Đang tải file lên...' : attachment.name}</span>
+            <span className="chat-pending-name">{uploading && !attachment ? (uploadLabel || 'Đang tải file lên...') : attachment.name}</span>
             {attachment && <span className="chat-pending-size">{formatFileSize(attachment.size)}</span>}
           </div>
           {!uploading && <button type="button" className="chat-pending-remove" onClick={() => setAttachment(null)} title="Bỏ đính kèm"><X size={16} /></button>}
@@ -608,7 +646,7 @@ Thời gian: ${when}
         <div className="chat-attach-menu" role="menu" aria-label="Menu đính kèm">
           {[
             ['file', Upload, 'Tệp từ máy', () => { closePanels(); fileInputRef.current?.click() }],
-            ['camera', Camera, 'Chụp ảnh', () => { closePanels(); cameraInputRef.current?.click() }],
+            ['camera', Camera, 'Chụp ảnh', openCameraAttach],
             ['location', MapPin, 'Vị trí', shareLocation],
             ['document', Paperclip, 'Tài liệu cloud', openMyCloud],
             ['reminder', AlarmClock, 'Nhắc hẹn', () => setAttachPanel('reminder')],
@@ -687,7 +725,7 @@ Thời gian: ${when}
         <div className="chat-photo-picker" role="dialog" aria-label="Chọn ảnh gửi vào chat">
           {photoError && <div className="chat-photo-error" role="alert">{photoError}</div>}
           <div className="chat-photo-grid">
-            <button type="button" className="chat-photo-tile chat-photo-camera-tile" onClick={() => pickerCameraInputRef.current?.click()} disabled={photoBusy || uploading || wsStatus !== 'open'}>
+            <button type="button" className="chat-photo-tile chat-photo-camera-tile" onClick={openPickerCamera} disabled={photoBusy || uploading || wsStatus !== 'open'}>
               <Camera size={30} /><span>Chụp ảnh</span>
             </button>
             {webPhotos.map(photo => {
@@ -756,29 +794,56 @@ Thời gian: ${when}
 })
 
 // 2. Tách bóng chat (Ngăn chặn re-render hàng loạt 50+ tin nhắn)
-const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, setPreview, senderName, onReply, onForward, onRecall, onReact, selectMode, selected, onToggleSelect, onSaveMyDocuments, onDeleteLocal, onSelectMany, onCreateQuick, onRetry, onCopied }) => {
+const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, setPreview, senderName, onReply, onForward, onRecall, onReact, onSaveMyDocuments, onDeleteLocal, onCreateQuick, onRetry, onCopied }) => {
   const [showActions, setShowActions] = useState(false)
   const [showDetail, setShowDetail] = useState(false)
   const [editImg, setEditImg] = useState(null)
   const pressTimer = useRef(null)
   const longPressed = useRef(false)
+  const pressStart = useRef(null)
+  const actionsOpenedAt = useRef(0)
   const recalled = Boolean(m.recalled_at)
-  const actionable = !recalled && !String(m.id).startsWith('temp-') && !selectMode
+  const actionable = !recalled && !String(m.id).startsWith('temp-')
   const isImage = Boolean(m.attachment_url && isImageType(m.attachment_type))
-  const openActions = () => { if (actionable) setShowActions(true) }
-  const startPress = () => {
+  const openActions = () => {
     if (!actionable) return
+    actionsOpenedAt.current = Date.now()
+    setShowActions(true)
+  }
+  // Logic Zalo: bấm thường vào ảnh là xem to; chỉ nhấn lâu (hoặc chuột
+  // phải desktop) mới mở menu hành động/cảm xúc. Bấm thường vào tin chữ
+  // không mở menu.
+  const startPress = (e) => {
+    if (!actionable) return
+    if (e.type === 'mousedown' && e.button !== 0) return
     longPressed.current = false
+    const point = e.touches?.[0] || e
+    pressStart.current = { x: point.clientX, y: point.clientY }
     clearTimeout(pressTimer.current)
-    pressTimer.current = setTimeout(() => { longPressed.current = true; setShowActions(true) }, 450)
+    pressTimer.current = setTimeout(() => { longPressed.current = true; openActions() }, 450)
+  }
+  const movePress = (e) => {
+    const point = e.touches?.[0] || e
+    if (!pressStart.current || point.clientX === undefined) return
+    if (Math.hypot(point.clientX - pressStart.current.x, point.clientY - pressStart.current.y) > 10) {
+      clearTimeout(pressTimer.current)
+    }
   }
   const endPress = () => clearTimeout(pressTimer.current)
-  const handleBubbleClick = (e) => {
-    if (longPressed.current) { longPressed.current = false; return }
-    if (e.target.closest('a, button, pre, code, audio, video')) return
-    if (window.getSelection?.()?.toString()) return
-    openActions()
+  const consumeLongPressClick = () => {
+    if (!longPressed.current) return false
+    longPressed.current = false
+    return true
   }
+  const openImagePreview = () => setPreview({
+    url: m.attachment_url,
+    name: attachmentFileName(m),
+    type: m.attachment_type,
+    size: m.attachment_size,
+    message: m,
+    senderName,
+    timeLabel: `${formatDay(m.created_at)} · ${formatTime(m.created_at)}`,
+  })
   const runAction = (fn) => { setShowActions(false); fn() }
   const copyText = async () => {
     try {
@@ -801,21 +866,16 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
           <span>{formatDay(m.created_at)}</span>
         </div>
       )}
-      <div className={`chat-msg${mine ? ' mine' : ''}${selected ? ' selected' : ''}`} id={`chat-msg-${m.id}`}>
-        {selectMode && !recalled && (
-          <button type="button" className="chat-select-check" onClick={() => onToggleSelect(m.id)} title="Chọn tin nhắn">
-            {selected ? <CheckSquare size={20} /> : <Square size={20} />}
-          </button>
-        )}
+      <div className={`chat-msg${mine ? ' mine' : ''}`} id={`chat-msg-${m.id}`}>
         <div
           className="chat-bubble"
-          onClick={handleBubbleClick}
           onContextMenu={(e) => { if (actionable) { e.preventDefault(); openActions() } }}
           onTouchStart={startPress}
           onTouchEnd={endPress}
-          onTouchMove={endPress}
+          onTouchMove={movePress}
           onMouseDown={startPress}
           onMouseUp={endPress}
+          onMouseMove={movePress}
           onMouseLeave={endPress}
         >
           {!mine && <div className="chat-msg-sender">{senderName}</div>}
@@ -841,10 +901,10 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
             <button
               type="button"
               className="chat-msg-img-btn"
-              onClick={(e) => { e.stopPropagation(); if (longPressed.current) { longPressed.current = false; return } openActions() }}
-              title="Chạm để xem tùy chọn"
+              onClick={(e) => { e.stopPropagation(); if (consumeLongPressClick()) return; openImagePreview() }}
+              title="Bấm để xem ảnh"
             >
-              <img className="chat-msg-img" src={chatFileUrl(m.attachment_url)} alt={attachmentFileName(m)} loading="lazy" />
+              <img className="chat-msg-img" src={chatThumbUrl(chatFileUrl(m.attachment_url))} alt={attachmentFileName(m)} loading="lazy" decoding="async" draggable={false} />
             </button>
           ) : !recalled && m.attachment_url && isAudioType(m.attachment_type) ? (
             <span className="chat-audio-msg" onClick={(e) => e.stopPropagation()}>
@@ -899,7 +959,7 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
         </div>
       </div>
       {showActions && (
-        <div className="chat-sheet-overlay" onClick={() => setShowActions(false)}>
+        <div className="chat-sheet-overlay" onClick={() => { if (Date.now() - actionsOpenedAt.current < 500) return; setShowActions(false) }}>
           <div className="chat-sheet" role="dialog" aria-label="Tùy chọn tin nhắn" onClick={(e) => e.stopPropagation()}>
             <div className="chat-sheet-reactions">
               {REACTIONS.map(e => (
@@ -908,7 +968,7 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
             </div>
             <div className="chat-sheet-grid">
               {isImage && (
-                <button type="button" onClick={() => runAction(() => setPreview({ url: m.attachment_url, name: attachmentFileName(m), type: m.attachment_type }))}>
+                <button type="button" onClick={() => runAction(openImagePreview)}>
                   <span className="chat-sheet-icon"><Camera size={20} /></span><span>Xem ảnh</span>
                 </button>
               )}
@@ -931,7 +991,7 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
                   <span className="chat-sheet-icon"><Copy size={20} /></span><span>Sao chép</span>
                 </button>
               )}
-              <button type="button" disabled={pinBusy === m.id} onClick={() => runAction(() => handleTogglePin(m))}>
+              <button type="button" disabled={!!pinBusy} onClick={() => runAction(() => handleTogglePin(m))}>
                 <span className="chat-sheet-icon">{m.is_pinned ? <PinOff size={20} /> : <Pin size={20} />}</span><span>{m.is_pinned ? 'Bỏ ghim' : 'Ghim'}</span>
               </button>
               {isImage && (
@@ -944,9 +1004,6 @@ const MessageItem = React.memo(({ m, mine, showDay, pinBusy, handleTogglePin, se
                   <span className="chat-sheet-icon"><Pencil size={20} /></span><span>Sửa ảnh</span>
                 </button>
               )}
-              <button type="button" onClick={() => runAction(() => onSelectMany?.(m))}>
-                <span className="chat-sheet-icon"><CheckSquare size={20} /></span><span>Chọn nhiều</span>
-              </button>
               {m.content && (
                 <button type="button" onClick={() => runAction(() => onCreateQuick?.(m))}>
                   <span className="chat-sheet-icon"><Zap size={20} /></span><span>Tạo tin nhắn nhanh</span>
@@ -1039,6 +1096,7 @@ export default function Chat() {
 
   const [attachment, setAttachment] = useState(null)
   const [uploading, setUploading] = useState(false)
+  const [uploadLabel, setUploadLabel] = useState('')
   const [attachError, setAttachError] = useState('')
   const [newMessageRooms, setNewMessageRooms] = useState(new Set())
   const [preview, setPreview] = useState(null)
@@ -1048,12 +1106,22 @@ export default function Chat() {
   const [pinBusy, setPinBusy] = useState(null)
   const [replyTo, setReplyTo] = useState(null)
   const [typingUsers, setTypingUsers] = useState({})
-  const [selectMode, setSelectMode] = useState(false)
-  const [selectedMsgIds, setSelectedMsgIds] = useState([])
   const [forwardIds, setForwardIds] = useState(null)
   const [msgSearch, setMsgSearch] = useState('')
   const [showMsgSearch, setShowMsgSearch] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchIndex, setSearchIndex] = useState(-1)
+  const searchInputRef = useRef(null)
+  const lastSearchQueryRef = useRef('')
+  const closeMsgSearch = useCallback(() => {
+    setShowMsgSearch(false)
+    setSearchResults(null)
+    setSearchLoading(false)
+    setSearchIndex(-1)
+    setMsgSearch('')
+    lastSearchQueryRef.current = ''
+  }, [])
   const [deletedIds, setDeletedIds] = useState(() => readDeletedIds())
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [pendingNewCount, setPendingNewCount] = useState(0)
@@ -1080,6 +1148,13 @@ export default function Chat() {
   const callTimeoutRef = useRef(null)
   const iceRestartAttemptsRef = useRef(0)
   const disconnectTimerRef = useRef(null)
+  const iceWatchdogTimerRef = useRef(null)
+  const callSignalQueueRef = useRef([])
+  const wakeLockRef = useRef(null)
+  const camToggleBusyRef = useRef(false)
+  // Render window: lịch sử/search có thể nạp 1.500 tin nhưng DOM chỉ giữ
+  // tối đa 300 tin gần nhất (mở rộng khi tải cũ/tìm kiếm) để tránh lag.
+  const [messageRenderLimit, setMessageRenderLimit] = useState(300)
 
   const setCallStateSync = useCallback((next) => {
     callStateRef.current = typeof next === 'function' ? next(callStateRef.current) : next
@@ -1092,10 +1167,27 @@ export default function Chat() {
     toastTimerRef.current = setTimeout(() => setToastMsg(null), duration)
   }, [])
 
+  const flushCallSignals = useCallback(() => {
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return
+    const now = Date.now()
+    const queued = callSignalQueueRef.current.filter(item => now - item.queuedAt < 60000)
+    callSignalQueueRef.current = []
+    for (const item of queued) {
+      try { wsRef.current.send(JSON.stringify(item.payload)) } catch {
+        callSignalQueueRef.current.push(item)
+      }
+    }
+  }, [])
+
   const sendCallSignal = useCallback((payload) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      try { wsRef.current.send(JSON.stringify(payload)) } catch { /* noop */ }
+      try { wsRef.current.send(JSON.stringify(payload)); return } catch { /* queue below */ }
     }
+    // WS rớt giữa cuộc gọi: giữ tín hiệu quan trọng (offer/answer/ICE/end)
+    // tối đa 60 giây, reconnect xong gửi lại — không mất restart/end oan.
+    const queue = callSignalQueueRef.current
+    queue.push({ payload, queuedAt: Date.now() })
+    if (queue.length > 100) queue.splice(0, queue.length - 100)
   }, [])
 
   const cleanupCall = useCallback(() => {
@@ -1103,6 +1195,10 @@ export default function Chat() {
     callTimeoutRef.current = null
     clearTimeout(disconnectTimerRef.current)
     disconnectTimerRef.current = null
+    clearTimeout(iceWatchdogTimerRef.current)
+    iceWatchdogTimerRef.current = null
+    void releaseCallWakeLock(wakeLockRef.current)
+    wakeLockRef.current = null
     iceRestartAttemptsRef.current = 0
     pendingIceRef.current = []
     if (pcRef.current) {
@@ -1129,8 +1225,9 @@ export default function Chat() {
     checkFullScreenIntent().then(granted => {
       if (!alive || granted) return
       try {
-        if (localStorage.getItem('gf_fsi_asked')) return
-        localStorage.setItem('gf_fsi_asked', '1')
+        const askedAt = Number(localStorage.getItem('gf_fsi_asked') || 0)
+        if (Date.now() - askedAt < 24 * 3600 * 1000) return
+        localStorage.setItem('gf_fsi_asked', String(Date.now()))
       } catch { /* noop */ }
       showToast('Bật "Hiển thị thông báo toàn màn hình" để máy ngủ hiện cuộc gọi đến', 'error', 6000)
       setTimeout(() => { void openFullScreenIntentSettings() }, 1200)
@@ -1139,16 +1236,39 @@ export default function Chat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Module âm thanh cuộc gọi (docs/CALL_AUDIO.md): vào kết nối bật route
-  // 'auto' (tai nghe Bluetooth nếu có, không thì loa ngoài); nút Loa trong
-  // ChatCallModal đổi route tay; kết thúc trả audio về bình thường.
+  // Route âm thanh chỉ do ChatCallModal điều khiển (auto lúc mở, nút Loa
+  // đổi tay). Chat.jsx KHÔNG áp lại 'auto' khi connected nữa — trước đây
+  // hai nơi cùng điều khiển làm Bluetooth bị ghi đè về auto. Ở đây chỉ
+  // trả audio về bình thường khi cuộc gọi đã kết thúc.
   useEffect(() => {
-    if (callState?.status === 'connected' || callState?.status === 'connecting') {
-      setNativeCallAudio(true, 'auto')
-    } else if (!callState) {
-      setNativeCallAudio(false)
+    if (!callState) setNativeCallAudio(false)
+  }, [callState])
+
+  // Wake-lock: giữ màn hình sáng khi đang gọi/kết nối, thả khi kết thúc;
+  // tab ẩn rồi hiện lại thì xin lại vì trình duyệt tự thả lock.
+  useEffect(() => {
+    const active = ['calling', 'connecting', 'connected'].includes(callState?.status)
+    if (!active) return undefined
+    let alive = true
+    const acquire = async () => {
+      if (!alive || wakeLockRef.current) return
+      const lock = await acquireCallWakeLock()
+      if (!alive) { void releaseCallWakeLock(lock); return }
+      wakeLockRef.current = lock
+      lock?.addEventListener?.('release', () => {
+        if (wakeLockRef.current === lock) wakeLockRef.current = null
+      })
     }
-  }, [callState?.status])
+    void acquire()
+    const onVisible = () => { if (!document.hidden) void acquire() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      alive = false
+      document.removeEventListener('visibilitychange', onVisible)
+      void releaseCallWakeLock(wakeLockRef.current)
+      wakeLockRef.current = null
+    }
+  }, [callState?.status, callState?.callId])
 
   const logCallHistory = useCallback((roomId, text) => {
     if (!roomId || wsRef.current?.readyState !== WebSocket.OPEN) return
@@ -1195,20 +1315,46 @@ export default function Chat() {
       clearTimeout(callTimeoutRef.current)
       clearTimeout(disconnectTimerRef.current)
       disconnectTimerRef.current = null
+      clearTimeout(iceWatchdogTimerRef.current)
+      iceWatchdogTimerRef.current = null
       iceRestartAttemptsRef.current = 0
       setCallStateSync(prev => prev ? {
         ...prev, status: 'connected', reconnecting: false,
         connectedAt: prev.connectedAt || Date.now(),
       } : prev)
+    } else if (st === 'checking') {
+      // Watchdog connecting: ICE checking quá 15 giây chưa connected thì
+      // người gọi ICE-restart (tối đa 3 lượt trong initiateIceRestart),
+      // máy nhận chờ offer restart thay vì treo Đang kết nối vô hạn.
+      clearTimeout(iceWatchdogTimerRef.current)
+      iceWatchdogTimerRef.current = setTimeout(() => {
+        const now = callStateRef.current
+        const pc = pcRef.current
+        if (!now || !pc || pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') return
+        setCallStateSync(prev => prev ? { ...prev, reconnecting: true } : prev)
+        if (now.isCaller) void initiateIceRestart()
+      }, 15000)
     } else if (st === 'disconnected') {
       // Chập mạng ngắn thường tự hồi trong vài giây — chờ, chưa out.
-      if (cur.status === 'connected') {
+      // Áp cả khi đang connecting (trước đây chỉ connected nên connecting
+      // bị disconnected không bao giờ restart).
+      if (cur.status === 'connected' || cur.status === 'connecting' || cur.status === 'calling') {
         setCallStateSync(prev => prev ? { ...prev, reconnecting: true } : prev)
       }
       clearTimeout(disconnectTimerRef.current)
       disconnectTimerRef.current = setTimeout(() => {
         const now = callStateRef.current
-        if (now && now.reconnecting) void initiateIceRestart()
+        const pc = pcRef.current
+        if (!now || !pc || pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') return
+        if (now.isCaller) void initiateIceRestart()
+        else if (now.reconnecting) {
+          disconnectTimerRef.current = setTimeout(() => {
+            if (callStateRef.current?.reconnecting) {
+              cleanupCall()
+              showToast('Mất kết nối cuộc gọi', 'error')
+            }
+          }, 25000)
+        }
       }, 8000)
     } else if (st === 'failed') {
       if (cur.status === 'connected' || cur.status === 'connecting') {
@@ -1276,6 +1422,7 @@ export default function Chat() {
       if (!stream.getAudioTracks().length) throw new Error('Không bật được Micro cho cuộc gọi.')
       stream.getTracks().forEach(t => pc.addTrack(t, stream))
       preferOpusAudio(pc)
+      preferH264Video(pc)
       void applyCallBitrateCaps(pc)
       pcRef.current = pc
 
@@ -1347,6 +1494,7 @@ export default function Chat() {
       if (!stream.getAudioTracks().length) throw new Error('Không bật được Micro cho cuộc gọi.')
       stream.getTracks().forEach(t => pc.addTrack(t, stream))
       preferOpusAudio(pc)
+      preferH264Video(pc)
       void applyCallBitrateCaps(pc)
       pcRef.current = pc
       await pc.setRemoteDescription(new RTCSessionDescription(cur.remoteSdp))
@@ -1372,6 +1520,24 @@ export default function Chat() {
       showToast(err?.message || 'Không thể bật Micro/Camera', 'error', 8000)
     }
   }, [sendCallSignal, cleanupCall, setCallStateSync, showToast, handleCallConnectionState])
+
+  // Bấm Nghe ở màn hình gọi native (khoá máy): vào /chat auto_answer=1,
+  // tự nghe luôn, không bắt bấm Nghe lần hai.
+  const autoAnswerDoneRef = useRef('')
+  useEffect(() => {
+    if (!callState || callState.status !== 'incoming') return
+    try {
+      const params = new URLSearchParams(window.location.search)
+      if (params.get('auto_answer') !== '1') return
+      const wanted = params.get('call_id') || ''
+      if (wanted && wanted !== callState.callId) return
+      if (autoAnswerDoneRef.current === callState.callId) return
+      autoAnswerDoneRef.current = callState.callId
+      params.delete('auto_answer')
+      window.history.replaceState(null, '', `${window.location.pathname}${params.toString() ? `?${params}` : ''}`)
+      void acceptIncomingCall()
+    } catch { /* noop */ }
+  }, [callState, acceptIncomingCall])
 
   const rejectIncomingCall = useCallback(() => {
     const cur = callStateRef.current
@@ -1416,14 +1582,44 @@ export default function Chat() {
     })
   }, [])
 
-  const toggleCallCam = useCallback(() => {
-    const tracks = localStreamRef.current?.getVideoTracks() || []
-    setCallCamOff(prev => {
-      const next = !prev
-      tracks.forEach(t => { t.enabled = !next })
-      return next
-    })
-  }, [])
+  const toggleCallCam = useCallback(async () => {
+    if (camToggleBusyRef.current || !pcRef.current || !localStreamRef.current) return
+    camToggleBusyRef.current = true
+    try {
+      const sender = pcRef.current.getSenders().find(item => item.track?.kind === 'video')
+        || pcRef.current.getTransceivers?.().find(item => item.sender?.track?.kind === 'video' || item.receiver?.track?.kind === 'video')?.sender
+      if (!callCamOff) {
+        // Tắt thật: replaceTrack(null) + stop() để cảm biến/đèn camera tắt,
+        // không chỉ enabled=false (cảm biến vẫn chạy, tốn pin/nhiệt).
+        const tracks = localStreamRef.current.getVideoTracks()
+        if (sender?.replaceTrack) await sender.replaceTrack(null)
+        tracks.forEach(track => { try { track.stop() } catch { /* noop */ } })
+        const audioTracks = localStreamRef.current.getAudioTracks()
+        const nextStream = new MediaStream(audioTracks)
+        localStreamRef.current = nextStream
+        setLocalStream(nextStream)
+        setCallCamOff(true)
+      } else {
+        const track = await acquireCallCamera()
+        track.enabled = true
+        if (sender?.replaceTrack) await sender.replaceTrack(track)
+        else pcRef.current.addTrack(track, localStreamRef.current)
+        const nextStream = new MediaStream([
+          ...localStreamRef.current.getAudioTracks(),
+          track,
+        ])
+        localStreamRef.current = nextStream
+        setLocalStream(nextStream)
+        preferH264Video(pcRef.current)
+        void applyCallBitrateCaps(pcRef.current)
+        setCallCamOff(false)
+      }
+    } catch (err) {
+      showToast(err?.message || 'Không bật lại được Camera', 'error', 6000)
+    } finally {
+      camToggleBusyRef.current = false
+    }
+  }, [callCamOff, showToast])
 
   // Modals
   const [showCreate, setShowCreate] = useState(false)
@@ -1490,6 +1686,34 @@ export default function Chat() {
     return () => window.clearInterval(timer)
   }, [])
 
+  // Đồng bộ presence định kỳ khi Chat đang mở: server hợp nhất WS + hoạt
+  // động API/SSE gần đây, nên người đang dùng app ở module khác vẫn xanh.
+  useEffect(() => {
+    const refreshPresence = () => {
+      if (document.visibilityState === 'hidden' || navigator.onLine === false) return
+      getChatOnline().then(res => {
+        const next = {}
+        ;(res.data?.data || []).forEach(user => {
+          if (!user.employee_code) return
+          next[user.employee_code] = {
+            employee_code: user.employee_code,
+            status: user.presence_status || (user.online ? 'online' : 'offline'),
+            online: Boolean(user.online),
+            connected: Boolean(user.connected),
+            last_seen_at: user.last_seen_at || null,
+            grace_seconds: user.grace_seconds || 300,
+            push_ready: Boolean(user.push_ready),
+          }
+        })
+        setPresenceByCode(prev => ({ ...prev, ...next }))
+        setPresenceNow(Date.now())
+      }).catch(() => {})
+    }
+    refreshPresence()
+    const timer = window.setInterval(refreshPresence, 20000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   useEffect(() => {
     const isMobile = /Mobi|Android/i.test(navigator.userAgent)
     if (isMobile && wsStatus === 'open') {
@@ -1538,15 +1762,14 @@ export default function Chat() {
         .map(c => presenceStatusOf(presenceOf(c, room), presenceNow))
       const onlineCount = statuses.filter(status => status === 'online').length
       const recentCount = statuses.filter(status => status === 'recent').length
-      const presenceText = onlineCount
-        ? ` · ${onlineCount} trực tuyến`
-        : recentCount
-          ? ` · ${recentCount} vừa mới hoạt động`
-          : ''
+      const presenceText = !onlineCount && recentCount
+        ? ` · ${recentCount} vừa mới hoạt động`
+        : ''
       return `${room.member_count || 0} thành viên${presenceText}`
     }
+    if (roomPresenceStatus(room) === 'online') return ''
     return presenceLabel(roomPresence(room), presenceNow)
-  }, [userCode, presenceOf, presenceNow, roomPresence])
+  }, [userCode, presenceOf, presenceNow, roomPresence, roomPresenceStatus])
 
   const refreshRooms = useCallback(async () => {
     try {
@@ -1570,6 +1793,7 @@ export default function Chat() {
     )))
     setMessages([])
     setHasMore(false)
+    closeMsgSearch()
     setLoadedRoomId(null)
     setMessageLoadError('')
     setLoadingMsgs(true)
@@ -1611,11 +1835,12 @@ export default function Chat() {
     activeRoomIdRef.current = null
     setActiveRoomId(null)
     setMessages([])
+    closeMsgSearch()
     setPinnedMessages([])
     setLoadedRoomId(null)
     setMessageLoadError('')
     setLoadingMsgs(false)
-  }, [])
+  }, [closeMsgSearch])
 
   // Nút Back của điện thoại: đang trong phòng chat (mobile) thì về danh
   // sách phòng trước, chưa về Dashboard (services/backButton.js).
@@ -1624,11 +1849,12 @@ export default function Chat() {
       if (!activeRoomIdRef.current) return
       if (window.matchMedia('(min-width: 769px)').matches) return
       event.preventDefault()
-      closeRoom()
+      if (showMsgSearch) closeMsgSearch()
+      else closeRoom()
     }
     window.addEventListener('gf:hardware-back', onHardwareBack)
     return () => window.removeEventListener('gf:hardware-back', onHardwareBack)
-  }, [closeRoom])
+  }, [closeRoom, closeMsgSearch, showMsgSearch])
 
   useEffect(() => {
     let cancelled = false
@@ -1655,7 +1881,7 @@ export default function Chat() {
             employee_code: contact.employee_code,
             status: contact.presence_status,
             online: Boolean(contact.online),
-            connected: contact.presence_status === 'online',
+            connected: contact.presence_status === 'online', push_ready: Boolean(contact.push_ready),
             last_seen_at: contact.last_seen_at || null,
             grace_seconds: 300,
           }
@@ -1670,6 +1896,7 @@ export default function Chat() {
           connected: Boolean(user.connected),
           last_seen_at: user.last_seen_at || null,
           grace_seconds: user.grace_seconds || 300,
+          push_ready: Boolean(user.push_ready),
         }
       })
       setPresenceByCode(initialPresence)
@@ -1819,6 +2046,14 @@ export default function Chat() {
       return
     }
     if (msg.event === 'read_updated') {
+      // Đọc tin = đang hoạt động thật: chấm xanh ngay, không chờ poll presence.
+      if (msg.reader && msg.reader !== userCode) {
+        setPresenceByCode(prev => ({
+          ...prev,
+          [msg.reader]: { employee_code: msg.reader, status: 'online', online: true, connected: true, last_seen_at: new Date().toISOString() },
+        }))
+        setPresenceNow(Date.now())
+      }
       if (msg.room_id === activeRoomIdRef.current) {
         setMessages(prev => prev.map(m => msg.message_ids?.includes(m.id)
           ? { ...m, read_by: Array.from(new Set([...(m.read_by || []), msg.reader])) } : m))
@@ -1827,7 +2062,13 @@ export default function Chat() {
     }
     if (msg.event === 'presence') {
       if (msg.presence && typeof msg.presence === 'object') {
-        setPresenceByCode(msg.presence)
+        setPresenceByCode(prev => {
+          const next = { ...prev }
+          Object.entries(msg.presence).forEach(([code, item]) => {
+            next[code] = { ...item, push_ready: item.push_ready ?? prev[code]?.push_ready }
+          })
+          return next
+        })
       } else if (Array.isArray(msg.online)) {
         const next = {}
         msg.online.forEach(code => {
@@ -1846,6 +2087,13 @@ export default function Chat() {
     }
     if (msg.sender_id && msg.sender_id !== userCode) {
       playMessageSound()
+      // Vừa nhắn tin = đang online thật (kể cả WS của họ vừa rớt/xuống nền
+      // nhưng API vẫn hoạt động): chấm xanh ngay thay vì cam "vừa mới".
+      setPresenceByCode(prev => ({
+        ...prev,
+        [msg.sender_id]: { employee_code: msg.sender_id, status: 'online', online: true, connected: true, last_seen_at: msg.created_at || new Date().toISOString() },
+      }))
+      setPresenceNow(Date.now())
     }
     setRooms(prev => prev.map(room => {
       if (room.id !== msg.room_id) return room
@@ -1907,8 +2155,9 @@ export default function Chat() {
     setWsStatus('connecting')
     let url, ws
     try {
-      url = chatWebSocketUrl()
-      ws = new WebSocket(url)
+      const conn = chatWebSocketConnection()
+      url = conn.url
+      ws = new WebSocket(url, conn.protocols)
     } catch (err) {
       setWsStatus('closed')
       return
@@ -1919,6 +2168,7 @@ export default function Chat() {
       if (wsRef.current !== ws || !shouldReconnectRef.current) return
       setWsStatus('open')
       retryCountRef.current = 0
+      flushCallSignals()
       // Client-side heartbeat: ping server every 20s
       clearInterval(heartbeatRef.current)
       heartbeatRef.current = setInterval(() => {
@@ -1941,9 +2191,10 @@ export default function Chat() {
             connected: Boolean(user.connected),
             last_seen_at: user.last_seen_at || null,
             grace_seconds: user.grace_seconds || 300,
+            push_ready: Boolean(user.push_ready),
           }
         })
-        setPresenceByCode(next)
+        setPresenceByCode(prev => ({ ...prev, ...next }))
         setPresenceNow(Date.now())
       }).catch(() => {})
       // Fetch missed messages after reconnect
@@ -1971,18 +2222,27 @@ export default function Chat() {
       clearInterval(heartbeatRef.current)
       if (shouldReconnectRef.current && ev.code !== 1008) {
         retryCountRef.current += 1
-        const delay = Math.min(3000 * Math.pow(2, retryCountRef.current - 1), 30000) * (0.75 + Math.random() * 0.5)
+        // Đang gọi thì reconnect nhanh (0,5s -> tối đa 5s) để signaling
+        // restart/end không trễ; ngoài cuộc gọi giữ backoff tiết kiệm pin.
+        const inCall = Boolean(callStateRef.current)
+        const baseDelay = inCall
+          ? Math.min(500 * Math.pow(2, retryCountRef.current - 1), 5000)
+          : Math.min(3000 * Math.pow(2, retryCountRef.current - 1), 30000)
+        const delay = baseDelay * (0.75 + Math.random() * 0.5)
         reconnectTimerRef.current = setTimeout(connectWs, delay)
       }
     }
     ws.onerror = (ev) => { try { ws.close() } catch (_) {} }
-  }, [handleWsMessage, refreshRooms])
+  }, [handleWsMessage, refreshRooms, flushCallSignals])
 
   useEffect(() => {
     shouldReconnectRef.current = true
     connectWs()
     const resume = () => {
       if (document.visibilityState === 'hidden' || navigator.onLine === false || !shouldReconnectRef.current) return
+      // Đang gọi và socket còn OPEN: không chủ động đóng/mở lại (tránh mất
+      // signaling restart/end); media WebRTC vẫn chạy độc lập với WS.
+      if (callStateRef.current && wsRef.current?.readyState === WebSocket.OPEN) return
       // Android may retain an OPEN socket after suspending the WebView.
       // Retire it first; late callbacks must not mutate the replacement socket.
       const previous = wsRef.current
@@ -2063,6 +2323,7 @@ export default function Chat() {
       const older = res.data?.data || []
       setHasMore(Boolean(res.data?.has_more))
       isAtBottomRef.current = false
+      setMessageRenderLimit(limit => limit + PAGE_SIZE)
       setMessages(prev => {
         const ids = new Set(prev.map(m => m.id))
         return [...older.filter(m => !ids.has(m.id)), ...prev]
@@ -2094,33 +2355,44 @@ export default function Chat() {
     setShowScrollDown(false)
     setPendingNewCount(0)
     prevMsgCountRef.current = 0
+    setMessageRenderLimit(300)
   }, [activeRoomId])
 
-  // Phím tắt Esc đóng reply / selectMode / tìm kiếm
+  // Phím tắt Esc đóng reply / tìm kiếm
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return
-      if (showMsgSearch) { setShowMsgSearch(false); setSearchResults(null); setMsgSearch('') }
+      if (showMsgSearch) closeMsgSearch()
       else if (replyTo) setReplyTo(null)
-      else if (selectMode) { setSelectMode(false); setSelectedMsgIds([]) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [showMsgSearch, replyTo, selectMode])
+  }, [showMsgSearch, replyTo, closeMsgSearch])
+
+  useEffect(() => {
+    if (!showMsgSearch) return
+    const frame = requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [showMsgSearch])
 
   // Track vị trí scroll để quyết định có auto-scroll không
   useEffect(() => {
     const box = msgsBoxRef.current
     if (!box) return
+    let rafId = 0
     const handleScroll = () => {
-      const dist = box.scrollHeight - box.scrollTop - box.clientHeight
-      const atBottom = dist < 100
-      isAtBottomRef.current = atBottom
-      setShowScrollDown(dist > 160)
-      if (atBottom) setPendingNewCount(0)
+      if (rafId) return
+      rafId = requestAnimationFrame(() => {
+        rafId = 0
+        const dist = box.scrollHeight - box.scrollTop - box.clientHeight
+        const atBottom = dist < 100
+        isAtBottomRef.current = atBottom
+        setShowScrollDown(dist > 160)
+        if (atBottom) setPendingNewCount(0)
+      })
     }
-    box.addEventListener('scroll', handleScroll)
-    return () => box.removeEventListener('scroll', handleScroll)
+    box.addEventListener('scroll', handleScroll, { passive: true })
+    return () => { cancelAnimationFrame(rafId); box.removeEventListener('scroll', handleScroll) }
   }, [activeRoomId])
 
   const scrollToLatest = useCallback(() => {
@@ -2137,6 +2409,11 @@ export default function Chat() {
     const hidden = new Set(deletedIds)
     return messages.filter(m => !hidden.has(m.id))
   }, [messages, deletedIds])
+  const renderedMessages = useMemo(
+    () => visibleMessages.slice(-messageRenderLimit),
+    [visibleMessages, messageRenderLimit],
+  )
+  const hiddenRenderedCount = Math.max(0, visibleMessages.length - renderedMessages.length)
 
   // ─── Tương tác tin nhắn ─────────────────────────────────────
   const handleSend = useCallback(async (content) => {
@@ -2188,14 +2465,23 @@ export default function Chat() {
       setAttachError('Chỉ hỗ trợ ảnh (JPG/PNG/WebP), tin thoại, file Word (.doc/.docx), Excel (.xlsx) và PDF.')
       return false
     }
-    if (file.size > MAX_SIZE) {
+    if (file.size > MAX_SIZE && !isCompressibleChatImage(file)) {
       setAttachError('Dung lượng file vượt quá giới hạn 10MB.')
       return false
     }
     setUploading(true)
     setAttachError('')
     try {
-      const res = await uploadChatFile(file)
+      // Ảnh tự nén nền trước upload (cạnh dài 1920, WebP) — im lặng,
+      // không hiện chữ nén; người dùng chỉ thấy đang tải/gửi.
+      setUploadLabel('Đang tải ảnh...')
+      const { file: ready } = await compressChatImage(file)
+      if (ready.size > MAX_SIZE) {
+        setAttachError('Dung lượng file vượt quá giới hạn 10MB.')
+        return false
+      }
+      setUploadLabel('Đang tải file lên...')
+      const res = await uploadChatFile(ready)
       const data = res.data?.data || {}
       setAttachment({ url: data.file_url, name: data.file_name, type: data.file_type, size: data.file_size })
       return true
@@ -2204,6 +2490,7 @@ export default function Chat() {
       return false
     } finally {
       setUploading(false)
+      setUploadLabel('')
     }
   }
 
@@ -2218,11 +2505,16 @@ export default function Chat() {
     setUploading(true); setAttachError('')
     let sent = 0
     try {
-      for (const file of files) {
+      for (let idx = 0; idx < files.length; idx += 1) {
+        const file = files[idx]
         const ext = (file.name.split('.').pop() || '').toLowerCase()
         if (!['jpg', 'jpeg', 'png', 'webp', 'webm', 'ogg', 'm4a', 'mp3'].includes(ext)) { setAttachError('Chỉ hỗ trợ ảnh JPG/PNG/WebP và tin thoại.'); continue }
-        if (file.size > MAX_SIZE) { setAttachError('Có file vượt quá giới hạn 10MB.'); continue }
-        const res = await uploadChatFile(file)
+        if (file.size > MAX_SIZE && !isCompressibleChatImage(file)) { setAttachError('Có file vượt quá giới hạn 10MB.'); continue }
+        setUploadLabel(files.length > 1 ? `Đang tải ảnh ${idx + 1}/${files.length}...` : 'Đang tải ảnh...')
+        const { file: ready } = await compressChatImage(file)
+        if (ready.size > MAX_SIZE) { setAttachError('Có file vượt quá giới hạn 10MB.'); continue }
+        setUploadLabel(files.length > 1 ? `Đang tải ảnh ${idx + 1}/${files.length}...` : 'Đang tải file lên...')
+        const res = await uploadChatFile(ready)
         const data = res.data?.data || {}
         const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
         const tempMsg = {
@@ -2246,7 +2538,7 @@ export default function Chat() {
     } catch (err) {
       setAttachError(err?.response?.data?.detail || 'Gửi file thất bại. Vui lòng thử lại.')
       return sent > 0
-    } finally { setUploading(false) }
+    } finally { setUploading(false); setUploadLabel('') }
   }
 
   const handlePaste = async (e) => {
@@ -2264,6 +2556,10 @@ export default function Chat() {
       }
     }
   }
+
+  const handleReplyMessage = useCallback((msg) => {
+    setReplyTo({ ...msg, sender_name: displayNameOf(msg.sender_id) })
+  }, [displayNameOf])
 
   const handleTogglePin = useCallback(async (m) => {
     if (!m || pinBusy) return
@@ -2379,12 +2675,82 @@ export default function Chat() {
     } catch (_) { setAttachError('Đã hủy chụp màn hình.') }
     finally { stream?.getTracks().forEach(t => t.stop()) }
   }
+  const scrollToSearchMessage = useCallback((messageId) => {
+    const el = document.getElementById(`chat-msg-${messageId}`)
+    if (!el) return false
+    isAtBottomRef.current = false
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' })
+    el.classList.remove('search-hit')
+    void el.offsetWidth
+    el.classList.add('search-hit')
+    window.setTimeout(() => el.classList.remove('search-hit'), 1800)
+    return true
+  }, [])
+  const jumpToSearchResult = async (result) => {
+    if (!result || !activeRoomId) return
+    const loadedIndex = visibleMessages.findIndex(m => m.id === result.id)
+    if (loadedIndex >= 0 && loadedIndex < hiddenRenderedCount) {
+      setMessageRenderLimit(visibleMessages.length - loadedIndex + 20)
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 60)))
+    }
+    if (scrollToSearchMessage(result.id)) return
+    const roomId = activeRoomId
+    let cursorMessages = messages
+    let canLoad = hasMore
+    for (let page = 0; page < 30 && canLoad; page += 1) {
+      const oldest = cursorMessages.find(m => !String(m.id).startsWith('temp-'))
+      if (!oldest) break
+      try {
+        const res = await getChatMessages(roomId, PAGE_SIZE, 0, `${oldest.created_at}|${oldest.id}`)
+        if (activeRoomIdRef.current !== roomId) return
+        const older = res.data?.data || []
+        canLoad = Boolean(res.data?.has_more)
+        setHasMore(canLoad)
+        if (!older.length) break
+        const knownIds = new Set(cursorMessages.map(m => m.id))
+        const freshOlder = older.filter(m => !knownIds.has(m.id))
+        cursorMessages = [...freshOlder, ...cursorMessages]
+        setMessageRenderLimit(limit => Math.max(limit, cursorMessages.length))
+        isAtBottomRef.current = false
+        setMessages(prev => {
+          const ids = new Set(prev.map(m => m.id))
+          return [...freshOlder.filter(m => !ids.has(m.id)), ...prev]
+        })
+        if (older.some(m => m.id === result.id)) {
+          await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 60)))
+          scrollToSearchMessage(result.id)
+          return
+        }
+      } catch (_) {
+        break
+      }
+    }
+    showToast('Chưa tải được tới tin nhắn này. Anh/chị thử lại.', 'info')
+  }
   const runMsgSearch = async () => {
-    if (!activeRoomId || !msgSearch.trim()) { setSearchResults(null); return }
+    const query = msgSearch.trim()
+    if (!activeRoomId || !query) { setSearchResults(null); setSearchIndex(-1); return }
+    if (searchResults?.length && lastSearchQueryRef.current === query && searchIndex >= 0) {
+      const nextIndex = (searchIndex + 1) % searchResults.length
+      setSearchIndex(nextIndex)
+      await jumpToSearchResult(searchResults[nextIndex])
+      return
+    }
+    setSearchLoading(true)
     try {
-      const res = await searchChatMessages(activeRoomId, msgSearch.trim())
-      setSearchResults(res.data?.data || [])
-    } catch (_) { setSearchResults([]) }
+      const res = await searchChatMessages(activeRoomId, query)
+      const rows = res.data?.data || []
+      lastSearchQueryRef.current = query
+      setSearchResults(rows)
+      setSearchIndex(rows.length ? 0 : -1)
+      if (rows[0]) await jumpToSearchResult(rows[0])
+    } catch (_) {
+      setSearchResults([])
+      setSearchIndex(-1)
+    } finally {
+      setSearchLoading(false)
+    }
   }
   const typingNames = Object.values(typingUsers).filter(t => t.until > Date.now()).map(t => t.name)
 
@@ -2503,7 +2869,7 @@ export default function Chat() {
             employee_code: member.employee_code,
             status: member.presence_status,
             online: Boolean(member.online),
-            connected: member.presence_status === 'online',
+            connected: member.presence_status === 'online', push_ready: Boolean(member.push_ready),
             last_seen_at: member.last_seen_at || null,
             grace_seconds: 300,
           }
@@ -2930,20 +3296,23 @@ export default function Chat() {
           </div>
         ) : (
           <>
-            <header className="chat-window-header">
+            <header className={`chat-window-header${showMsgSearch ? ' search-open' : ''}`}>
               <button className="chat-back-btn" onClick={closeRoom} title="Quay lại danh sách phòng">
                 <ArrowLeft size={18} />
               </button>
-              <div className="chat-avatar-header">
-                {activeRoom.type === 'group' ? <Users size={18} /> : activeRoom.type === 'department' ? <Building2 size={18} /> : <UserIcon size={18} />}
+              <div className="chat-avatar-header-wrap">
+                <div className="chat-avatar-header">
+                  {activeRoom.type === 'group' ? <Users size={18} /> : activeRoom.type === 'department' ? <Building2 size={18} /> : <UserIcon size={18} />}
+                </div>
+                <PresenceDot status={activeRoom.type === 'direct' ? roomPresenceStatus(activeRoom) : (roomOnline(activeRoom) ? 'online' : 'offline')} title={roomSubtitle(activeRoom) || 'Đang trực tuyến'} />
               </div>
               <div className="chat-window-title">
-                <div className="chat-room-name">
-                  {roomDisplayName(activeRoom)}
+                <div className="chat-room-name" title={roomDisplayName(activeRoom)}>
+                  <span className="chat-room-name-text">{roomDisplayName(activeRoom)}</span>
                   {activeRoom.type === 'department' && <span className="chat-room-tag">Phòng ban</span>}
                   {activeRoom.type === 'group' && <span className="chat-room-tag">Nhóm</span>}
                 </div>
-                <div className="chat-room-sub"><PresenceDot status={activeRoom.type === 'direct' ? roomPresenceStatus(activeRoom) : (roomOnline(activeRoom) ? 'online' : 'offline')} title={roomSubtitle(activeRoom)} />{roomSubtitle(activeRoom)}</div>
+                {roomSubtitle(activeRoom) && <div className="chat-room-sub">{roomSubtitle(activeRoom)}</div>}
               </div>
               {activeRoom.type === 'direct' && (
                 <>
@@ -2956,34 +3325,30 @@ export default function Chat() {
                 </>
               )}
               {showMsgSearch ? (
-                <span className="chat-header-search expanded">
-                  <Search size={14} />
-                  <input autoFocus value={msgSearch} onChange={e => setMsgSearch(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') runMsgSearch(); if (e.key === 'Escape') { setShowMsgSearch(false); setSearchResults(null); setMsgSearch('') } }}
-                    placeholder="Tìm tin nhắn" />
-                  <button type="button" onClick={() => { setShowMsgSearch(false); setSearchResults(null); setMsgSearch('') }} title="Đóng tìm kiếm" aria-label="Đóng tìm kiếm"><X size={14} /></button>
-                </span>
+                <form className="chat-header-search expanded" role="search" onSubmit={e => { e.preventDefault(); if (!e.nativeEvent.isComposing) runMsgSearch() }}>
+                  <button type="submit" className="chat-search-submit" title="Tìm tin nhắn" aria-label="Tìm tin nhắn">
+                    {searchLoading ? <Loader2 size={18} className="chat-spin" aria-hidden="true" /> : <Search size={18} aria-hidden="true" />}
+                  </button>
+                  <input ref={searchInputRef} type="search" enterKeyHint="search" autoComplete="off" value={msgSearch}
+                    onChange={e => { setMsgSearch(e.target.value); setSearchResults(null); setSearchIndex(-1); lastSearchQueryRef.current = '' }}
+                    onKeyDown={e => { if (e.key === 'Escape') closeMsgSearch() }}
+                    placeholder="Tìm tin nhắn, Enter để tìm" aria-label="Tìm tin nhắn" />
+                  <button type="button" className="chat-search-close" onClick={closeMsgSearch} title="Đóng tìm kiếm" aria-label="Đóng tìm kiếm"><X size={18} aria-hidden="true" /></button>
+                </form>
               ) : (
                 <button type="button" className="chat-manage-btn" onClick={() => setShowMsgSearch(true)} title="Tìm tin nhắn" aria-label="Tìm tin nhắn">
                   <Search size={17} />
                 </button>
               )}
-              <button type="button" className={`chat-manage-btn${selectMode ? ' active' : ''}`}
-                onClick={() => { setSelectMode(v => !v); setSelectedMsgIds([]) }} title="Chọn tin nhắn">
-                <CheckSquare size={17} />
-              </button>
               {activeRoom.can_manage && (
                 <button
-                  className="chat-manage-btn"
+                  className="chat-manage-btn chat-settings-trigger"
                   onClick={() => openManage(activeRoom)}
                   title={isAdmin ? 'Quản trị phòng' : isHead ? 'Quản lý phòng ban' : 'Quản lý nhóm'}
                 >
                   <Settings size={17} />
                 </button>
               )}
-              <span className={`chat-ws-dot ${wsStatus}`} title={wsStatus === 'open' ? 'Đã kết nối' : 'Đang kết nối lại...'}>
-                {wsStatus === 'open' ? <><Wifi size={12} aria-hidden="true" /> Trực tuyến</> : <><WifiOff size={12} aria-hidden="true" /> Đang kết nối...</>}
-              </span>
             </header>
 
             {pinnedMessages.length > 0 && (
@@ -3011,27 +3376,15 @@ export default function Chat() {
             )}
 
             {searchResults && (
-              <div className="chat-search-results">
-                {searchResults.length === 0 && <span>Không tìm thấy tin nhắn.</span>}
-                {searchResults.map(r => (
-                  <button key={r.id} type="button" onClick={() => document.getElementById(`chat-msg-${r.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+              <div className="chat-search-results" aria-live="polite">
+                {searchResults.length === 0
+                  ? <span>Không tìm thấy tin nhắn.</span>
+                  : <span className="chat-search-count">{searchResults.length} kết quả · Enter để tới kết quả tiếp theo</span>}
+                {searchResults.map((r, index) => (
+                  <button key={r.id} type="button" className={index === searchIndex ? 'active' : ''} onClick={() => { setSearchIndex(index); jumpToSearchResult(r) }}>
                     <strong>{r.sender_name}</strong> {r.content}
                   </button>
                 ))}
-              </div>
-            )}
-            {selectMode && (
-              <div className="chat-select-bar">
-                <span>Đã chọn {selectedMsgIds.length} tin</span>
-                <button type="button" disabled={!selectedMsgIds.length} onClick={() => setForwardIds(selectedMsgIds)}><Forward size={14} /> Chuyển tiếp</button>
-                <button type="button" disabled={!selectedMsgIds.length} onClick={async () => {
-                  const mine = messages.filter(m => selectedMsgIds.includes(m.id) && m.sender_id === userCode && !m.recalled_at)
-                  if (!mine.length) { showToast('Chỉ thu hồi được tin của mình.', 'error'); return }
-                  if (!window.confirm(`Thu hồi ${mine.length} tin đã chọn?`)) return
-                  for (const m of mine) { try { await recallChatMessage(m.id) } catch (_) {} }
-                  setSelectMode(false); setSelectedMsgIds([])
-                }}><Undo2 size={14} /> Thu hồi</button>
-                <button type="button" onClick={() => { setSelectMode(false); setSelectedMsgIds([]) }}>Hủy</button>
               </div>
             )}
             <div className="chat-messages" ref={msgsBoxRef}>
@@ -3057,29 +3410,32 @@ export default function Chat() {
                 <div className="chat-empty-mid">Chưa có tin nhắn. Hãy gửi lời chào đầu tiên!</div>
               )}
 
-              {visibleMessages.map((m, i) => {
+              {hiddenRenderedCount > 0 && (
+                <div className="chat-load-more">
+                  <button className="chat-btn-secondary" onClick={() => setMessageRenderLimit(limit => limit + 300)}>
+                    Hiện thêm {Math.min(300, hiddenRenderedCount)} tin cũ hơn
+                  </button>
+                </div>
+              )}
+              {renderedMessages.map((m, i) => {
                 const mine = m.sender_id === userCode
-                const showDay = i === 0 || !isSameDay(visibleMessages[i - 1].created_at, m.created_at)
+                const showDay = i === 0 || !isSameDay(renderedMessages[i - 1].created_at, m.created_at)
                 return (
                   <MessageItem
                     key={m.id}
                     m={m}
                     mine={mine}
                     showDay={showDay}
-                    pinBusy={pinBusy}
+                    pinBusy={pinBusy === m.id}
                     handleTogglePin={handleTogglePin}
                     setPreview={setPreview}
                     senderName={displayNameOf(m.sender_id)}
-                    onReply={(msg) => setReplyTo({ ...msg, sender_name: displayNameOf(msg.sender_id) })}
+                    onReply={handleReplyMessage}
                     onForward={setForwardIds}
                     onRecall={handleRecall}
                     onReact={handleReact}
-                    selectMode={selectMode}
-                    selected={selectedMsgIds.includes(m.id)}
-                    onToggleSelect={(id) => setSelectedMsgIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])}
                     onSaveMyDocuments={handleSaveMyDocuments}
                     onDeleteLocal={handleDeleteLocal}
-                    onSelectMany={(msg) => { setSelectMode(true); setSelectedMsgIds([msg.id]) }}
                     onCreateQuick={handleCreateQuick}
                     onRetry={handleRetryFailed}
                     onCopied={showToast}
@@ -3111,6 +3467,7 @@ export default function Chat() {
               onScreenshot={handleScreenshot}
               wsStatus={wsStatus}
               uploading={uploading}
+              uploadLabel={uploadLabel}
               attachment={attachment}
               setAttachment={setAttachment}
               onFileChange={handleFileChange}
@@ -3137,6 +3494,7 @@ export default function Chat() {
       />
 
       <ChatCallModal
+        key={callState?.callId || 'no-call'}
         callState={callState}
         pcRef={pcRef}
         localStream={localStream}
@@ -3542,22 +3900,13 @@ export default function Chat() {
       )}
 
       {preview && (
-        <>
-          <div className="chat-lightbox-overlay" onClick={() => setPreview(null)} />
-          <div className="chat-lightbox">
-            <div className="chat-lightbox-header">
-              <span className="chat-lightbox-name" title={preview.name}>{preview.name}</span>
-              <div className="chat-lightbox-actions">
-                <a className="chat-lightbox-btn" href={chatFileUrl(preview.url)} download={preview.name} title="Tải xuống"><Download size={16} /></a>
-                <a className="chat-lightbox-btn" href={chatFileUrl(preview.url)} target="_blank" rel="noreferrer" title="Mở trong tab mới"><ExternalLink size={16} /></a>
-                <button className="chat-lightbox-btn" onClick={() => setPreview(null)}><X size={18} /></button>
-              </div>
-            </div>
-            <div className="chat-lightbox-body" onClick={() => setPreview(null)}>
-              <img src={chatFileUrl(preview.url)} alt={preview.name} />
-            </div>
-          </div>
-        </>
+        <ChatImageViewer
+          preview={preview}
+          imageUrl={chatFileUrl(preview.url)}
+          onClose={() => setPreview(null)}
+          onForward={() => { const id = preview.message?.id; setPreview(null); if (id) setForwardIds([id]) }}
+          onReact={(emoji) => { if (preview.message) handleReact(preview.message, emoji) }}
+        />
       )}
     </div>
   )

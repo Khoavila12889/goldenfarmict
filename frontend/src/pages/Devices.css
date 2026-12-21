@@ -93,3 +93,30 @@
 }
 
 @media (max-width: 768px) { .dev-wrap { padding: 0.5rem; } }
+
+.dev-push { display: inline-block; margin-top: 0.3rem; font-size: 0.72rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; }
+.dev-push-ok { background: #e8f5ee; color: #0a5b35; }
+.dev-push-missing { background: #fff4e5; color: #9a5b00; }
+
+/* Presence đồng bộ Chat (OTA 1.0.215): cùng nguồn WS + API activity. */
+.dev-presence { display: inline-block; margin-top: 0.3rem; margin-right: 0.35rem; font-size: 0.72rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; }
+.dev-presence-online { background: #dcfce7; color: #15803d; }
+.dev-presence-recent { background: #fff4e5; color: #9a5b00; }
+.dev-presence-push { background: #e8f5ee; color: #0a5b35; box-shadow: inset 0 0 0 1px #22c55e; }
+.dev-presence-offline { background: #f1f5f9; color: #64748b; }
+
+
+/* Bộ đếm thật Điện thoại NV (OTA 1.0.217) */
+.dev-summary { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.dev-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 0.05rem;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 0.5rem 0.75rem;
+  font-size: 0.78rem; color: #475569; cursor: pointer; min-height: 44px; text-align: left; }
+.dev-chip strong { font-size: 0.95rem; color: #0f172a; }
+.dev-chip small { color: #94a3b8; font-size: 0.72rem; }
+.dev-chip-active { border-color: #0a5b35; background: #e8f5ee; color: #0a5b35; }
+.dev-client { display: inline-block; margin-top: 0.3rem; margin-right: 0.35rem; font-size: 0.72rem;
+  font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; background: #eef2ff; color: #3730a3; }
+@media (max-width: 768px) {
+  .dev-summary { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .dev-chip { flex: 0 0 auto; }
+}

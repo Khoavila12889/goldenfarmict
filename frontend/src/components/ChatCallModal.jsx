@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Phone, PhoneOff, Video, VideoOff, Mic, MicOff, PhoneIncoming, Volume2, Bluetooth, Ear } from 'lucide-react'
-import { setNativeCallAudio, addNativeCallAudioListener, callAudioRouteLabel, nextCallAudioRoute } from './callMedia'
+import { setNativeCallAudio, addNativeCallAudioListener, callAudioRouteLabel, nextCallAudioRoute, adaptCallVideoBitrate } from './callMedia'
 import { postChatCallLog } from '../services/api'
 import { startCallRingtone } from '../services/chatSounds'
 
@@ -160,6 +160,8 @@ export default function ChatCallModal({
         let videoFps = 0
         let videoPacketsLost = 0
         let rttMs = 0
+        let availableKbps = 0
+        let videoLossPct = 0
 
         stats.forEach(rep => {
           if (rep.type === 'inbound-rtp' && rep.kind === 'audio') {
@@ -209,8 +211,12 @@ export default function ChatCallModal({
               videoClockRate = videoClockRate || Number(c.clockRate || 0)
             }
           }
-          if (rep.type === 'candidate-pair' && (rep.nominated || rep.state === 'succeeded') && typeof rep.currentRoundTripTime === 'number') {
-            rttMs = Math.round(rep.currentRoundTripTime * 1000)
+          if (rep.type === 'candidate-pair' && (rep.nominated || rep.state === 'succeeded')) {
+            if (typeof rep.currentRoundTripTime === 'number') rttMs = Math.round(rep.currentRoundTripTime * 1000)
+            if (typeof rep.availableOutgoingBitrate === 'number') availableKbps = Math.round(rep.availableOutgoingBitrate / 1000)
+          }
+          if (rep.type === 'remote-inbound-rtp' && rep.kind === 'video' && typeof rep.fractionLost === 'number') {
+            videoLossPct = Math.max(videoLossPct, Math.round(rep.fractionLost * 100))
           }
         })
 
@@ -237,8 +243,11 @@ export default function ChatCallModal({
         prevVideoRx = videoRxBytes
 
         const ice = pc.iceConnectionState || callState.iceState || 'checking'
+        if (callState.callType === 'video' && callState.status === 'connected') {
+          void adaptCallVideoBitrate(pc, { availableKbps, lossPct: videoLossPct, rttMs })
+        }
 
-        if (tick % 2 === 1) {
+        if (tick % 5 === 1) {
           const detail = [
             `call_type=${callState.callType || 'audio'}`,
             `ice=${ice}`,
@@ -280,7 +289,7 @@ export default function ChatCallModal({
     let tick = 0
     const run = () => { tick += 1; void poll() }
     run()
-    const timer = setInterval(run, 1500)
+    const timer = setInterval(run, 3000)
     return () => clearInterval(timer)
   }, [callState?.status, callState?.callId, callState?.iceState, callState?.callType, pcRef, localStream])
 
@@ -388,7 +397,12 @@ export default function ChatCallModal({
 
   useEffect(() => {
     if (!callState) return undefined
-    if (callState.status === 'incoming') return startCallRingtone('incoming')
+    if (callState.status === 'incoming') {
+      // Android APK: native phát chuông riêng GoldenFarm (một nguồn duy
+      // nhất, như WhatsApp). Web chỉ đổ chuông trên iOS/web/desktop.
+      if (detectCallPlatform() === 'cap-android') return undefined
+      return startCallRingtone('incoming')
+    }
     if (callState.status === 'calling') return startCallRingtone('calling')
     return undefined
   }, [callState?.status])
@@ -504,37 +518,31 @@ export default function ChatCallModal({
         <div className={`chat-call-controls${isIncoming ? ' incoming' : ''}`}>
           {isIncoming ? (
             <>
-              <button type="button" className="chat-call-btn reject" onClick={onReject} aria-label="Từ chối cuộc gọi">
+              <button type="button" className="chat-call-btn reject" onClick={onReject} aria-label="Từ chối cuộc gọi" title="Từ chối cuộc gọi">
                 <span className="chat-call-btn-icon"><PhoneOff size={32} /></span>
-                <span className="chat-call-btn-label">Từ chối</span>
               </button>
-              <button type="button" className="chat-call-btn accept" onClick={onAccept} aria-label="Nghe máy">
+              <button type="button" className="chat-call-btn accept" onClick={onAccept} aria-label="Nghe máy" title="Nghe máy">
                 <span className="chat-call-btn-icon">
                   <span className="chat-call-accept-pulse" aria-hidden="true" />
                   {isVideo ? <Video size={32} /> : <Phone size={32} />}
                 </span>
-                <span className="chat-call-btn-label">Nghe máy</span>
               </button>
             </>
           ) : (
             <>
-              <button type="button" className={`chat-call-btn util${muted ? ' active' : ''}`} onClick={onToggleMute} aria-label={muted ? 'Bật micro' : 'Tắt micro'} aria-pressed={!!muted}>
+              <button type="button" className={`chat-call-btn util${muted ? ' active' : ''}`} onClick={onToggleMute} aria-label={muted ? 'Bật micro' : 'Tắt micro'} title={muted ? 'Bật micro' : 'Tắt micro'} aria-pressed={!!muted}>
                 <span className="chat-call-btn-icon">{muted ? <MicOff size={26} /> : <Mic size={26} />}</span>
-                <span className="chat-call-btn-label">{muted ? 'Bật mic' : 'Tắt mic'}</span>
               </button>
               {isVideo && (
-                <button type="button" className={`chat-call-btn util${camOff ? ' active' : ''}`} onClick={onToggleCam} aria-label={camOff ? 'Bật camera' : 'Tắt camera'} aria-pressed={!!camOff}>
+                <button type="button" className={`chat-call-btn util${camOff ? ' active' : ''}`} onClick={onToggleCam} aria-label={camOff ? 'Bật camera' : 'Tắt camera'} title={camOff ? 'Bật camera' : 'Tắt camera'} aria-pressed={!!camOff}>
                   <span className="chat-call-btn-icon">{camOff ? <VideoOff size={26} /> : <Video size={26} />}</span>
-                  <span className="chat-call-btn-label">{camOff ? 'Bật cam' : 'Tắt cam'}</span>
                 </button>
               )}
               <button type="button" className={`chat-call-btn util${audioRoute !== 'speaker' ? ' active' : ''}`} onClick={() => setRequestedRoute(nextCallAudioRoute(audioRoute, bluetoothAvailable))} aria-label={`Âm thanh: ${callAudioRouteLabel(audioRoute)}. Bấm để đổi`} title={callAudioRouteLabel(audioRoute)}>
                 <span className="chat-call-btn-icon">{audioRoute === 'bluetooth' ? <Bluetooth size={26} /> : audioRoute === 'earpiece' ? <Ear size={26} /> : <Volume2 size={26} />}</span>
-                <span className="chat-call-btn-label">{audioRoute === 'bluetooth' ? 'Bluetooth' : audioRoute === 'earpiece' ? 'Loa thoại' : 'Loa ngoài'}</span>
               </button>
-              <button type="button" className="chat-call-btn reject" onClick={() => onEnd(elapsed)} aria-label="Kết thúc cuộc gọi">
+              <button type="button" className="chat-call-btn reject" onClick={() => onEnd(elapsed)} aria-label="Kết thúc cuộc gọi" title="Kết thúc cuộc gọi">
                 <span className="chat-call-btn-icon"><PhoneOff size={28} /></span>
-                <span className="chat-call-btn-label">Kết thúc</span>
               </button>
             </>
           )}

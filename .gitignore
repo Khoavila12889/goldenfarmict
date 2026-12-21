@@ -111,3 +111,12 @@ build-apk/
 NCUD.zip
 docs/kiem-tra-cuoi-ngay-*.md
 app-releases/
+
+# Build artifact / ban dung san ben thu ba / secret client (khong commit)
+.agents/
+build-apk*/
+frontend/legacy-assets/
+diacraft-web/
+frontend/gf-dist-*.tgz
+frontend/PXK.pdf
+frontend/android/app/google-services.json

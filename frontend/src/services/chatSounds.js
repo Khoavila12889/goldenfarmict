@@ -2,6 +2,7 @@
 // Hỗ trợ bộ âm thanh chuẩn (Web Audio API, không phụ thuộc file ngoài) + tải lên file âm thanh riêng (.mp3/.wav/.ogg)
 
 import { apiUrl, getAppChatSounds } from './api'
+import { setServerVideoQualityCache } from '../components/callMedia'
 
 const SETTINGS_KEY = 'gf_chat_sound_settings'
 const CUSTOM_MSG_KEY = 'gf_chat_custom_msg_sound'
@@ -27,7 +28,9 @@ export async function syncServerDefaultSounds() {
     const next = {
       message: data.message?.custom && data.message?.url ? apiUrl(data.message.url) : '',
       ringtone: data.ringtone?.custom && data.ringtone?.url ? apiUrl(data.ringtone.url) : '',
+      video_quality: data.video_quality || 'medium',
     }
+    setServerVideoQualityCache(next.video_quality)
     try { localStorage.setItem(SERVER_SOUNDS_KEY, JSON.stringify(next)) } catch { /* noop */ }
     return next
   } catch {

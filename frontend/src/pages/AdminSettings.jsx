@@ -2,14 +2,15 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { useSearchParams } from 'react-router-dom'
 import {
   Activity, Archive, Bot, Download, Image as ImageIcon, KeyRound,
-  MapPin, Play, Plus, RotateCcw, Save, Search, Settings, Shield, Square, Trash2, Upload, Volume2, Zap,
+  MapPin, MonitorOff, Play, Plus, Radio, RotateCcw, Save, Search, Settings, Shield, Square, Trash2, Upload, Video, Volume2, Zap,
 } from 'lucide-react'
 import {
-  apiUrl, exportGpsSummaryCsv, getAiLlmAnalytics, getAiLlmSettings, getAppChatSounds, getGpsSummary,
-  getLoginBackground, resetAppChatSound, resetLoginBackground, saveAiLlmSettings,
-  testAiLlmSettings, uploadAppChatSound, uploadLoginBackground,
+  apiUrl, exportGpsSummaryCsv, getAiLlmAnalytics, getAiLlmSettings, getAppChatSounds, getDesktopGate, getGpsSummary,
+  getLoginBackground, resetAppChatSound, resetLoginBackground, saveAiLlmSettings, saveAppCallVideoQuality, saveDesktopGate,
+  getDeviceProbe, runDeviceProbe, testAiLlmSettings, uploadAppChatSound, uploadLoginBackground,
 } from '../services/api'
 import { syncServerDefaultSounds } from '../services/chatSounds'
+import { VIDEO_QUALITY_PRESETS } from '../components/callMedia'
 import './AdminSettings.css'
 
 const PermissionsPage = lazy(() => import('./Permissions'))
@@ -21,12 +22,14 @@ const MonitorPage = lazy(() => import('./MonitorPage'))
 // Mỗi tab chỉ mount khi đang mở để tránh gọi API thừa và dừng polling Giám sát khi rời tab.
 const SETTINGS_TABS = [
   { key: 'login-bg', label: 'Nền đăng nhập', icon: ImageIcon, adminOnly: true },
-  { key: 'chat-sounds', label: 'Âm thanh & Nhạc chuông', icon: Volume2, adminOnly: true },
+  { key: 'desktop-gate', label: 'Tạm tắt giao diện desktop PC', icon: MonitorOff, adminOnly: true },
+  { key: 'chat-sounds', label: 'Âm thanh & Cuộc gọi', icon: Volume2, adminOnly: true },
   { key: 'ai-llm', label: 'Trợ lý AI (LLM)', icon: Bot, adminOnly: true },
   { key: 'gps', label: 'Chấm công GPS', icon: MapPin, adminOnly: false },
   { key: 'permissions', label: 'Phân quyền', icon: Shield, adminOnly: true, embedded: true },
   { key: 'backups', label: 'Backup dữ liệu', icon: Archive, adminOnly: true, embedded: true },
   { key: 'monitor', label: 'Giám sát', icon: Activity, adminOnly: true, embedded: true },
+  { key: 'device-probe', label: 'Kiểm tra thiết bị', icon: Radio, adminOnly: true },
 ]
 
 const VARIANTS = [
@@ -202,6 +205,88 @@ function LoginBackgroundPanel() {
           )
         })}
       </div>
+
+    </section>
+  )
+}
+
+// ─── Tab: Tạm tắt giao diện Desktop PC (triển khai cài APK) ───────
+// Bật: desktop web hiện màn hình chờ kiểu 404 + link tải APK chốt.
+// Điện thoại/APK/PWA và API vẫn dùng bình thường để admin tắt lại.
+function DesktopGatePanel() {
+  const [gate, setGate] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  const refresh = async () => setGate((await getDesktopGate()).data?.data || {})
+  useEffect(() => {
+    refresh().catch(() => setError('Không tải được trạng thái giao diện Desktop PC.'))
+  }, [])
+
+  const toggle = async next => {
+    if (next && !confirm('Tạm tắt giao diện Desktop PC?\n\nMáy tính mở web sẽ thấy màn hình chờ và link tải APK. Điện thoại/app vẫn dùng bình thường để anh tắt lại tại đây.')) return
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const res = await saveDesktopGate(next)
+      setGate(res.data?.data || { enabled: next })
+      setMessage(next
+        ? 'Đã BẬT tạm tắt Desktop PC. Máy tính mở web sẽ thấy màn hình chờ + link tải APK trong tối đa 10 giây.'
+        : 'Đã TẮT chế độ chờ. Giao diện Desktop PC mở lại bình thường trong tối đa 10 giây.')
+    } catch (err) {
+      setError(errorText(err, 'Không lưu được trạng thái Desktop PC.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const enabled = !!gate?.enabled
+  const apkUrl = apiUrl(gate?.apk_url || '/api/app/apk')
+
+  return (
+    <section className="settings-panel">
+      <h2><MonitorOff size={18} /> Tạm tắt giao diện desktop PC</h2>
+      <p className="settings-note">
+        Dùng trong lúc cho mọi người cài APK: bật lên thì máy tính mở web chỉ thấy
+        màn hình chờ “Vui lòng chờ tải trang” kèm link tải APK. Điện thoại, app
+        GoldenFarm ICT và PWA vẫn hoạt động bình thường để anh vào đây tắt lại.
+      </p>
+      {error && <div className="settings-error">{error}</div>}
+      {message && <div className="settings-ok">{message}</div>}
+
+      <div className={`desktop-gate-box${enabled ? ' on' : ''}`}>
+        <div className="desktop-gate-state">
+          <strong>{gate ? (enabled ? 'Đang TẠM TẮT Desktop PC' : 'Desktop PC đang mở bình thường') : 'Đang tải trạng thái…'}</strong>
+          <small>
+            {gate?.updated_at
+              ? `Cập nhật ${fmtDate(gate.updated_at)}${gate.updated_by ? ` bởi ${gate.updated_by}` : ''}`
+              : 'Chưa từng bật chế độ này.'}
+          </small>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          aria-label="Tạm tắt giao diện desktop PC"
+          className={`desktop-gate-switch${enabled ? ' on' : ''}`}
+          disabled={!gate || busy}
+          onClick={() => toggle(!enabled)}
+        >
+          <span />
+        </button>
+      </div>
+
+      <div className="login-bg-actions">
+        <a className="desktop-gate-apk" href={apkUrl}>
+          <Download size={16} /> Tải APK{gate?.apk_version_name ? ` ${gate.apk_version_name}` : ''} chốt
+        </a>
+      </div>
+      <p className="settings-note desktop-gate-link">{apkUrl}</p>
+      <p className="settings-note">
+        Cho riêng một số nhân viên vào desktop qua <strong>noibo.canhdongvang.vn/admin</strong> khi gate đang bật:
+        vào <strong>Cài đặt → Phân quyền → Vào Desktop PC</strong> để bật/tắt từng người
+        {Array.isArray(gate?.allowed_user_codes) ? ` (đang cho phép ${gate.allowed_user_codes.length} nhân viên)` : ''}.
+      </p>
     </section>
   )
 }
@@ -229,6 +314,7 @@ function ChatSoundsPanel() {
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState(null)
   const [playing, setPlaying] = useState('')
+  const [videoQuality, setVideoQuality] = useState('medium')
   const audioRef = useRef(null)
   const fileRefs = useRef({})
 
@@ -242,8 +328,30 @@ function ChatSoundsPanel() {
 
   const refresh = () => {
     getAppChatSounds()
-      .then(res => setMeta(res.data?.data || {}))
+      .then(res => {
+        const d = res.data?.data || {}
+        setMeta(d)
+        if (d.video_quality && VIDEO_QUALITY_PRESETS[d.video_quality]) {
+          setVideoQuality(d.video_quality)
+        }
+      })
       .catch(() => {})
+  }
+
+  const onSelectVideoQuality = async (qId) => {
+    setBusy('video_quality')
+    setNotice(null)
+    try {
+      await saveAppCallVideoQuality(qId)
+      setVideoQuality(qId)
+      await syncServerDefaultSounds()
+      const preset = VIDEO_QUALITY_PRESETS[qId]
+      setNotice({ type: 'ok', text: `Đã đặt chất lượng gọi Video mặc định: ${preset.label} — ${preset.resolution} @ ${preset.fps}fps (${preset.bitrateLabel}).` })
+    } catch (err) {
+      setNotice({ type: 'error', text: err.response?.data?.detail || 'Lưu chất lượng video thất bại.' })
+    } finally {
+      setBusy('')
+    }
   }
 
   useEffect(() => {
@@ -384,6 +492,51 @@ function ChatSoundsPanel() {
             </div>
           )
         })}
+      </div>
+
+      {/* Chất lượng gọi Video mặc định toàn hệ thống */}
+      <div style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid #e2e8f0' }}>
+        <div className="settings-panel-head" style={{ marginBottom: 12 }}>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Video size={18} /> Chất lượng gọi Video mặc định (toàn hệ thống)
+          </h2>
+          <p>Chọn mức độ phân giải &amp; khung hình mặc định cho tất cả cuộc gọi Video. Nhân sự vẫn có thể tuỳ chỉnh riêng trên máy của mình trong Cài đặt Chat.</p>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+          {Object.values(VIDEO_QUALITY_PRESETS).map(preset => {
+            const active = videoQuality === preset.id
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                disabled={busy === 'video_quality'}
+                onClick={() => onSelectVideoQuality(preset.id)}
+                style={{
+                  textAlign: 'left',
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  border: active ? '2px solid #0a5b35' : '1px solid #cbd5e1',
+                  background: active ? '#f0fdf4' : '#ffffff',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                  <strong style={{ fontSize: 14.5, color: active ? '#0a5b35' : '#0f172a' }}>{preset.label}</strong>
+                  {active && (
+                    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#0a5b35', color: '#fff' }}>
+                      Đang chọn
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', marginBottom: 4 }}>
+                  {preset.resolution} · {preset.fps} fps · {preset.bitrateLabel}
+                </div>
+                <div style={{ fontSize: 12, color: '#64748b', lineHeight: 1.45 }}>{preset.desc}</div>
+              </button>
+            )
+          })}
+        </div>
       </div>
     </section>
   )
@@ -1161,6 +1314,66 @@ function GpsSummaryPanel() {
   )
 }
 
+
+function DeviceProbePanel() {
+  const [data, setData] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const refresh = async () => setData((await getDeviceProbe()).data?.data || {})
+  useEffect(() => { refresh().catch(() => setError('Không tải được trạng thái thiết bị.')) }, [])
+  const run = async () => {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const res = await runDeviceProbe()
+      const last = res.data?.data
+      setData(prev => ({ ...(prev || {}), last, ws: last?.ws || prev?.ws }))
+      setMessage('Đã gửi tín hiệu ngầm. User không thấy thông báo; kết quả thực tế ở dưới.')
+    } catch (err) { setError(errorText(err, 'Không gửi được tín hiệu kiểm tra.')) }
+    finally { setBusy(false) }
+  }
+  const last = data?.last
+  const reg = data?.registered || {}
+  const seen = data?.seen || {}
+  const cards = [
+    ['Liên lạc được', reg.users ?? '—', `${reg.devices ?? 0} thiết bị đã cài + bật thông báo · nhắn/gọi dậy cả khi ngủ`],
+    ['Đang mở app', data?.ws?.online_users ?? '—', `${data?.ws?.connected_users ?? 0} WS Chat · hoạt động trong 3 phút`],
+    ['Đã thấy đăng nhập', seen.users ?? '—', `${seen.today_users ?? 0} user hôm nay · ${seen.devices ?? 0} bản ghi máy`],
+    ['Lần test gần nhất', last ? `${last.success}/${last.registered?.devices ?? 0}` : 'Chưa test', last ? fmtDate(last.at) : 'Bấm nút để gửi'],
+  ]
+  return (
+    <section className="settings-panel">
+      <h2><Radio size={18} /> Kiểm tra tín hiệu thiết bị</h2>
+      <p className="settings-note">Gửi tín hiệu ngầm silent qua WS, FCM và Web Push. User không thấy thông báo. Chuẩn WhatsApp: đã cài + đăng nhập + bật thông báo là “Liên lạc được” — không mở app vẫn nhắn/gọi dậy được. “Đang mở app” chỉ là đang hoạt động trong 3 phút gần nhất.</p>
+      {error && <div className="settings-error">{error}</div>}
+      {message && <div className="settings-ok">{message}</div>}
+      <div className="device-probe-kpis">
+        {cards.map(([label, value, hint]) => <div className="device-probe-kpi" key={label}><span>{label}</span><strong>{value}</strong><small>{hint}</small></div>)}
+      </div>
+      <button type="button" className="device-probe-run" onClick={run} disabled={busy}>
+        <Radio size={18} /> {busy ? 'Đang gửi tín hiệu…' : 'Gửi tín hiệu ngầm ngay'}
+      </button>
+      {last && (
+        <div className="device-probe-result">
+          <h3>Kết quả {fmtDate(last.at)} · {last.duration_ms} ms</h3>
+          <div className="device-probe-table-wrap"><table className="device-probe-table">
+            <thead><tr><th>Kênh</th><th>Thiết bị</th><th>User</th><th>Thành công</th><th>Thất bại</th></tr></thead>
+            <tbody>
+              <tr><td>WS đang mở app</td><td>{last.ws?.local_sockets ?? 0} socket local</td><td>{last.ws?.connected_users ?? 0}</td><td>{last.ws?.success ?? 0} user</td><td>{last.ws?.failed ?? 0}</td></tr>
+              <tr><td>FCM APK</td><td>{last.fcm?.devices ?? 0}</td><td>{last.fcm?.users ?? 0}</td><td>{last.fcm?.success ?? 0}</td><td>{last.fcm?.failed ?? 0}</td></tr>
+              <tr><td>Web Push PWA/web</td><td>{last.web?.devices ?? 0}</td><td>{last.web?.users ?? 0}</td><td>{last.web?.success ?? 0}</td><td>{last.web?.failed ?? 0}</td></tr>
+            </tbody></table></div>
+          {(last.details || []).some(x => !x.ok) && (
+            <details className="device-probe-log"><summary>Log thất bại gần nhất</summary>
+              {(last.details || []).filter(x => !x.ok).map((x, i) => <div key={i}>{x.user_code} · {x.kind === 'fcm' ? 'FCM' : 'Web'} · {x.status_code || x.error || 'lỗi'}{x.dead ? ' · đã xoá đăng ký chết' : ''}</div>)}
+            </details>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function TabFallback() {
   return (
     <section className="settings-panel">
@@ -1172,13 +1385,15 @@ function TabFallback() {
 export default function AdminSettings() {
   const isAdmin = sessionStorage.getItem('user_role') === 'admin'
   const canEditAttendance = !!readStoredPermissions()?.attendance?.can_edit
+  const canViewDiagram = !!readStoredPermissions()?.['permission-diagram']?.can_view
   const [searchParams, setSearchParams] = useSearchParams()
 
   const allowedTabs = useMemo(() => {
     if (isAdmin) return SETTINGS_TABS
-    if (canEditAttendance) return SETTINGS_TABS.filter(t => !t.adminOnly)
-    return []
-  }, [isAdmin, canEditAttendance])
+    return SETTINGS_TABS.filter(t =>
+      (t.key === 'gps' && canEditAttendance) ||
+      (t.key === 'permissions' && canViewDiagram))
+  }, [isAdmin, canEditAttendance, canViewDiagram])
 
   const requestedTab = searchParams.get('tab')
   const activeTab = useMemo(() => {
@@ -1236,6 +1451,7 @@ export default function AdminSettings() {
 
       <div className={`settings-tab-body${activeMeta?.embedded ? ' embedded' : ''}`} role="tabpanel">
         {activeTab === 'login-bg' && isAdmin && <LoginBackgroundPanel />}
+        {activeTab === 'desktop-gate' && isAdmin && <DesktopGatePanel />}
         {activeTab === 'chat-sounds' && isAdmin && <ChatSoundsPanel />}
         {activeTab === 'ai-llm' && isAdmin && (
           <>
@@ -1244,7 +1460,7 @@ export default function AdminSettings() {
           </>
         )}
         {activeTab === 'gps' && (isAdmin || canEditAttendance) && <GpsSummaryPanel />}
-        {activeTab === 'permissions' && isAdmin && (
+        {activeTab === 'permissions' && (isAdmin || canViewDiagram) && (
           <Suspense fallback={<TabFallback />}>
             <PermissionsPage />
           </Suspense>
@@ -1254,6 +1470,7 @@ export default function AdminSettings() {
             <AdminBackupsPage />
           </Suspense>
         )}
+        {activeTab === 'device-probe' && isAdmin && <DeviceProbePanel />}
         {activeTab === 'monitor' && isAdmin && (
           <Suspense fallback={<TabFallback />}>
             <MonitorPage />

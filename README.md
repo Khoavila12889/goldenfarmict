@@ -2125,3 +2125,9 @@ hành. API manual admin-only.
 - Bảng việc/log/mục tiêu/routine/manual nằm trong PostgreSQL nội
   bộ (`ai_agent_tasks`, `ai_agent_task_logs`, `ai_studio_manuals`,
   `ai_studio_manual_history` và các bảng quản trị liên quan).
+
+## Cập nhật 21/12/2026 (OTA 1.0.249)
+
+- Module **Vẽ sơ đồ**, **In công thức**, **Quản lý công thức** ẩn khỏi client; chỉ admin hoặc user/phòng ban/vai trò được cấp Xem trong **Cài đặt → Phân quyền → Phân quyền Module** mới thấy/mở, backend khóa 401/403. Sơ đồ phân quyền chỉ còn trong **Cài đặt → Phân quyền → tab Sơ đồ phân quyền**, cấp quyền riêng `permission-diagram` khi cần cho user.
+- Desktop PC gate: admin gán user được vào desktop tại **Cài đặt → Phân quyền → tab Vào Desktop PC**, user được gán đăng nhập qua `/admin` như admin, hiệu lực trong khoảng 10 giây.
+- Tour Phiếu lương mobile: hiện nhanh mỗi lần mở app/đăng nhập, tự tắt sau 5 giây nếu không bấm; Xem ngay mở Phiếu lương, Bỏ qua tắt ngay. Mục Dashboard chứa Phiếu lương tên **Thu nhập & Tài nguyên**.

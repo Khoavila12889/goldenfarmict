@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import {
   Shield, Search, Save, Loader, User, Check, X,
-  Users, BookOpen, FolderOpen, Building, Trash2, Plus, ChevronDown, CheckSquare, Square, Lock
+  Users, BookOpen, FolderOpen, Building, Trash2, Plus, ChevronDown, CheckSquare, Square, Lock, Monitor
 } from 'lucide-react'
 import '../styles/booking.css'
 import './Permissions.css'
 import { PERM_KEYS, PERM_LABELS, EXTRA_PERMS, ALL_PERM_INFO, toPermObject, resolveEffectivePermissions } from '../utils/permission'
-import { getApiBase } from '../services/api'
+import { getApiBase, getDesktopGate, saveDesktopWhitelist } from '../services/api'
 
 const MODULES = [
   { key: 'employees', label: 'Nhân viên', group: 'admin', desc: 'Quản lý thông tin nhân viên (xem, thêm, sửa)' },
@@ -31,15 +31,20 @@ const MODULES = [
   { key: 'dashboard', label: 'Dashboard', group: 'support', desc: 'Quyền truy cập trang Dashboard (Mặc định: Tất cả)' },
   { key: 'announcements', label: 'Tạo thông báo Dashboard', group: 'support', desc: 'Tạo / sửa / xóa thông báo trên Dashboard. Mặc định: Admin & Trưởng phòng. Tick Xem hoặc Sửa để cấp cho nhân viên đặc biệt.' },
   { key: 'password-reset', label: 'Reset mật khẩu', group: 'support', desc: 'Cho phép reset mật khẩu người khác. Mặc định: Admin & Trưởng phòng. Tick Xem hoặc Sửa để cấp cho nhân viên đặc biệt.' },
-  { key: 'drawio', label: 'Vẽ sơ đồ (Draw.io)', group: 'support', desc: 'Truy cập công cụ vẽ sơ đồ Draw.io' },
-  { key: 'formula-management', label: 'Quản lý Công thức', group: 'admin', desc: 'Upload, sửa, xóa, kích hoạt/vô hiệu hóa công thức sản xuất. Cho phép người dùng quản lý toàn bộ công thức.' },
-  { key: 'factory-printing', label: 'In Công thức (Nhà máy)', group: 'admin', desc: 'Tìm kiếm và in công thức sản xuất từ nhà máy. Chỉ xem và in, không chỉnh sửa.' },
+  { key: 'drawio', label: 'Vẽ sơ đồ (Draw.io)', group: 'support', desc: 'Mặc định ẩn khỏi client. Chỉ admin hoặc user/phòng ban/vai trò được cấp Xem tại đây mới thấy và mở được công cụ vẽ sơ đồ.' },
+  { key: 'permission-diagram', label: 'Sơ đồ phân quyền', group: 'admin', desc: 'Mặc định chỉ admin. Cấp Xem để user được vào Cài đặt → Phân quyền → Sơ đồ phân quyền (chỉ xem sơ đồ, không sửa phân quyền).' },
+  { key: 'formula-management', label: 'Quản lý Công thức', group: 'admin', desc: 'Mặc định ẩn khỏi client. Cấp Xem để user thấy/mở Quản lý công thức, cấp Sửa để upload, sửa, xóa, kích hoạt/vô hiệu hóa công thức sản xuất.' },
+  { key: 'factory-printing', label: 'In Công thức (Nhà máy)', group: 'admin', desc: 'Mặc định ẩn khỏi client. Cấp Xem để user thấy/mở In công thức và in công thức sản xuất từ nhà máy, không chỉnh sửa.' },
 ]
 
 const ADMIN_MODULES = new Set(MODULES.filter(m => m.group === 'admin').map(m => m.key))
 
 export default function Permissions() {
-  const [activeTab, setActiveTab] = useState('modules')
+  const isAdminUser = sessionStorage.getItem('user_role') === 'admin'
+  let storedPerms = {}
+  try { storedPerms = JSON.parse(sessionStorage.getItem('user_permissions') || '{}') } catch (_) {}
+  const canViewDiagram = isAdminUser || !!storedPerms?.['permission-diagram']?.can_view
+  const [activeTab, setActiveTab] = useState(() => (!isAdminUser || new URLSearchParams(window.location.search).get('subtab') === 'diagram') ? 'diagram' : 'modules')
   const [saveMsg, setSaveMsg] = useState(null)
 
   const adminCode = sessionStorage.getItem('user_code') || ''
@@ -64,23 +69,33 @@ export default function Permissions() {
 
             {/* ─── Tabs ─── */}
             <div className="sa-tabs" style={{ marginBottom: '1rem' }}>
-              <button className={`sa-tab${activeTab === 'modules' ? ' active' : ''}`}
+              <button className={`sa-tab${activeTab === 'diagram' ? ' active' : ''}`}
+                onClick={() => setActiveTab('diagram')}>
+                <Users size={16} /> Sơ đồ phân quyền
+              </button>
+              {isAdminUser && <button className={`sa-tab${activeTab === 'modules' ? ' active' : ''}`}
                 onClick={() => setActiveTab('modules')}>
                 <Shield size={16} /> Phân quyền Module
-              </button>
-              <button className={`sa-tab${activeTab === 'documents' ? ' active' : ''}`}
+              </button>}
+              {isAdminUser && <button className={`sa-tab${activeTab === 'documents' ? ' active' : ''}`}
                 onClick={() => setActiveTab('documents')}>
                 <FolderOpen size={16} /> Chia sẻ Tài liệu
-              </button>
-              <button className={`sa-tab${activeTab === 'roles' ? ' active' : ''}`}
+              </button>}
+              {isAdminUser && <button className={`sa-tab${activeTab === 'roles' ? ' active' : ''}`}
                 onClick={() => setActiveTab('roles')}>
                 <Users size={16} /> Vai trò người dùng
-              </button>
+              </button>}
+              {isAdminUser && <button className={`sa-tab${activeTab === 'desktop' ? ' active' : ''}`}
+                onClick={() => setActiveTab('desktop')}>
+                <Monitor size={16} /> Vào Desktop PC
+              </button>}
             </div>
 
-            {activeTab === 'modules' && <ModulePermissionsTab apiBase={apiBase} apiUrl={apiUrl} saveMsg={saveMsg} setSaveMsg={setSaveMsg} />}
-            {activeTab === 'documents' && <DocumentPermissionsTab saveMsg={saveMsg} setSaveMsg={setSaveMsg} />}
-            {activeTab === 'roles' && <UserRolesTab apiUrl={apiUrl} saveMsg={saveMsg} setSaveMsg={setSaveMsg} />}
+            {activeTab === 'diagram' && <PermissionDiagramTab apiBase={apiBase} apiUrl={apiUrl} />}
+            {isAdminUser && activeTab === 'modules' && <ModulePermissionsTab apiBase={apiBase} apiUrl={apiUrl} saveMsg={saveMsg} setSaveMsg={setSaveMsg} />}
+            {isAdminUser && activeTab === 'documents' && <DocumentPermissionsTab saveMsg={saveMsg} setSaveMsg={setSaveMsg} />}
+            {isAdminUser && activeTab === 'roles' && <UserRolesTab apiUrl={apiUrl} saveMsg={saveMsg} setSaveMsg={setSaveMsg} />}
+            {isAdminUser && activeTab === 'desktop' && <DesktopAccessTab apiUrl={apiUrl} />}
           </div>
         </div>
       </div>
@@ -88,7 +103,355 @@ export default function Permissions() {
   )
 }
 
+
+/* ─── Tab: Sơ đồ phân quyền (mặc định chỉ admin; user được cấp
+   quyền Xem 'permission-diagram' trong Phân quyền mới xem được) ─── */
+const DIAGRAM_ROLES = [
+  { key: 'admin', label: 'Admin', color: '#dc2626' },
+  { key: 'head', label: 'Trưởng phòng', color: '#2563eb' },
+  { key: 'deputy', label: 'Phó phòng', color: '#0891b2' },
+  { key: 'manager', label: 'Cấp quản lý', color: '#7c3aed' },
+  { key: 'user', label: 'Nhân viên', color: '#64748b' },
+]
+// Module ngoài danh sách cấp quyền: mở cho mọi user đăng nhập,
+// hoặc khóa cứng admin / theo phòng ban (đối chiếu route trong App.jsx).
+const DIAGRAM_EXTRA = [
+  { key: 'chat', label: 'Chat', open: true },
+  { key: 'bot-demo', label: 'Trợ lý AI', open: true },
+  { key: 'cham-cong-gps', label: 'Chấm công GPS', open: true },
+  { key: 'attendance', label: 'Chấm công (quản trị)', perm: 'attendance' },
+  { key: 'ncud', label: 'Trợ lý NCUD', deptOnly: 'Nghiên cứu ứng dụng' },
+  { key: 'wa-records', label: 'TB WhatsApp', adminOnly: true },
+  { key: 'zalo-records', label: 'TB Zalo', adminOnly: true },
+  { key: 'devices', label: 'Điện thoại NV', adminOnly: true },
+  { key: 'settings', label: 'Cài đặt hệ thống', adminOnly: true },
+]
+function permLevel(mod, roleKey, rolePerms) {
+  if (roleKey === 'admin') return 'Quản trị'
+  if (mod.adminOnly) return '—'
+  if (mod.open) return 'Xem'
+  if (mod.deptOnly) return 'Theo phòng'
+  const p = (rolePerms?.[roleKey] || {})[mod.perm || mod.key]
+  if (p?.can_edit) return 'Sửa'
+  if (p?.can_view) return 'Xem'
+  return '—'
+}
+const LEVEL_STYLE = {
+  'Quản trị': { bg: '#fef2f2', color: '#dc2626' },
+  'Sửa': { bg: '#ecfdf5', color: '#047857' },
+  'Xem': { bg: '#eff6ff', color: '#2563eb' },
+  'Theo phòng': { bg: '#fffbeb', color: '#b45309' },
+  '—': { bg: 'transparent', color: '#cbd5e1' },
+}
+function PermissionDiagramTab({ apiBase, apiUrl }) {
+  const [users, setUsers] = useState([])
+  const [departments, setDepartments] = useState([])
+  const [rolePerms, setRolePerms] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [deptFilter, setDeptFilter] = useState('all')
+  const [selectedUser, setSelectedUser] = useState(null)
+  const [userPerms, setUserPerms] = useState(null)
+  const isAdmin = sessionStorage.getItem('user_role') === 'admin'
+  let diagramPerms = {}
+  try { diagramPerms = JSON.parse(sessionStorage.getItem('user_permissions') || '{}') } catch (_) {}
+  const canViewDiagram = isAdmin || !!diagramPerms?.['permission-diagram']?.can_view
+  const adminCode = sessionStorage.getItem('user_code') || ''
+  const token = sessionStorage.getItem('token') || ''
+  const role = sessionStorage.getItem('user_role') || ''
+
+  useEffect(() => {
+    if (!canViewDiagram) { setLoading(false); return }
+    let alive = true
+    ;(async () => {
+      try {
+        const authQRole = new URLSearchParams({ admin_code: adminCode, token, admin_role: role })
+        const [uRes, dRes, ...rRes] = await Promise.all([
+          fetch(apiUrl('/users')),
+          fetch(`${getApiBase()}/employees/departments/list`),
+          ...DIAGRAM_ROLES.map(r => fetch(`${apiBase}/permissions/role/${r.key}?${authQRole}`)),
+        ])
+        if (!alive) return
+        if (!uRes.ok) throw new Error('Không tải được danh sách user')
+        const uData = await uRes.json(); setUsers(uData.data || [])
+        const dData = await dRes.json().catch(() => ({})); setDepartments(dData.data || [])
+        const rp = {}
+        for (let i = 0; i < DIAGRAM_ROLES.length; i++) {
+          const d = await rRes[i].json().catch(() => ({}))
+          rp[DIAGRAM_ROLES[i].key] = d.data || {}
+        }
+        setRolePerms(rp)
+      } catch (e) { if (alive) setError(e.message || 'Lỗi tải sơ đồ phân quyền') }
+      finally { if (alive) setLoading(false) }
+    })()
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function pickUser(u) {
+    setSelectedUser(u); setUserPerms(null)
+    try {
+      const q = new URLSearchParams({ admin_code: adminCode, token, role })
+      const res = await fetch(`${apiBase}/permissions/${u.employee_code}?${q}`)
+      const d = await res.json()
+      if (res.ok) setUserPerms(d)
+    } catch (_) {}
+  }
+
+  if (!canViewDiagram) return <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--bk-text-muted)' }}>Bạn chưa được cấp quyền xem Sơ đồ phân quyền. Liên hệ quản trị để được phân quyền.</div>
+  if (loading) return <div style={{ padding: '2rem', textAlign: 'center' }}><Loader size={20} className="spin" /><div style={{ marginTop: 8 }}>Đang tải quyền thật từ hệ thống…</div></div>
+  if (error) return <div style={{ padding: '1rem', color: '#dc2626' }}>{error}</div>
+
+  const counts = {}
+  users.forEach(u => { counts[u.role] = (counts[u.role] || 0) + 1 })
+  const q = search.trim().toLowerCase()
+  const filteredUsers = users.filter(u =>
+    (deptFilter === 'all' || (u.department || '') === deptFilter) &&
+    (!q || (u.employee_code || '').toLowerCase().includes(q) || (u.full_name || '').toLowerCase().includes(q) || (u.department || '').toLowerCase().includes(q))
+  ).slice(0, 60)
+  const allMods = [...MODULES, ...DIAGRAM_EXTRA]
+  const eff = userPerms?.data || {}
+  const effMods = allMods.filter(m => selectedUser?.role === 'admin' || m.open || eff[m.perm || m.key]?.can_view || eff[m.perm || m.key]?.can_edit)
+
+  return (
+    <div>
+      <p className="pd-intro">
+        Quyền thật hiện tại: <strong>{users.length} user</strong> · {departments.length} phòng ban.
+        Thứ tự áp dụng: <strong>cá nhân &gt; phòng ban &gt; vai trò</strong>. Admin toàn quyền.
+        Trưởng/phó phòng xem báo cáo &amp; duyệt nghỉ phép trong phòng mình.
+      </p>
+      {/* Sơ đồ vai trò */}
+      <div className="pd-roles">
+        {DIAGRAM_ROLES.map((r, i) => (
+          <React.Fragment key={r.key}>
+            <div className={`pd-role-card${i < 2 ? ' pd-role-card--wide' : ''}`} style={{ borderColor: r.color }}>
+              <div className="pd-role-label" style={{ color: r.color }}>{r.label}</div>
+              <div className="pd-role-count">{counts[r.key] || 0}</div>
+              <div className="pd-role-unit">user</div>
+            </div>
+            {i < DIAGRAM_ROLES.length - 1 && <div className="pd-role-arrow">→</div>}
+          </React.Fragment>
+        ))}
+      </div>
+      {/* Ma trận role → module: bảng trên desktop, card trên mobile (CSS ẩn/hiện) */}
+      <div className="pd-matrix-cards">
+        {allMods.map(m => (
+          <div key={m.key} className="pd-module-card">
+            <div className="pd-module-name">{m.label}</div>
+            <div className="pd-module-levels">
+              {DIAGRAM_ROLES.map(r => {
+                const lv = permLevel(m, r.key, rolePerms)
+                return (
+                  <span key={r.key} className="pd-level-chip" style={{ ...LEVEL_STYLE[lv] }}>
+                    <span style={{ color: r.color }}>{r.label}</span> · {lv}
+                  </span>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="pd-matrix-table-wrap">
+        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 720, fontSize: '0.86rem' }}>
+          <thead>
+            <tr style={{ background: 'var(--bk-surface-hover)' }}>
+              <th style={{ textAlign: 'left', padding: '0.6rem 0.8rem' }}>Module</th>
+              {DIAGRAM_ROLES.map(r => <th key={r.key} style={{ padding: '0.6rem', color: r.color }}>{r.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {allMods.map(m => (
+              <tr key={m.key} style={{ borderTop: '1px solid var(--bk-border)' }}>
+                <td style={{ padding: '0.5rem 0.8rem', fontWeight: 600 }}>{m.label}</td>
+                {DIAGRAM_ROLES.map(r => {
+                  const lv = permLevel(m, r.key, rolePerms)
+                  return <td key={r.key} style={{ padding: '0.4rem', textAlign: 'center' }}>
+                    <span style={{ ...LEVEL_STYLE[lv], borderRadius: 999, padding: '0.15rem 0.6rem', fontWeight: 700, fontSize: '0.78rem', whiteSpace: 'nowrap' }}>{lv}</span>
+                  </td>
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {/* Tìm user / lọc phòng ban */}
+      <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.8rem' }}>
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Tìm user theo tên / mã NV / phòng ban…"
+          style={{ flex: '2 1 240px', minHeight: 44, borderRadius: 12, border: '1px solid var(--bk-border)', padding: '0 0.8rem', fontSize: 16 }} />
+        <select value={deptFilter} onChange={e => setDeptFilter(e.target.value)}
+          style={{ flex: '1 1 180px', minHeight: 44, borderRadius: 12, border: '1px solid var(--bk-border)', padding: '0 0.6rem', fontSize: 16 }}>
+          <option value="all">Tất cả phòng ban</option>
+          {departments.map(d => <option key={d.name} value={d.name}>{d.name}</option>)}
+        </select>
+      </div>
+      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        {filteredUsers.map(u => (
+          <button key={u.employee_code} onClick={() => pickUser(u)}
+            style={{ minHeight: 44, borderRadius: 12, border: '1px solid var(--bk-border)', padding: '0.4rem 0.7rem', cursor: 'pointer',
+              background: selectedUser?.employee_code === u.employee_code ? '#0a5b35' : 'var(--bk-surface)',
+              color: selectedUser?.employee_code === u.employee_code ? '#fff' : 'var(--bk-text)', textAlign: 'left' }}>
+            <strong>{u.full_name || u.employee_code}</strong>
+            <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>{u.employee_code} · {u.department || '—'} · {DIAGRAM_ROLES.find(r => r.key === u.role)?.label || u.role}</div>
+          </button>
+        ))}
+        {filteredUsers.length === 0 && <div style={{ color: 'var(--bk-text-muted)' }}>Không có user khớp bộ lọc.</div>}
+      </div>
+      {selectedUser && (
+        <div style={{ border: '2px solid #0a5b35', borderRadius: 14, padding: '0.9rem' }}>
+          <div style={{ fontWeight: 800, marginBottom: '0.5rem' }}>
+            {selectedUser.full_name || selectedUser.employee_code} → {DIAGRAM_ROLES.find(r => r.key === selectedUser.role)?.label || selectedUser.role}
+            {' → '}{selectedUser.department || 'Chưa gán phòng'} → quyền hiệu lực
+          </div>
+          {!userPerms && selectedUser.role !== 'admin'
+            ? <div>Đang tải quyền hiệu lực…</div>
+            : <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                {effMods.map(m => {
+                  const lv = selectedUser.role === 'admin' ? 'Quản trị'
+                    : m.open ? 'Xem'
+                    : eff[m.perm || m.key]?.can_edit ? 'Sửa' : 'Xem'
+                  return <span key={m.key} style={{ ...LEVEL_STYLE[lv], borderRadius: 999, padding: '0.25rem 0.7rem', fontWeight: 700, fontSize: '0.8rem' }}>{m.label}: {lv}</span>
+                })}
+                {effMods.length === 0 && <span>Chưa được cấp module nào ngoài mặc định.</span>}
+              </div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /* ─── Tab 1: Module Permissions ─── */
+
+/* ─── Tab: Vào Desktop PC (whitelist qua /admin khi gate tạm tắt
+   desktop đang bật). Admin tìm nhân viên, bật/tắt cho phép — lưu
+   server ngay, hiệu lực trong tối đa 10 giây (vòng kiểm tra gate).
+   Không đổi role/quyền module của nhân viên. ─── */
+function DesktopAccessTab({ apiUrl }) {
+  const [users, setUsers] = useState([])
+  const [allowed, setAllowed] = useState([])
+  const [gateEnabled, setGateEnabled] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
+  const [busyCode, setBusyCode] = useState('')
+  const [msg, setMsg] = useState(null)
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const [uRes, gateRes] = await Promise.all([
+          fetch(apiUrl('/users')),
+          getDesktopGate().catch(() => null),
+        ])
+        const uData = await uRes.json().catch(() => ({}))
+        if (!alive) return
+        if (uRes.ok) setUsers(uData.data || [])
+        const gate = gateRes?.data?.data || {}
+        setGateEnabled(!!gate.enabled)
+        setAllowed(Array.isArray(gate.allowed_user_codes) ? gate.allowed_user_codes.map(String) : [])
+      } catch (_) {
+        if (alive) setMsg({ type: 'error', text: 'Không tải được danh sách nhân viên / trạng thái Desktop PC.' })
+      } finally {
+        if (alive) setLoading(false)
+      }
+    })()
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const norm = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')
+  const q = norm(search.trim())
+  const allowedSet = new Set(allowed)
+  const visible = users
+    .filter(u => u.role !== 'admin')
+    .filter(u => !q || norm(u.employee_code).includes(q) || norm(u.full_name).includes(q) || norm(u.department).includes(q))
+    .sort((a, b) => (allowedSet.has(String(b.employee_code)) ? 1 : 0) - (allowedSet.has(String(a.employee_code)) ? 1 : 0)
+      || String(a.employee_code).localeCompare(String(b.employee_code)))
+    .slice(0, 60)
+
+  async function toggle(user) {
+    const code = String(user.employee_code)
+    const next = allowedSet.has(code) ? allowed.filter(c => c !== code) : [...allowed, code]
+    setBusyCode(code); setMsg(null)
+    try {
+      const res = await saveDesktopWhitelist(next)
+      const saved = res.data?.data?.allowed_user_codes
+      setAllowed(Array.isArray(saved) ? saved.map(String) : next)
+      setMsg({
+        type: 'ok',
+        text: allowedSet.has(code)
+          ? `Đã tắt quyền vào Desktop PC của ${user.full_name || code} (${code}).`
+          : `Đã cho phép ${user.full_name || code} (${code}) vào Desktop PC qua noibo.canhdongvang.vn/admin.`,
+      })
+    } catch (err) {
+      setMsg({ type: 'error', text: err?.response?.data?.detail || 'Không lưu được, thử lại sau.' })
+    } finally {
+      setBusyCode('')
+    }
+  }
+
+  return (
+    <div className="dta-wrap">
+      <p className="dta-intro">
+        Khi <strong>Tạm tắt giao diện desktop PC</strong> đang bật, nhân viên thường mở máy tính chỉ thấy
+        màn hình chờ Error: 503. Nhân viên được bật tại đây đăng nhập qua{' '}
+        <strong>noibo.canhdongvang.vn/admin</strong> sẽ vào desktop bình thường như admin —
+        không đổi vai trò, không thêm quyền module. Admin luôn vào được.
+      </p>
+      <div className={`dta-gate${gateEnabled ? ' on' : ''}`}>
+        {gateEnabled === null ? 'Đang tải trạng thái Desktop PC…'
+          : gateEnabled ? 'Gate đang BẬT — danh sách dưới đây là ngoại lệ được vào desktop.'
+          : 'Gate đang TẮT — mọi người vào desktop bình thường, danh sách này áp dụng khi bật gate lại.'}
+        <span className="dta-count">Đang cho phép: {allowed.length} nhân viên</span>
+      </div>
+      {msg && <div className={msg.type === 'ok' ? 'dta-msg ok' : 'dta-msg error'}>{msg.text}</div>}
+      <div className="dta-search">
+        <Search size={16} />
+        <input
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Tìm theo tên, mã nhân viên, phòng ban…"
+          aria-label="Tìm nhân viên"
+        />
+      </div>
+      {loading ? (
+        <div className="dta-empty"><Loader size={20} className="spin" /> Đang tải danh sách…</div>
+      ) : visible.length === 0 ? (
+        <div className="dta-empty">Không thấy nhân viên khớp tìm kiếm.</div>
+      ) : (
+        <div className="dta-list">
+          {visible.map(u => {
+            const code = String(u.employee_code)
+            const on = allowedSet.has(code)
+            return (
+              <div key={code} className={`dta-row${on ? ' on' : ''}`}>
+                <div className="dta-info">
+                  <strong>{u.full_name || code}</strong>
+                  <small>{code}{u.department ? ` · ${u.department}` : ''}</small>
+                </div>
+                <span className={`dta-badge${on ? ' on' : ''}`}>{on ? 'Được vào desktop' : 'Chưa cho phép'}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  aria-label={`Cho phép ${u.full_name || code} vào Desktop PC`}
+                  className={`dta-switch${on ? ' on' : ''}`}
+                  disabled={busyCode === code}
+                  onClick={() => toggle(u)}
+                >
+                  <span />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {!loading && !q && users.length > 60 && (
+        <p className="dta-note">Đang hiện nhân viên được cho phép trước + 60 dòng đầu — gõ tìm kiếm để chọn người khác.</p>
+      )}
+    </div>
+  )
+}
 
 function ModulePermissionsTab({ apiBase, apiUrl, saveMsg, setSaveMsg }) {
   const [users, setUsers] = useState([])

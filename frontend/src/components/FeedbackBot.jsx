@@ -127,9 +127,9 @@ export default function FeedbackBot({ variant = 'mobile' }) {
   useEffect(() => {
     if (variant !== 'account' || !window.Capacitor?.isNativePlatform?.()) return
     let alive = true
-    import('@capacitor/device')
-      .then(({ Device }) => Device.getInfo())
-      .then(info => { if (alive && info?.appVersion) setNativeVersion(info.appVersion) })
+    import('@capacitor/app')
+      .then(({ App }) => App.getInfo())
+      .then(info => { if (alive && info?.version) setNativeVersion(info.version) })
       .catch(() => {})
     return () => { alive = false }
   }, [variant])
@@ -240,8 +240,8 @@ export default function FeedbackBot({ variant = 'mobile' }) {
             <strong>Góp ý cải thiện</strong>
             <small>Báo lỗi, đề xuất tính năng — IT trả lời tại đây</small>
             <span className="fb-account-version">
-              Phiên bản {APP_VERSION}
-              {nativeVersion && nativeVersion !== APP_VERSION ? ` · APK ${nativeVersion}` : ''}
+              Phiên bản OTA {APP_VERSION}
+              {nativeVersion ? ` · APK ${nativeVersion}` : ''}
             </span>
           </span>
           <ChevronRight size={20} className="fb-account-chevron" />

@@ -307,6 +307,12 @@ export default function Documents() {
   const [breadcrumbs, setBreadcrumbs] = useState([{ id: 'ROOT', name: 'Home' }])
   
   const [entries, setEntries] = useState([])
+  const [entriesTotal, setEntriesTotal] = useState(0)
+  const [entriesTotalDirs, setEntriesTotalDirs] = useState(0)
+  const [entriesTotalFiles, setEntriesTotalFiles] = useState(0)
+  const [entriesHasMore, setEntriesHasMore] = useState(false)
+  const [loadingMoreEntries, setLoadingMoreEntries] = useState(false)
+  const browseSeqRef = useRef(0)
   const [loading, setLoading] = useState(false)
   const [browseError, setBrowseError] = useState('')
   const [showConfig, setShowConfig] = useState(false)
@@ -364,6 +370,9 @@ export default function Documents() {
   const [canDeleteCurrent, setCanDeleteCurrent] = useState(false)
 
   const uploadCloseTimerRef = useRef(null)
+  const longPressTimerRef = useRef(null)
+  const longPressFiredRef = useRef(false)
+  const longPressPosRef = useRef(null)
 
   // Create folder state
   const [showCreateFolder, setShowCreateFolder] = useState(false)
@@ -384,6 +393,34 @@ export default function Documents() {
     try { localStorage.setItem('documents_view_mode', mode) } catch (_) {}
   }
   const [searchQuery, setSearchQuery] = useState('')
+  const [searchDraft, setSearchDraft] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInputRef = useRef(null)
+  const searchButtonRef = useRef(null)
+  const clearDocumentSearch = (close = true) => {
+    const hadQuery = Boolean(searchQuery)
+    setSearchDraft('')
+    setSearchQuery('')
+    if (close) setSearchOpen(false)
+    if (hadQuery && activeConfig) {
+      browseFolder(activeConfig.id, breadcrumbs.at(-1)?.id || '/', { search: '', keepSearch: true })
+    }
+  }
+  const openDocumentSearch = () => {
+    setSearchOpen(true)
+    window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus()
+      searchInputRef.current?.select()
+    })
+  }
+  const submitDocumentSearch = () => {
+    const query = searchDraft.trim()
+    setSearchQuery(query)
+    searchInputRef.current?.blur()
+    if (activeConfig) {
+      browseFolder(activeConfig.id, breadcrumbs.at(-1)?.id || '/', { search: query, keepSearch: true })
+    }
+  }
   const [showAiIndex, setShowAiIndex] = useState(false)
   const [sortBy, setSortBy] = useState('name_asc') // name_asc | name_desc | modified_desc | size_desc
   const [showSortSheet, setShowSortSheet] = useState(false)
@@ -432,8 +469,12 @@ export default function Documents() {
     }
     setBreadcrumbs(crumbs)
     setEntries([])
-    browseFolder(cfg.id, path)
-    if (search) window.setTimeout(() => setSearchQuery(search), 350)
+    if (search) {
+      setSearchDraft(search)
+      setSearchQuery(search)
+      setSearchOpen(true)
+    }
+    browseFolder(cfg.id, path, { search, keepSearch: true })
   }, [configs])
 
   useEffect(() => {
@@ -442,35 +483,14 @@ export default function Documents() {
 
   useEffect(() => () => clearTimeout(uploadCloseTimerRef.current), [])
 
-  const filteredEntries = useMemo(() => {
-    let list = entries
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase()
-      list = list.filter(e => e.name.toLowerCase().includes(q))
-    }
-    const sorted = [...list]
-    sorted.sort((a, b) => {
-      if (!!a.is_dir !== !!b.is_dir) return a.is_dir ? -1 : 1
-      if (sortBy === 'name_desc') return (b.name || '').localeCompare(a.name || '', 'vi', { numeric: true, sensitivity: 'base' })
-      if (sortBy === 'modified_desc') {
-        const ta = a.modified ? new Date(a.modified).getTime() : 0
-        const tb = b.modified ? new Date(b.modified).getTime() : 0
-        if (tb !== ta) return tb - ta
-      }
-      if (sortBy === 'size_desc') {
-        const sa = Number(a.size || 0)
-        const sb = Number(b.size || 0)
-        if (sb !== sa) return sb - sa
-      }
-      return (a.name || '').localeCompare(b.name || '', 'vi', { numeric: true, sensitivity: 'base' })
-    })
-    return sorted
-  }, [entries, searchQuery, sortBy])
+  // Server đã tìm (không dấu) + sắp xếp + phân trang; client chỉ render
+  // trang đã tải, không lọc/sort lại trên tập con gây sai kết quả.
+  const filteredEntries = entries
 
   // Thư mục nhiều file: chỉ render 120 mục đầu, bấm "Hiện thêm" mới vẽ tiếp
   // (tránh DOM/thumbnail hàng trăm ảnh làm lag điện thoại).
   const [visibleCount, setVisibleCount] = useState(120)
-  useEffect(() => { setVisibleCount(120) }, [entries, searchQuery, viewMode, sortBy])
+  useEffect(() => { setVisibleCount(120) }, [viewMode])
   const visibleEntries = useMemo(
     () => filteredEntries.slice(0, visibleCount),
     [filteredEntries, visibleCount]
@@ -509,7 +529,7 @@ export default function Documents() {
   function selectConfig(cfg) {
     setActiveConfig(cfg)
     setBrowseError('')
-    setSearchQuery('')
+    clearDocumentSearch()
     const isGdrive = cfg?.type === 'gdrive'
     const rootId = isGdrive ? (cfg.remote_path || 'root') : '/'
     
@@ -519,23 +539,44 @@ export default function Documents() {
     if (cfg) browseFolder(cfg.id, rootId)
   }
 
-  function browseFolder(configId, folderId) {
+  const DOC_PAGE_SIZE = 240
+  function browseFolder(configId, folderId, options = {}) {
+    const seq = ++browseSeqRef.current
+    const search = options.search ?? (options.keepSearch ? searchQuery : '')
+    const sort = options.sortBy || sortBy
+    if (!options.keepSearch) {
+      setSearchDraft('')
+      setSearchQuery('')
+      setSearchOpen(false)
+    }
     setLoading(true)
     setBrowseError('')
-    setSearchQuery('')
-    browseStorage(configId, folderId, userCode, userRole, mineScope ? 'mine' : '')
-      .then(r => { 
-        setEntries(r.data?.data || [])
+    setVisibleCount(120)
+    browseStorage(configId, folderId, userCode, userRole, mineScope ? 'mine' : '', {
+      limit: DOC_PAGE_SIZE, offset: 0, search, sortBy: sort,
+    })
+      .then(r => {
+        if (browseSeqRef.current !== seq) return
+        const rows = r.data?.data || []
+        setEntries(rows)
+        setEntriesTotal(Number(r.data?.total ?? rows.length))
+        setEntriesTotalDirs(Number(r.data?.total_dirs ?? rows.filter(e => e.is_dir).length))
+        setEntriesTotalFiles(Number(r.data?.total_files ?? rows.filter(e => !e.is_dir).length))
+        setEntriesHasMore(Boolean(r.data?.has_more))
         const canUpload = r.data?.can_upload ?? (isAdmin || false)
         setCanUploadCurrent(canUpload)
         const canDelete = r.data?.can_delete ?? (isAdmin || false)
         setCanDeleteCurrent(canDelete)
       })
       .catch(err => {
+        if (browseSeqRef.current !== seq) return
         setEntries([])
+        setEntriesTotal(0)
+        setEntriesTotalDirs(0)
+        setEntriesTotalFiles(0)
+        setEntriesHasMore(false)
         const msg = err.response?.data?.detail || err.message || 'Không thể kết nối storage'
         if (err.response?.status === 403 && /No permission to access this storage/i.test(msg)) {
-          // Không có quyền → ẩn storage khỏi danh sách và quay về Home, không hiện lỗi
           setConfigs(prev => prev.filter(c => c.id !== configId))
           setActiveConfig(null)
           setBreadcrumbs([{ id: 'ROOT', name: 'Home' }])
@@ -544,7 +585,35 @@ export default function Documents() {
         }
         setBrowseError(msg)
       })
-      .finally(() => setLoading(false))
+      .finally(() => { if (browseSeqRef.current === seq) setLoading(false) })
+  }
+
+  function loadMoreEntries() {
+    if (!activeConfig || loadingMoreEntries) return
+    if (visibleEntries.length < filteredEntries.length) {
+      setVisibleCount(c => c + 120)
+      return
+    }
+    if (!entriesHasMore) return
+    const seq = browseSeqRef.current
+    setLoadingMoreEntries(true)
+    browseStorage(activeConfig.id, breadcrumbs.at(-1)?.id || '/', userCode, userRole, mineScope ? 'mine' : '', {
+      limit: DOC_PAGE_SIZE, offset: entries.length, search: searchQuery, sortBy,
+    })
+      .then(r => {
+        if (browseSeqRef.current !== seq) return
+        const rows = r.data?.data || []
+        setEntries(prev => {
+          const key = e => `${e.is_dir ? 'd' : 'f'}:${e.id || e.name}`
+          const known = new Set(prev.map(key))
+          return [...prev, ...rows.filter(e => !known.has(key(e)))]
+        })
+        setEntriesTotal(Number(r.data?.total ?? entriesTotal))
+        setEntriesHasMore(Boolean(r.data?.has_more))
+        setVisibleCount(c => c + DOC_PAGE_SIZE)
+      })
+      .catch(() => setBrowseError('Không tải thêm được tài liệu. Vui lòng thử lại.'))
+      .finally(() => setLoadingMoreEntries(false))
   }
 
   function openFolder(entry) {
@@ -699,7 +768,33 @@ export default function Documents() {
 
   function handleContextMenu(e, entry) {
     e.preventDefault()
+    // Mobile: nhấn lâu mở action sheet (info tên/dung lượng/ngày + thao tác)
+    if (window.innerWidth <= 767) {
+      setContextMenu({ visible: true, sheet: true, x: 0, y: 0, file: entry })
+      return
+    }
     setContextMenu({ visible: true, x: e.clientX, y: e.clientY, file: entry })
+  }
+
+  // Nhấn lâu trên thẻ ảnh: hiện info/thao tác; chạm thường xem ảnh.
+  function startCardLongPress(e, entry) {
+    if (e.pointerType === 'mouse') return
+    longPressFiredRef.current = false
+    longPressPosRef.current = { x: e.clientX, y: e.clientY }
+    clearTimeout(longPressTimerRef.current)
+    longPressTimerRef.current = setTimeout(() => {
+      longPressFiredRef.current = true
+      try { navigator.vibrate?.(12) } catch (_) {}
+      setContextMenu({ visible: true, sheet: true, x: 0, y: 0, file: entry })
+    }, 500)
+  }
+  function moveCardLongPress(e) {
+    const p = longPressPosRef.current
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 12) cancelCardLongPress()
+  }
+  function cancelCardLongPress() {
+    clearTimeout(longPressTimerRef.current)
+    longPressTimerRef.current = null
   }
 
   // Mobile: nut ⋮ tren the/dong mo action sheet duoi day (thay cum nut noi che icon)
@@ -721,7 +816,6 @@ export default function Documents() {
     if (entry.is_dir) return
     const currentPath = breadcrumbs.at(-1).id
     const fileUrl = buildFileDownloadUrl(activeConfig, entry, currentPath, userCode, userRole)
-    const isImg = isImageFile(entry.name)
 
     // Trong app Android (WebView), cách tải bằng blob + thẻ <a download>
     // không chạy (WebView bỏ qua, bấm không có gì xảy ra). Mở URL bằng
@@ -733,43 +827,49 @@ export default function Documents() {
       return
     }
 
-    const triggerBlobDownload = (blob, fileName) => {
-      const blobUrl = URL.createObjectURL(blob)
+    // Tải trực tiếp bằng trình duyệt (download manager của máy): có thanh
+    // tiến trình, tải tiếp được nhờ Range/206 của backend. Cách cũ fetch
+    // toàn bộ file vào blob trong RAM rồi mới lưu — file lớn (APK 8,5 MB
+    // qua Google Drive) trên mạng di động hay đứt giữa chừng và báo
+    // "Failed to fetch", không có tiến trình, không tải tiếp được.
+    const triggerDirectDownload = () => {
       const link = document.createElement('a')
-      link.href = blobUrl
-      link.download = fileName
+      link.href = fileUrl
+      link.download = entry.name
+      link.rel = 'noopener'
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000)
     }
 
+    // Kiểm tra nhanh bằng HEAD để báo lỗi tiếng Việt rõ ràng (hết quyền,
+    // file đã bị xoá) thay vì để trình duyệt mở trang lỗi JSON. HEAD lỗi
+    // mạng thì vẫn giao trình duyệt tải trực tiếp — đường tải thật có thể
+    // vẫn qua được khi fetch kiểm tra chập chờn.
     try {
-      const response = await fetch(fileUrl, {
-        headers: {
-          'Authorization': 'Bearer ' + sessionStorage.getItem('token')
-        }
-      })
-      if (!response.ok) throw new Error('HTTP ' + response.status)
-      const blob = await response.blob()
-      triggerBlobDownload(blob, entry.name)
-    } catch (err) {
-      if (isImg) {
-        try {
-          const thumbUrlLarge = buildThumbnailUrl(activeConfig, entry, currentPath, userCode, userRole)?.replace('size=400', 'size=1920')
-          if (thumbUrlLarge) {
-            const fallbackRes = await fetch(thumbUrlLarge)
-            if (fallbackRes.ok) {
-              const blob = await fallbackRes.blob()
-              triggerBlobDownload(blob, entry.name)
-              setContextMenu({ visible: false })
-              return
-            }
-          }
-        } catch (_) {}
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 15000)
+      let headRes = null
+      try {
+        headRes = await fetch(fileUrl, { method: 'HEAD', signal: controller.signal })
+      } finally {
+        clearTimeout(timer)
       }
-      alert('Tải file thất bại: ' + (err.message || ''))
+      if (headRes && !headRes.ok) {
+        if (headRes.status === 401 || headRes.status === 403) {
+          alert('Không tải được file: tài khoản chưa có quyền tải file này. Anh/chị liên hệ IT để được cấp quyền.')
+        } else if (headRes.status === 404) {
+          alert('Không tải được file: file không còn tồn tại hoặc đã bị di chuyển.')
+        } else {
+          alert('Không tải được file lúc này (máy chủ báo lỗi ' + headRes.status + '). Anh/chị thử lại sau ít phút.')
+        }
+        setContextMenu({ visible: false })
+        return
+      }
+    } catch (_) {
+      // Bỏ qua lỗi kiểm tra, tải trực tiếp ở dưới.
     }
+    triggerDirectDownload()
     setContextMenu({ visible: false })
   }
 
@@ -809,7 +909,7 @@ export default function Documents() {
       setActiveConfig(null)
       setBreadcrumbs([{ id: 'ROOT', name: 'Home' }])
       setEntries([])
-      setSearchQuery('')
+      clearDocumentSearch()
       return
     }
 
@@ -953,7 +1053,7 @@ export default function Documents() {
       setUploadProgress(0)
       setUploadStatusText('')
       setUploadSuccess(false)
-      browseFolder(activeConfig.id, currentPath)
+      browseFolder(activeConfig.id, currentPath, { keepSearch: true })
     }, 1200)
   }
 
@@ -1003,7 +1103,7 @@ export default function Documents() {
       
       setShowCreateFolder(false)
       setNewFolderName('')
-      browseFolder(activeConfig.id, currentPath)
+      browseFolder(activeConfig.id, currentPath, { keepSearch: true })
     } catch (err) {
       setUploadError(err.message)
     } finally {
@@ -1036,7 +1136,7 @@ export default function Documents() {
         const errData = await response.json().catch(() => ({}))
         throw new Error(errData.detail || `HTTP ${response.status}`)
       }
-      browseFolder(activeConfig.id, currentPath)
+      browseFolder(activeConfig.id, currentPath, { keepSearch: true })
     } catch (err) {
       setUploadError(err.message)
     } finally {
@@ -1384,24 +1484,89 @@ export default function Documents() {
       </div>
 
       {/* ─── Toolbar ──────────────────────────────────────────── */}
-      <div className="doc-toolbar">
+      <div className={`doc-toolbar${searchOpen ? ' doc-search-is-open' : ''}`}>
         <div className="doc-breadcrumb doc-breadcrumb-desktop">{breadcrumbEl}</div>
         
         <div className="doc-toolbar-actions">
           {/* Các nút này chỉ hiện khi đã chui vào 1 ổ đĩa (activeConfig != null) */}
           {activeConfig && (
             <>
-              <div className="doc-search-wrap-mini">
-                <Search size={13} className="doc-search-mini-icon" />
-                <input type="text" className="doc-search-mini-input" aria-label="Tìm file trong thư mục"
-                  placeholder="Tìm file..."
-                  value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
-                {searchQuery && (
-                  <button type="button" className="doc-search-mini-clear" onClick={() => setSearchQuery('')} aria-label="Xóa tìm kiếm">
-                    <X size={13} />
+              <div className={`doc-search-expand${searchOpen ? ' is-open' : ''}${searchQuery ? ' has-query' : ''}`}>
+                {!searchOpen ? (
+                  <button
+                    ref={searchButtonRef}
+                    type="button"
+                    className="doc-search-open-btn"
+                    onClick={openDocumentSearch}
+                    aria-label="Tìm file trong thư mục"
+                    aria-expanded="false"
+                    title="Tìm file"
+                  >
+                    <Search size={18} />
+                    <span>Tìm file</span>
                   </button>
+                ) : (
+                  <form
+                    className="doc-search-form"
+                    role="search"
+                    onSubmit={e => { e.preventDefault(); submitDocumentSearch() }}
+                  >
+                    <Search size={18} className="doc-search-mini-icon" aria-hidden="true" />
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      className="doc-search-mini-input"
+                      aria-label="Tìm file trong thư mục"
+                      aria-expanded="true"
+                      placeholder="Tìm trong thư mục này…"
+                      autoComplete="off"
+                      enterKeyHint="search"
+                      value={searchDraft}
+                      onChange={e => setSearchDraft(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault()
+                          clearDocumentSearch()
+                          window.requestAnimationFrame(() => searchButtonRef.current?.focus())
+                        }
+                      }}
+                    />
+                    {searchQuery && searchDraft.trim() === searchQuery && (
+                      <span className="doc-search-count" aria-live="polite">
+                        {entriesTotal} kết quả
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="doc-search-mini-clear"
+                      onClick={() => {
+                        clearDocumentSearch()
+                        window.requestAnimationFrame(() => searchButtonRef.current?.focus())
+                      }}
+                      aria-label="Xoá tìm kiếm và đóng"
+                      title="Xoá và đóng"
+                    >
+                      <X size={17} />
+                    </button>
+                  </form>
                 )}
               </div>
+              <button type="button" className="doc-mobile-sort-btn" onClick={() => setShowSortSheet(true)} aria-label="Sắp xếp tài liệu">
+                <ArrowUpDown size={14} />
+                <span className="doc-mobile-sort-label">{currentSort.short}</span>
+                {!loading && filteredEntries.length > 0 && (
+                  <span className="doc-mobile-count">· {entriesTotal}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className="doc-mobile-view-btn"
+                onClick={() => selectViewMode(viewMode === 'grid' ? 'list' : 'grid')}
+                aria-label={viewMode === 'grid' ? 'Chuyển sang dạng danh sách' : 'Chuyển sang dạng lưới'}
+                title={viewMode === 'grid' ? 'Dạng danh sách' : 'Dạng lưới'}
+              >
+                {viewMode === 'grid' ? <List size={19} /> : <LayoutGrid size={19} />}
+              </button>
               {(isAdmin || canUploadCurrent) && (
                 <div className="doc-upload-actions-inline" style={{ display: 'flex', gap: '0.5rem' }}>
                   <button className="doc-btn doc-btn-primary" onClick={() => setShowUpload(true)} title="Tải file lên" aria-label="Tải file lên">
@@ -1442,7 +1607,7 @@ export default function Documents() {
             </button>
           </div>
           <button className="doc-btn doc-btn-ghost doc-btn-icon doc-hide-mobile" onClick={() => {
-            if (activeConfig) browseFolder(activeConfig.id, breadcrumbs.at(-1).id)
+            if (activeConfig) browseFolder(activeConfig.id, breadcrumbs.at(-1).id, { keepSearch: true })
             else loadConfigs()
           }} title="Làm mới">
             <RefreshCw size={15} />
@@ -1462,7 +1627,7 @@ export default function Documents() {
                   )}
                   <button onClick={() => {
                     setShowMoreMenu(false)
-                    if (activeConfig) browseFolder(activeConfig.id, breadcrumbs.at(-1).id)
+                    if (activeConfig) browseFolder(activeConfig.id, breadcrumbs.at(-1).id, { keepSearch: true })
                     else loadConfigs()
                   }}>
                     <RefreshCw size={15} /> Làm mới
@@ -1485,28 +1650,6 @@ export default function Documents() {
           </div>
         </div>
       </div>
-
-      {/* ─── Mobile Drive sub-bar: Sắp xếp + số mục + 1-tap đổi kiểu xem ─── */}
-      {activeConfig && (
-        <div className="doc-mobile-subbar">
-          <button type="button" className="doc-mobile-sort-btn" onClick={() => setShowSortSheet(true)} aria-label="Sắp xếp tài liệu">
-            <ArrowUpDown size={14} />
-            <span>{currentSort.short}</span>
-            {!loading && filteredEntries.length > 0 && (
-              <span className="doc-mobile-count">· {filteredEntries.length}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="doc-mobile-view-btn"
-            onClick={() => selectViewMode(viewMode === 'grid' ? 'list' : 'grid')}
-            aria-label={viewMode === 'grid' ? 'Chuyển sang dạng danh sách' : 'Chuyển sang dạng lưới'}
-            title={viewMode === 'grid' ? 'Dạng danh sách' : 'Dạng lưới'}
-          >
-            {viewMode === 'grid' ? <List size={19} /> : <LayoutGrid size={19} />}
-          </button>
-        </div>
-      )}
 
       </div>{/* /doc-sticky-top */}
 
@@ -1618,7 +1761,7 @@ export default function Documents() {
             <div className="doc-grid-state doc-grid-error">
               <Folder size={40} />
               <p>{browseError}</p>
-              <button className="doc-btn doc-btn-secondary" onClick={() => browseFolder(activeConfig.id, breadcrumbs.at(-1).id)}>Thử lại</button>
+              <button className="doc-btn doc-btn-secondary" onClick={() => browseFolder(activeConfig.id, breadcrumbs.at(-1).id, { keepSearch: true })}>Thử lại</button>
             </div>
           )}
 
@@ -1654,14 +1797,22 @@ export default function Documents() {
               return (
                 <div key={`${e.is_dir ? 'd' : 'f'}-${e.id || e.name}-${i}`} className={`doc-card${e.is_dir ? ' doc-card-dir' : ' doc-card-file'}${isImg ? ' doc-card-image' : ''}`}
                   role="button" tabIndex={0}
-                  onClick={() => e.is_dir ? openFolder(e) : handlePreviewFile(e)}
+                  onClick={() => {
+                    if (longPressFiredRef.current) { longPressFiredRef.current = false; return }
+                    e.is_dir ? openFolder(e) : handlePreviewFile(e)
+                  }}
                   onKeyDown={cardKey(() => e.is_dir ? openFolder(e) : handlePreviewFile(e))}
                   onContextMenu={(ev) => handleContextMenu(ev, e)}
+                  onPointerDown={isImg ? (ev) => startCardLongPress(ev, e) : undefined}
+                  onPointerMove={isImg ? moveCardLongPress : undefined}
+                  onPointerUp={isImg ? cancelCardLongPress : undefined}
+                  onPointerLeave={isImg ? cancelCardLongPress : undefined}
+                  onPointerCancel={isImg ? cancelCardLongPress : undefined}
                   aria-label={`${e.is_dir ? 'Mở thư mục' : 'Mở'} ${e.name}`}
                   title={e.name}>
                   <div className="doc-card-icon">
                     {isImg && thumbUrl ? (
-                      <img src={thumbUrl} alt={e.name} loading="lazy" decoding="async" className="doc-card-thumb" referrerPolicy="no-referrer"
+                      <img src={thumbUrl} alt={e.name} loading="lazy" decoding="async" draggable={false} className="doc-card-thumb" referrerPolicy="no-referrer"
                         onError={(ev) => {
                           ev.currentTarget.style.display = 'none'
                           ev.currentTarget.nextSibling.style.display = 'flex'
@@ -1676,30 +1827,39 @@ export default function Documents() {
                     {extBadge && <span className="doc-card-ext-badge" style={{ color: iconColor }}>{extBadge}</span>}
                   </div>
 
-                  <div className="doc-card-foot">
-                    <span className="doc-card-foot-icon" style={{ color: iconColor }}>
-                      {e.is_dir ? <PhosphorDuotoneIcon name="documents" size={22} /> : <IconComp size={18} />}
-                    </span>
-                    <span className="doc-card-foot-main">
-                      <span className="doc-card-name">{e.name}</span>
-                      <span className="doc-card-meta">{entryMeta(e)}</span>
-                    </span>
-                    <button type="button" className="doc-card-more" aria-label={`Tùy chọn ${e.name}`} aria-haspopup="menu"
+                  {isImg ? (
+                    /* Thẻ ảnh: chỉ hiện ảnh, giữ ⋮ nhỏ phủ góc để thao tác */
+                    <button type="button" className="doc-card-more doc-card-more-overlay" aria-label={`Tùy chọn ${e.name}`} aria-haspopup="menu"
                       onClick={(ev) => openEntryActions(ev, e)}>
-                      <MoreVertical size={18} />
+                      <MoreVertical size={16} />
                     </button>
-                  </div>
+                  ) : (
+                    <div className="doc-card-foot">
+                      <span className="doc-card-foot-icon" style={{ color: iconColor }}>
+                        {e.is_dir ? <PhosphorDuotoneIcon name="documents" size={22} /> : <IconComp size={18} />}
+                      </span>
+                      <span className="doc-card-foot-main">
+                        <span className="doc-card-name">{e.name}</span>
+                        <span className="doc-card-meta">{entryMeta(e)}</span>
+                      </span>
+                      <button type="button" className="doc-card-more" aria-label={`Tùy chọn ${e.name}`} aria-haspopup="menu"
+                        onClick={(ev) => openEntryActions(ev, e)}>
+                        <MoreVertical size={18} />
+                      </button>
+                    </div>
+                  )}
 
-                  {!e.is_dir && canPreviewFile(e.name) && (
+                  {!isImg && !e.is_dir && canPreviewFile(e.name) && (
                     <button className="doc-card-preview" onClick={(ev) => { ev.stopPropagation(); handlePreviewFile(e) }} title="Xem trước">
                       <Eye size={14} />
                     </button>
                   )}
-                  {!e.is_dir && isCraftOpenable(e.name) && (
+                  {!isImg && !e.is_dir && isCraftOpenable(e.name) && (
                     <button className="doc-card-preview" style={{ right: '6.4rem' }} onClick={(ev) => { ev.stopPropagation(); openWithCraft(e, currentPath) }} title="Mở bằng Craft (Word/Grid/Pdf, không cần OnlyOffice)">
                       <FileCog size={14} />
                     </button>
                   )}
+                  {!isImg && (<>
                   <button className="doc-card-share" onClick={(ev) => { ev.stopPropagation(); handleShareEntry(e) }} title={e.is_dir ? 'Chia sẻ thư mục' : 'Chia sẻ'}>
                     <Share2 size={14} />
                   </button>
@@ -1713,6 +1873,7 @@ export default function Documents() {
                       <Trash2 size={14} />
                     </button>
                   )}
+                  </>)}
                 </div>
               )
             }
@@ -1721,7 +1882,7 @@ export default function Documents() {
               <div className="doc-drive-sections">
                 {visibleDirs.length > 0 && (
                   <>
-                    {hasBoth && <div className="doc-section-label">Thư mục ({visibleDirs.length})</div>}
+                    {hasBoth && <div className="doc-section-label">Thư mục ({entriesTotalDirs || visibleDirs.length})</div>}
                     <div className="doc-card-grid doc-card-grid-dirs">
                       {breadcrumbs.length > 2 && (
                         <div className="doc-card doc-card-dir doc-card-back" role="button" tabIndex={0} onClick={goBack} onKeyDown={cardKey(goBack)} aria-label="Quay lại thư mục trước">
@@ -1739,7 +1900,7 @@ export default function Documents() {
                 )}
                 {visibleFiles.length > 0 && (
                   <>
-                    {hasBoth && <div className="doc-section-label">Tệp ({visibleFiles.length})</div>}
+                    {hasBoth && <div className="doc-section-label">Tệp ({entriesTotalFiles || visibleFiles.length})</div>}
                     <div className="doc-card-grid doc-card-grid-files">
                       {visibleDirs.length === 0 && breadcrumbs.length > 2 && (
                         <div className="doc-card doc-card-dir doc-card-back" role="button" tabIndex={0} onClick={goBack} onKeyDown={cardKey(goBack)} aria-label="Quay lại thư mục trước">
@@ -1824,7 +1985,7 @@ export default function Documents() {
                             <Eye size={14} />
                           </button>
                         )}
-                        {!e.is_dir && isCraftOpenable(e.name) && (
+                        {!isImg && !e.is_dir && isCraftOpenable(e.name) && (
                           <button className="doc-row-action" title="Mở bằng Craft (Word/Grid/Pdf, không cần OnlyOffice)" onClick={(ev) => { ev.stopPropagation(); openWithCraft(e, breadcrumbs.at(-1).id); }}>
                             <FileCog size={14} />
                           </button>
@@ -1852,10 +2013,10 @@ export default function Documents() {
         </>
       )}
 
-      {activeConfig && !loading && !browseError && filteredEntries.length > visibleEntries.length && (
+      {activeConfig && !loading && !browseError && (filteredEntries.length > visibleEntries.length || entriesHasMore) && (
         <div style={{ textAlign: 'center', padding: '12px 0 20px' }}>
-          <button className="doc-btn doc-btn-secondary" onClick={() => setVisibleCount(c => c + 120)}>
-            Hiện thêm ({filteredEntries.length - visibleEntries.length} mục còn lại)
+          <button className="doc-btn doc-btn-secondary" onClick={loadMoreEntries} disabled={loadingMoreEntries}>
+            {loadingMoreEntries ? 'Đang tải thêm…' : `Hiện thêm (${Math.max(0, entriesTotal - visibleEntries.length)} mục còn lại)`}
           </button>
         </div>
       )}
@@ -2199,7 +2360,11 @@ export default function Documents() {
                 key={opt.key}
                 type="button"
                 className={`doc-context-menu-item${sortBy === opt.key ? ' is-selected' : ''}`}
-                onClick={() => { setSortBy(opt.key); setShowSortSheet(false) }}
+                onClick={() => {
+                  setSortBy(opt.key)
+                  setShowSortSheet(false)
+                  if (activeConfig) browseFolder(activeConfig.id, breadcrumbs.at(-1)?.id || '/', { sortBy: opt.key, keepSearch: true })
+                }}
               >
                 <ArrowUpDown size={16} />
                 <span style={{ flex: 1 }}>{opt.label}</span>

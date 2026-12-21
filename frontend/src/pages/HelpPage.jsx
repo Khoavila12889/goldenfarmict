@@ -28,9 +28,9 @@ const GUIDES = [
     desc: 'Đăng ký công tác — đăng ký & theo dõi lịch công tác ngoài tỉnh', content: tripsMd },
   { key: 'Approvals', icon: CheckCircle, color: '#059669', bg: '#d1fae5',
     desc: 'Phê duyệt — gửi yêu cầu trình ký theo quy trình động', content: approvalsMd },
-  { key: 'Employees', icon: Users, color: '#0a5b35', bg: '#e8f0fe',
+  { key: 'Employees', icon: Users, color: '#0a5b35', bg: '#e8f0fe', adminOnly: true,
     desc: 'Quản lý nhân viên — danh bạ toàn công ty, thêm/sửa/xóa NV', content: employeesMd },
-  { key: 'Equipment', icon: Monitor, color: '#0d9488', bg: '#ccfbf1',
+  { key: 'Equipment', icon: Monitor, color: '#0d9488', bg: '#ccfbf1', adminOnly: true,
     desc: 'Quản lý thiết bị CNTT — theo dõi vòng đời tài sản', content: equipmentMd },
   { key: 'Licenses', icon: Key, color: '#ca8a04', bg: '#fef9c3',
     desc: 'License & phần mềm — quản lý bản quyền, cảnh báo hết hạn', content: licensesMd },
@@ -38,7 +38,7 @@ const GUIDES = [
     desc: 'Tài liệu — duyệt & quản lý tệp tin từ File Server dùng chung', content: documentsMd },
   { key: 'SalarySlips', icon: Receipt, color: '#dc2626', bg: '#fef2f2',
     desc: 'Phiếu lương — xem & tải phiếu lương hàng tháng', content: salaryMd },
-  { key: 'Permissions', icon: Shield, color: '#7c3aed', bg: '#f5f3ff',
+  { key: 'Permissions', icon: Shield, color: '#7c3aed', bg: '#f5f3ff', adminOnly: true,
     desc: 'Phân quyền tài liệu — thiết lập quyền truy cập kho lưu trữ', content: permissionsMd },
   { key: 'Profile', icon: User, color: '#2563eb', bg: '#eff6ff',
     desc: 'Hồ sơ cá nhân — xem thông tin, đổi mật khẩu, thiết bị đang mượn', content: profileMd },
@@ -49,10 +49,12 @@ const GUIDES = [
 export default function HelpPage() {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(null)
+  const isAdmin = sessionStorage.getItem('user_role') === 'admin'
 
   const filtered = GUIDES.filter(g =>
-    !search || g.key.toLowerCase().includes(search.toLowerCase()) ||
-    g.desc.toLowerCase().includes(search.toLowerCase())
+    (!g.adminOnly || isAdmin) &&
+    (!search || g.key.toLowerCase().includes(search.toLowerCase()) ||
+    g.desc.toLowerCase().includes(search.toLowerCase()))
   )
 
   return (

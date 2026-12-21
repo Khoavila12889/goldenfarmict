@@ -11,14 +11,14 @@ import { changePassword, getProfile, getChatRooms, getPendingIncomingCall, markC
 import { initPush } from '../services/push'
 import { syncServerDefaultSounds } from '../services/chatSounds'
 import { reportDevice } from '../services/deviceReport'
-import { checkNativeUpdate } from '../services/appUpdate'
+import { checkNativeUpdate, snoozeNativeUpdate, installNativeUpdate, installDownloadedApk, openInstallPermissionSettings } from '../services/appUpdate'
 import { initGpsBackgroundServices, stopAllGpsBackgroundServices } from '../services/gpsTracking'
 import { isGpsPlatformAllowed } from '../services/platform'
-import AppUpdateButton from './AppUpdate'
 import FeedbackBot from './FeedbackBot'
 import { driver } from 'driver.js'
 import 'driver.js/dist/driver.css'
 import BrandLogo from './BrandLogo'
+import { isWelcomeTourPending, markWelcomeTourSeen, WELCOME_TOUR_AUTO_DISMISS_MS } from '../utils/welcomeTour'
 
 const iconMap = {
   dashboard: LayoutDashboard,
@@ -85,6 +85,7 @@ const allNavItems = [
   { path: '/salary-slip-admin', label: 'Quản lý lương', icon: 'salaryAdmin', roles: ['head', 'deputy', 'manager', 'admin'] },
   { path: '/devices', label: 'Điện thoại nhân viên', icon: 'devices', roles: ['admin'] },
   { path: '/admin/settings', label: 'Cài đặt', icon: 'adminSettings', roles: ['admin'] },
+  { path: '/ai-business-studio', label: 'AI Business Studio', icon: 'botDemo', roles: ['admin'] },
   { path: '/help', label: 'Trợ giúp', icon: 'help', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
 ]
 
@@ -124,7 +125,8 @@ export default function Layout() {
   
   // States cho Topbar Auto-hide
   const [isTopbarVisible, setIsTopbarVisible] = useState(true)
-  const [isTourActive, setIsTourActive] = useState(() => !localStorage.getItem('has_seen_welcome_tour'))
+  const [isTourActive, setIsTourActive] = useState(() =>
+    isWelcomeTourPending(sessionStorage.getItem('user_code')))
 
   const [oldPwd, setOldPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
@@ -155,27 +157,41 @@ export default function Layout() {
     return () => { try { stopAllGpsBackgroundServices() } catch { /* noop */ } }
   }, [])
 
+  // Native (màn hình gọi đến) điều hướng SPA không reload trang.
+  useEffect(() => {
+    window.__gfNavigate = (url) => navigate(url)
+    return () => { if (window.__gfNavigate) delete window.__gfNavigate }
+  }, [navigate])
+
   // Tự động kiểm tra cuộc gọi đến đang chờ khi mở app / quay lại app từ thông báo
   // (đảm bảo kể cả khi app vừa khởi động từ trạng thái bị tắt hoặc đang ở Dashboard,
   // hệ thống tự chuyển thẳng sang /chat để hiện giao diện Nghe / Từ chối ngay lập tức).
   useEffect(() => {
     let alive = true
+    let inFlight = false
     const checkPendingCall = async () => {
-      if (!alive || document.hidden) return
+      if (!alive || document.hidden || inFlight) return
       if (window.location.pathname.startsWith('/chat')) return
+      inFlight = true
       try {
         const res = await getPendingIncomingCall()
         if (alive && res?.data?.has_call && !window.location.pathname.startsWith('/chat')) {
-          navigate('/chat?incoming_call=1')
+          const p = new URLSearchParams({ incoming_call: '1' })
+          if (res.data.call_id) p.set('call_id', res.data.call_id)
+          if (res.data.room_id) p.set('room_id', res.data.room_id)
+          try {
+            if (new URLSearchParams(window.location.search).get('auto_answer') === '1') p.set('auto_answer', '1')
+          } catch { /* noop */ }
+          navigate(`/chat?${p}`)
         }
-      } catch { /* noop */ }
+      } catch { /* noop */ } finally { inFlight = false }
     }
     checkPendingCall()
     const onVisible = () => { if (!document.hidden) checkPendingCall() }
     const onFocus = () => checkPendingCall()
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', onFocus)
-    const timer = setInterval(checkPendingCall, 5000)
+    const timer = setInterval(checkPendingCall, 12000)
     return () => {
       alive = false
       clearInterval(timer)
@@ -206,7 +222,7 @@ export default function Layout() {
       } catch (_) { /* badge không hiện, tab Chat vẫn mở được */ }
     }
     refresh()
-    const timer = window.setInterval(refresh, 30000)
+    const timer = window.setInterval(refresh, 60000)
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
     return () => {
@@ -222,8 +238,56 @@ export default function Layout() {
 
   // Có bản APK mới (thay đổi native) thì hiện banner mời cập nhật
   const [apkUpdate, setApkUpdate] = useState(null)
+  // Cập nhật APK trong app: idle | downloading | verifying |
+  // need_permission | installing | error (kèm % và thông báo ngắn).
+  const [apkInstall, setApkInstall] = useState({ stage: 'idle', percent: 0, message: '' })
+  const apkInstallRef = useRef(apkInstall)
+  apkInstallRef.current = apkInstall
+  const runApkInstall = async (retryDownloaded = false) => {
+    if (!apkUpdate || ['downloading', 'verifying', 'installing'].includes(apkInstallRef.current.stage)) return
+    setApkInstall({ stage: 'downloading', percent: 0, message: 'Đang tải bản mới…' })
+    try {
+      const onProgress = (e) => setApkInstall({
+        stage: e?.stage || 'downloading',
+        percent: Number(e?.percent) || 0,
+        message: e?.message || '',
+      })
+      const res = retryDownloaded
+        ? await installDownloadedApk()
+        : await installNativeUpdate(apkUpdate, onProgress)
+      if (res?.status === 'need_permission') {
+        setApkInstall({ stage: 'need_permission', percent: 100, message: 'Đã tải xong. Bật “Cho phép cài ứng dụng” cho GoldenFarm rồi quay lại bấm Cài đặt.' })
+      } else if (res?.status === 'browser') {
+        setApkInstall({ stage: 'idle', percent: 0, message: '' })
+      } else {
+        setApkInstall({ stage: 'installing', percent: 100, message: 'Đang mở trình cài đặt…' })
+      }
+    } catch (e) {
+      setApkInstall({ stage: 'error', percent: 0, message: String(e?.message || e || 'Cập nhật thất bại.') })
+    }
+  }
   useEffect(() => {
-    checkNativeUpdate().then(info => { if (info) setApkUpdate(info) })
+    let alive = true
+    const check = () => {
+      if (document.visibilityState === 'hidden') return
+      if (apkInstallRef.current.stage === 'need_permission') {
+        installDownloadedApk().then(res => {
+          if (!alive) return
+          if (res?.status === 'installing') setApkInstall({ stage: 'installing', percent: 100, message: 'Đang mở trình cài đặt…' })
+        }).catch(() => { /* chưa cấp quyền: giữ banner hướng dẫn */ })
+      }
+      checkNativeUpdate().then(info => { if (alive && info) setApkUpdate(info) })
+    }
+    check()
+    const timer = setInterval(check, 2 * 60 * 1000)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('focus', check)
+    }
   }, [])
 
   // ─── LOGIC AUTO HIDE TOPBAR BẰNG TỌA ĐỘ CHUỘT ─────────────────
@@ -291,21 +355,90 @@ export default function Layout() {
   useEffect(() => {
     if (!isTourActive) return
 
-    let welcomeDriver = null
     let sidebarDriver = null
-    let dismissTimer = null
+    let tilePoll = null
+    let tileTimer = null
+    let autoTimer = null
 
     const handleTourFinish = () => {
-      localStorage.setItem('has_seen_welcome_tour', 'true')
-      setIsTourActive(false) 
+      if (autoTimer) { clearTimeout(autoTimer); autoTimer = null }
+      markWelcomeTourSeen(userCode)
+      setIsTourActive(false)
+    }
+
+    // Nút "Bỏ qua" rõ chữ trong popover tour (driver.js chỉ có nút X):
+    // bấm là kết thúc tour, ở lại Dashboard, không hiện lại.
+    const addSkipButton = (popover, getDriver) => {
+      const footer = popover?.footerButtons
+      if (!footer || footer.querySelector('.gf-tour-skip')) return
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'gf-tour-skip'
+      btn.textContent = 'Bỏ qua'
+      btn.addEventListener('click', () => {
+        try { getDriver()?.destroy() } catch { /* noop */ }
+        handleTourFinish()
+      })
+      footer.prepend(btn)
+    }
+
+    // Mobile lần đầu: ở Dashboard trước, highlight ô Phiếu lương ngay trên
+    // Dashboard. Chỉ khi bấm "Xem ngay" mới vào Phiếu lương; đóng/bỏ qua
+    // thì ở lại Dashboard dùng app bình thường, tour không lặp lại.
+    const startMobileTour = () => {
+      // Mở app từ thông báo/deep-link vào thẳng màn khác: không kéo
+      // user về Dashboard, coi như tour phiên này đã qua.
+      if (location.pathname !== '/') {
+        handleTourFinish()
+        return
+      }
+      let tries = 0
+      tilePoll = setInterval(() => {
+        const tile = document.querySelector('[data-tour="salary-mobile"]')
+        tries += 1
+        if (!tile && tries < 25) return
+        clearInterval(tilePoll)
+        tilePoll = null
+        if (!tile) { handleTourFinish(); return }
+        // Tour 1 bước ngắn như cũ (anh chốt 21/12/2026): cuộn thẳng tới
+        // ô Phiếu lương, chỉ Xem ngay / Bỏ qua, không Tiếp/Quay lại.
+        tile.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        tileTimer = setTimeout(() => {
+          sidebarDriver = driver({
+            animate: true,
+            popoverClass: 'tour-popover',
+            doneBtnText: 'Xem ngay',
+            showButtons: ['next', 'close'],
+            onPopoverRender: (popover) => addSkipButton(popover, () => sidebarDriver),
+            steps: [{
+              element: '[data-tour="salary-mobile"]',
+              popover: {
+                title: 'Phiếu lương',
+                description: 'Dashboard → Thu nhập & Tài nguyên → Phiếu lương. Nhấn "Xem ngay" để mở.',
+                side: 'bottom',
+                align: 'center',
+              },
+            }],
+            onDoneClick: () => {
+              sidebarDriver.destroy()
+              handleTourFinish()
+              navigate('/salary-slip')
+            },
+            onDestroyed: handleTourFinish,
+          })
+          sidebarDriver.drive()
+          // Tự tắt sau 5 giây nếu user không bấm Xem ngay/Bỏ qua.
+          autoTimer = setTimeout(() => {
+            try { sidebarDriver?.destroy() } catch { /* noop */ }
+            handleTourFinish()
+          }, WELCOME_TOUR_AUTO_DISMISS_MS)
+        }, 300)
+      }, 200)
     }
 
     const startSidebarTour = () => {
-      // Mobile (≤767px) không còn drawer: mọi module nằm ở Dashboard,
-      // tour đi thẳng Phiếu lương thay vì mở sidebar ẩn.
       if (window.innerWidth <= 767) {
-        handleTourFinish()
-        navigate('/salary-slip')
+        startMobileTour()
         return
       }
       setIsSidebarOpen(true)
@@ -321,14 +454,15 @@ export default function Layout() {
         sidebarDriver = driver({
           animate: true,
           popoverClass: 'tour-popover',
+          doneBtnText: 'Xem ngay',
+          showButtons: ['next', 'close'],
+          onPopoverRender: (popover) => addSkipButton(popover, () => sidebarDriver),
           steps: [{
             element: '[data-tour="salary"]',
             popover: {
               title: 'Phiếu lương',
-              description: 'Nhấn "Xem ngay" để đến trang Phiếu lương và nhập mật khẩu.',
+              description: 'Nhấn "Xem ngay" để mở phiếu lương của bạn.',
               side: 'right',
-              showButtons: ['close'],
-              doneBtnText: 'Xem ngay',
             },
           }],
           onDoneClick: () => {
@@ -342,51 +476,17 @@ export default function Layout() {
       }, 400)
     }
 
-    const showTimer = setTimeout(() => {
-      // Mobile: dashboard là app, hero là header (topbar ẩn ở route /)
-      // nên bỏ popover chào neo vào .bk-topbar, đi thẳng bước tiếp theo.
-      if (window.innerWidth <= 767) {
-        startSidebarTour()
-        return
-      }
-      welcomeDriver = driver({
-        animate: true,
-        popoverClass: 'tour-popover',
-        steps: [{
-          element: '.bk-topbar',
-          popover: {
-            title: 'Chào mừng bạn đến với GOLDENFARM ICT!',
-            description: 'Hệ thống quản lý tập trung dành cho doanh nghiệp.',
-            doneBtnText: 'Bắt đầu',
-            showButtons: ['next'],
-            side: 'bottom',
-            align: 'center',
-          },
-        }],
-        onDoneClick: () => {
-          clearTimeout(dismissTimer)
-          if (welcomeDriver) welcomeDriver.destroy()
-          startSidebarTour()
-        },
-        onDestroyed: handleTourFinish,
-      })
-      welcomeDriver.drive()
-
-      dismissTimer = setTimeout(() => {
-        if (welcomeDriver && welcomeDriver.isActive()) {
-          welcomeDriver.destroy()
-          startSidebarTour()
-        }
-      }, 5000)
-    }, 500)
+    // Tour 1 bước chỉ thẳng Phiếu lương, mobile lẫn desktop.
+    const showTimer = setTimeout(startSidebarTour, 200)
 
     return () => {
       clearTimeout(showTimer)
-      clearTimeout(dismissTimer)
-      if (welcomeDriver && welcomeDriver.isActive()) welcomeDriver.destroy()
+      clearTimeout(tileTimer)
+      if (autoTimer) clearTimeout(autoTimer)
+      if (tilePoll) clearInterval(tilePoll)
       if (sidebarDriver && sidebarDriver.isActive()) sidebarDriver.destroy()
     }
-  }, [navigate, userRole, isTourActive])
+  }, [navigate, userRole, isTourActive, location.pathname, userCode])
 
   // ─── HÀM KIỂM TRA QUYỀN TRUY CẬP MODULE CHUẨN RBAC ──────────────────
   function hasModuleAccess(path) {
@@ -401,15 +501,27 @@ export default function Layout() {
       if (gpsPerms?.['gps-attendance'] !== undefined) return !!gpsPerms['gps-attendance']?.can_view
       return ['user', 'head', 'deputy', 'manager', 'admin'].includes(userRole)
     }
+    if (path === '/ai-business-studio') return userRole === 'admin'
     if (userRole === 'admin') return true
     if (path === '/ncud') return (userDepartment || '') === 'Nghiên cứu ứng dụng'
     if (path === '/permissions') return false
+    if (path === '/tools/drawio' || path === '/formulas/print' || path === '/formulas/manage') {
+      // Vẽ sơ đồ + In/Quản lý công thức mặc định ẩn: chỉ admin (đã
+      // return ở trên) hoặc user được cấp Xem trong Phân quyền.
+      const dp = userPerms !== null ? userPerms : (() => {
+        try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
+      })()
+      const key = path === '/tools/drawio' ? 'drawio'
+        : path === '/formulas/print' ? 'factory-printing' : 'formula-management'
+      return !!dp?.[key]?.can_view
+    }
     if (path === '/admin/settings') {
-      // Tổng hợp Chấm công GPS trong Cài đặt: attendance.can_edit được vào.
+      // Cài đặt: attendance.can_edit (Chấm công GPS) hoặc
+      // permission-diagram.can_view (Sơ đồ phân quyền) được vào.
       const sp = userPerms !== null ? userPerms : (() => {
         try { return JSON.parse(sessionStorage.getItem('user_permissions') || 'null') } catch { return null }
       })()
-      return !!sp?.attendance?.can_edit
+      return !!sp?.attendance?.can_edit || !!sp?.['permission-diagram']?.can_view
     }
 
     const moduleKey = MODULE_MAP[path]
@@ -676,7 +788,10 @@ export default function Layout() {
           background: #0a5b35; color: #fff; font-size: 0.88rem;
           position: relative; z-index: 60;
         }
-        .apk-update-banner-text { flex: 1 1 180px; min-width: 0; line-height: 1.35; }
+        .apk-update-banner-text { flex: 1 1 auto; min-width: 0; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .apk-update-progress { flex: 1 1 100%; height: 4px; border-radius: 999px; background: rgba(255,255,255,.35); overflow: hidden; }
+        .apk-update-progress > span { display: block; height: 100%; background: #fff; border-radius: 999px; transition: width .2s ease; }
+        .apk-update-banner-action:disabled { opacity: .6; }
         .apk-update-banner-action,
         .apk-update-banner-close {
           min-height: 44px; cursor: pointer; flex: 0 0 auto;
@@ -1032,7 +1147,7 @@ export default function Layout() {
             <button className="logout-btn" onClick={handleLogout}>Đăng xuất</button>
           </div>
       </aside>
-      <AppUpdateButton />
+      {/* Popup OTA gắn ở App.jsx (cả màn login) — không gắn lại ở đây tránh trùng. */}
 
       {/* User Popup */}
       {showUserPopup && (
@@ -1142,24 +1257,50 @@ export default function Layout() {
 
       {apkUpdate && (
         <div className="apk-update-banner" role="status">
-          <span className="apk-update-banner-text">
-            Có bản app mới {apkUpdate.versionName} — bấm Cập nhật để tải và cài.
+          <span className="apk-update-banner-text" style={['need_permission','error'].includes(apkInstall.stage) ? { whiteSpace: 'normal' } : undefined}>
+            {apkInstall.stage === 'idle' && `Có bản APK mới ${apkUpdate.versionName}`}
+            {apkInstall.stage === 'downloading' && `Đang tải bản mới… ${apkInstall.percent}%`}
+            {apkInstall.stage === 'verifying' && 'Đang kiểm tra bản cài…'}
+            {apkInstall.stage === 'need_permission' && apkInstall.message}
+            {apkInstall.stage === 'installing' && 'Đang mở trình cài đặt…'}
+            {apkInstall.stage === 'error' && apkInstall.message}
           </span>
-          <button
-            type="button"
-            className="apk-update-banner-action"
-            onClick={() => window.open(apkUpdate.url, '_system')}
-          >
-            Cập nhật
-          </button>
-          <button
-            type="button"
-            className="apk-update-banner-close"
-            onClick={() => setApkUpdate(null)}
-            aria-label="Để sau"
-          >
-            ✕
-          </button>
+          {(apkInstall.stage === 'downloading' || apkInstall.stage === 'verifying') && (
+            <span className="apk-update-progress" aria-hidden="true">
+              <span style={{ width: `${apkInstall.percent}%` }} />
+            </span>
+          )}
+          {apkInstall.stage === 'idle' && (
+            <button type="button" className="apk-update-banner-action" onClick={() => runApkInstall()}>
+              Cập nhật
+            </button>
+          )}
+          {apkInstall.stage === 'need_permission' && (
+            <>
+              <button type="button" className="apk-update-banner-action"
+                onClick={() => openInstallPermissionSettings().catch(() => {})}>
+                Bật quyền cài
+              </button>
+              <button type="button" className="apk-update-banner-action" onClick={() => runApkInstall(true)}>
+                Cài đặt
+              </button>
+            </>
+          )}
+          {apkInstall.stage === 'error' && (
+            <button type="button" className="apk-update-banner-action" onClick={() => runApkInstall()}>
+              Thử lại
+            </button>
+          )}
+          {!['downloading', 'verifying', 'installing'].includes(apkInstall.stage) && (
+            <button
+              type="button"
+              className="apk-update-banner-close"
+              onClick={() => { snoozeNativeUpdate(apkUpdate.versionCode); setApkUpdate(null); setApkInstall({ stage: 'idle', percent: 0, message: '' }) }}
+              aria-label="Để sau"
+            >
+              ✕
+            </button>
+          )}
         </div>
       )}
 

@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Volume2, VolumeX, Bell, PhoneIncoming, Upload, Trash2, Play, Square, X, Check, RotateCcw,
+  Volume2, VolumeX, Bell, PhoneIncoming, Upload, Trash2, Play, Square, X, Check, RotateCcw, Video,
 } from 'lucide-react'
+import {
+  VIDEO_QUALITY_PRESETS,
+  getLocalVideoQuality,
+  saveLocalVideoQuality,
+  getServerVideoQuality,
+} from './callMedia'
 import {
   MESSAGE_SOUND_PRESETS,
   RINGTONE_PRESETS,
@@ -20,6 +26,8 @@ const MAX_RING_AUDIO_BYTES = 2 * 1024 * 1024
 
 export default function ChatSoundSettingsModal({ open, onClose }) {
   const [settings, setSettings] = useState(() => loadChatSoundSettings())
+  const [videoQuality, setVideoQuality] = useState(() => getLocalVideoQuality())
+  const serverVideoQuality = getServerVideoQuality()
   const [hasCustomMsg, setHasCustomMsg] = useState(() => !!getCustomAudioData('msg'))
   const [hasCustomCall, setHasCustomCall] = useState(() => !!getCustomAudioData('call'))
   const [previewing, setPreviewing] = useState(null) // 'msg' | 'call' | null
@@ -41,6 +49,7 @@ export default function ChatSoundSettingsModal({ open, onClose }) {
   useEffect(() => {
     if (open) {
       setSettings(loadChatSoundSettings())
+      setVideoQuality(getLocalVideoQuality())
       setHasCustomMsg(!!getCustomAudioData('msg'))
       setHasCustomCall(!!getCustomAudioData('call'))
       setError('')
@@ -180,6 +189,7 @@ export default function ChatSoundSettingsModal({ open, onClose }) {
     clearCustomAudioData('call')
     const next = saveChatSoundSettings(DEFAULT_SOUND_SETTINGS)
     setSettings(next)
+    setVideoQuality(saveLocalVideoQuality('auto'))
     setHasCustomMsg(false)
     setHasCustomCall(false)
     setError('')
@@ -399,6 +409,42 @@ export default function ChatSoundSettingsModal({ open, onClose }) {
             {hasCustomCall && settings.callCustomName && (
               <div className="chat-sound-file-chip">File hiện tại: {settings.callCustomName}</div>
             )}
+          </div>
+
+          {/* Chất lượng gọi Video */}
+          <div className="chat-sound-card">
+            <div className="chat-sound-row">
+              <div className="chat-sound-label">
+                <Video size={16} />
+                <div>
+                  <div className="chat-sound-title">Chất lượng gọi Video</div>
+                  <div className="chat-sound-desc">
+                    {videoQuality === 'auto'
+                      ? `Theo mặc định công ty: ${VIDEO_QUALITY_PRESETS[serverVideoQuality]?.resolution} · ${VIDEO_QUALITY_PRESETS[serverVideoQuality]?.fps}fps`
+                      : `${VIDEO_QUALITY_PRESETS[videoQuality]?.resolution} · ${VIDEO_QUALITY_PRESETS[videoQuality]?.fps}fps · ${VIDEO_QUALITY_PRESETS[videoQuality]?.bitrateLabel}`}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <select
+              className="chat-sound-select"
+              aria-label="Chọn chất lượng gọi Video"
+              value={videoQuality}
+              onChange={(e) => {
+                const nextQ = saveLocalVideoQuality(e.target.value)
+                setVideoQuality(nextQ)
+                flashSaved('Đã lưu chất lượng gọi Video')
+              }}
+            >
+              <option value="auto">
+                Theo mặc định công ty ({VIDEO_QUALITY_PRESETS[serverVideoQuality]?.label} — {VIDEO_QUALITY_PRESETS[serverVideoQuality]?.resolution})
+              </option>
+              {Object.values(VIDEO_QUALITY_PRESETS).map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.label} — {p.resolution} · {p.fps}fps ({p.bitrateLabel})
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

@@ -1,12 +1,12 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
-import { getDashboardStats, getEmployeeByCode, getTickets, getTicketQueuePosition, getPendingApprovals, listApprovalRequests, approveRequest, rejectRequest, apiUrl, eventStreamUrl } from '../services/api'
+import { getDashboardStats, getEmployeeByCode, getTickets, getTicketQueuePosition, getPendingApprovals, listApprovalRequests, approveRequest, rejectRequest, getForumPosts, apiUrl, eventStreamUrl } from '../services/api'
 import { formatDate } from '../utils/date'
 import { leaveTypeDisplay, leaveTypeLabel } from '../utils/leaveTypes'
 import { Ticket, Calendar, Users, Monitor, Clock, AlertCircle, CheckCircle2, XCircle, ArrowRight, CalendarOff,
   ChevronRight } from 'lucide-react'
 import PhosphorDuotoneIcon from '../components/PhosphorDuotoneIcon'
 import { Link } from 'react-router-dom'
-import logoSrc from '../assets/logo.webp'
+import BrandLogo from '../components/BrandLogo'
 import AnnouncementsBox from '../components/AnnouncementsBox'
 import { isGpsPlatformAllowed } from '../services/platform'
 import './dashboard.css'
@@ -45,7 +45,7 @@ const MOBILE_GROUPS = [
     { path: '/tickets', label: 'Tickets', icon: 'tickets', roles: ['user','head','deputy','admin'], perm: 'tickets' },
     { path: '/documents', label: 'Tài liệu', icon: 'documents', roles: ['user','head','deputy','admin'], perm: 'documents' },
   ]},
-  { title: 'Công cụ & Tài nguyên', items: [
+  { title: 'Thu nhập & Tài nguyên', items: [
     { path: '/equipment', label: 'Thiết bị', icon: 'equipment', roles: ['head','deputy','admin'], perm: 'equipment' },
     { path: '/licenses', label: 'License Keys', icon: 'licenses', roles: ['head','deputy','admin'], perm: 'licenses' },
     { path: '/tools/drawio', label: 'Vẽ sơ đồ', icon: 'drawio', roles: ['user','head','deputy','admin'], perm: 'drawio' },
@@ -58,7 +58,8 @@ const MOBILE_GROUPS = [
   ]},
   { title: 'Hệ thống & Cá nhân', items: [
     { path: '/devices', label: 'Điện thoại NV', icon: 'devices', roles: ['admin'], perm: 'devices' },
-    { path: '/admin/settings', label: 'Cài đặt', icon: 'settings', roles: ['admin'], perm: 'settings' },
+    { path: '/admin/settings', label: 'Cài đặt', icon: 'settings', roles: ['user','head','deputy','admin'], perm: 'settings' },
+    { path: '/ai-business-studio', label: 'AI Business Studio', icon: 'ai', roles: ['admin'], perm: 'ai-business-studio' },
     { path: '/help', label: 'Trợ giúp', icon: 'help', roles: ['user','head','deputy','admin'], perm: 'help' },
   ]},
 ]
@@ -92,6 +93,7 @@ export default function Dashboard() {
 
   const [pendingReqs, setPendingReqs] = useState([])
   const [myReqs, setMyReqs] = useState([])
+  const [announcementUnread, setAnnouncementUnread] = useState(0)
   const [approvingId, setApprovingId] = useState(null)
   const [toast, setToast] = useState(null)
   const toastTimer = useRef(null)
@@ -130,6 +132,9 @@ export default function Dashboard() {
     if (userPerms && userPerms[moduleKey] !== undefined) {
       return !!userPerms[moduleKey]?.can_view
     }
+    // Vẽ sơ đồ + In/Quản lý công thức mặc định ẩn: chỉ admin hoặc
+    // user được cấp Xem trong Phân quyền mới thấy.
+    if (moduleKey === 'drawio' || moduleKey === 'factory-printing' || moduleKey === 'formula-management') return false
     return true
   }, [isAdmin, userPerms])
 
@@ -141,10 +146,15 @@ export default function Dashboard() {
   const canSeeMobileModule = useCallback((item) => {
     // Chấm công GPS chỉ hiện trên APK Android / PWA iOS, kể cả admin.
     if (item.path === '/cham-cong-gps' && !isGpsPlatformAllowed()) return false
+    if (item.path === '/ai-business-studio') return isAdmin
     if (isAdmin) return true
     if (item.path.startsWith('/ncud')) return userDepartment === 'Nghiên cứu ứng dụng'
     if (item.path === '/chat' || item.path === '/bot-demo' || item.path === '/help') return true
-    if (item.path === '/admin/settings') return !!userPerms?.attendance?.can_edit
+    // Vẽ sơ đồ + In/Quản lý công thức: ẩn khỏi client, chỉ hiện khi
+    // được cấp quyền Xem trong Phân quyền (admin đã return ở trên).
+    if (item.perm === 'drawio') return !!userPerms?.drawio?.can_view
+    if (item.perm === 'factory-printing' || item.perm === 'formula-management') return !!userPerms?.[item.perm]?.can_view
+    if (item.path === '/admin/settings') return !!userPerms?.attendance?.can_edit || !!userPerms?.['permission-diagram']?.can_view
     if (userPerms && userPerms[item.perm] !== undefined) return !!userPerms[item.perm]?.can_view
     if (item.path === '/employees' && userPerms) {
       const pr = userPerms['password-reset']
@@ -203,6 +213,38 @@ export default function Dashboard() {
     loadPendingApprovals()
     loadMyApprovals()
   }, [loadPendingApprovals, loadMyApprovals])
+
+  // Chuông Dashboard = thông báo nội bộ (forum/announcements), không phải
+  // ticket hay phê duyệt. Badge chỉ đếm thông báo nội bộ chưa đọc theo
+  // cùng mốc đọc của AnnouncementsBox.
+  const loadAnnouncementUnread = useCallback(() => {
+    getForumPosts()
+      .then(r => {
+        let readIds = []
+        try { readIds = JSON.parse(localStorage.getItem(`forum_reads_${userCode || 'anon'}`) || '[]') } catch (_) {}
+        const posts = r.data?.data || []
+        setAnnouncementUnread(posts.filter(p => !readIds.includes(p.id)).length)
+      })
+      .catch(() => {})
+  }, [userCode])
+
+  useEffect(() => {
+    loadAnnouncementUnread()
+    const onRead = () => loadAnnouncementUnread()
+    window.addEventListener('gf-announcement-read', onRead)
+    const poll = setInterval(() => {
+      if (!document.hidden) loadAnnouncementUnread()
+    }, 60000)
+    return () => {
+      window.removeEventListener('gf-announcement-read', onRead)
+      clearInterval(poll)
+    }
+  }, [loadAnnouncementUnread])
+
+  const openInternalAnnouncements = useCallback(() => {
+    document.getElementById('gf-internal-announcements')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
 
   const showToast = useCallback((type, text) => {
     setToast({ type, text })
@@ -316,6 +358,11 @@ export default function Dashboard() {
     let reconnectTimer = null
     let closed = false
 
+    let reloadTimer = null
+    const scheduleReload = () => {
+      if (reloadTimer) return
+      reloadTimer = setTimeout(() => { reloadTimer = null; loadDataRef.current() }, 800)
+    }
     function connect() {
       if (closed) return
       if (es) { es.close(); es = null }
@@ -325,12 +372,15 @@ export default function Dashboard() {
 
         es.addEventListener('connected', () => { loadDataRef.current() })
 
-        es.addEventListener('update_ticket', () => loadDataRef.current())
-        es.addEventListener('new_ticket', () => loadDataRef.current())
-        es.addEventListener('delete_ticket', () => loadDataRef.current())
-        es.addEventListener('booking_created', () => loadDataRef.current())
-        es.addEventListener('booking_updated', () => loadDataRef.current())
-        es.addEventListener('trip_created', () => loadDataRef.current())
+        es.addEventListener('update_ticket', scheduleReload)
+        es.addEventListener('new_ticket', scheduleReload)
+        es.addEventListener('delete_ticket', scheduleReload)
+        es.addEventListener('booking_created', scheduleReload)
+        es.addEventListener('booking_updated', scheduleReload)
+        es.addEventListener('trip_created', scheduleReload)
+        es.addEventListener('forum_post_added', loadAnnouncementUnread)
+        es.addEventListener('forum_post_updated', loadAnnouncementUnread)
+        es.addEventListener('forum_post_deleted', loadAnnouncementUnread)
 
         // ─── Đơn nghỉ phép / công tác ───
         es.addEventListener('request_submitted', (ev) => {
@@ -383,18 +433,20 @@ export default function Dashboard() {
     connect()
     return () => {
       closed = true
+      if (reloadTimer) clearTimeout(reloadTimer)
       if (reconnectTimer) clearTimeout(reconnectTimer)
       if (es) es.close()
     }
-  }, [token, isHead, userCode, showToast, loadPendingApprovals, loadMyApprovals])
+  }, [token, isHead, userCode, showToast, loadPendingApprovals, loadMyApprovals, loadAnnouncementUnread])
 
   // 3b. Polling fallback — đảm bảo leaves_today / pending_absences luôn mới
   useEffect(() => {
     const poll = setInterval(() => {
+      if (document.hidden) return
       loadDataRef.current()
       loadPendingApprovals()
       loadMyApprovals()
-    }, 15000)
+    }, 60000)
     return () => clearInterval(poll)
   }, [loadPendingApprovals, loadMyApprovals])
 
@@ -438,13 +490,13 @@ export default function Dashboard() {
       <section className="gf-mhero">
         {/* Logo + chuông đưa xuống trong box profile: một thẻ kính duy nhất
             gồm hàng logo/chuông trên, đường kẻ mờ, hàng profile dưới. */}
-        <div className="gf-mhero-card">
+        <div className="gf-mhero-card" data-tour="dashboard-home">
           <div className="gf-mhero-top">
-            <img src={logoSrc} alt="Golden Farm" className="gf-mhero-logo" />
-            <Link to="/approvals" className="gf-mhero-btn" aria-label="Phê duyệt chờ xử lý">
+            <BrandLogo alt="Golden Farm" imgClassName="gf-mhero-logo" />
+            <button type="button" onClick={openInternalAnnouncements} className="gf-mhero-btn" aria-label="Thông báo nội bộ">
               <PhosphorDuotoneIcon name="bell" size={24} />
-              {mobileQuickStats[1].value > 0 && <span className="gf-mhero-badge">{mobileQuickStats[1].value > 99 ? '99+' : mobileQuickStats[1].value}</span>}
-            </Link>
+              {announcementUnread > 0 && <span className="gf-mhero-badge">{announcementUnread > 99 ? '99+' : announcementUnread}</span>}
+            </button>
           </div>
           <Link to="/profile" className="gf-mprofile" aria-label={`Hồ sơ cá nhân của ${userName}`}>
             <span className="gf-mprofile-avatar" aria-hidden="true">
@@ -480,13 +532,13 @@ export default function Dashboard() {
 
       {mobileGroups.map(group => (
         <section key={group.title} className="gf-mgroup">
-          <div className="gf-mgroup-head">
+          <div className="gf-mgroup-head" data-tour={group.title === 'Thu nhập & Tài nguyên' ? 'salary-group' : undefined}>
             <h2>{group.title}</h2>
           </div>
           <div className="gf-mgrid">
             {group.items.map(item => {
               return (
-                <Link key={item.path} to={item.path} className="gf-mtile">
+                <Link key={item.path} to={item.path} className="gf-mtile" data-tour={item.path === '/salary-slip' ? 'salary-mobile' : undefined}>
                   <span className="gf-mtile-icon"><PhosphorDuotoneIcon name={item.icon} size={30} /></span>
                   <span className="gf-mtile-label">{item.label}</span>
                 </Link>
@@ -538,7 +590,7 @@ export default function Dashboard() {
           ))}
         </div>
 
-        <div style={{ marginBottom: '1.5rem' }}>
+        <div id="gf-internal-announcements" style={{ marginBottom: '1.5rem', scrollMarginTop: '1rem' }}>
           <AnnouncementsBox />
         </div>
 
@@ -730,7 +782,7 @@ export default function Dashboard() {
 
       {renderMobileHome()}
 
-      <div style={{ marginBottom: '1.5rem' }}>
+      <div id="gf-internal-announcements" style={{ marginBottom: '1.5rem', scrollMarginTop: '1rem' }}>
         <AnnouncementsBox compact />
       </div>
 

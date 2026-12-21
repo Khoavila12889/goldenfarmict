@@ -1,6 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Package visibility Android 11+: resolve được app camera/thư viện để
+         chụp/chọn ảnh; thiếu queries, resolveActivity trả null và camera
+         mở lên là văng ra. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:usesCleartextTraffic="true"
@@ -16,6 +36,8 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
 
@@ -26,6 +48,37 @@
 
         </activity>
 
+        <!-- Màn hình gọi đến native nhẹ: hiện ngay trên khoá máy. -->
+        <activity
+            android:name=".IncomingCallActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+
+        <receiver
+            android:name=".CallRejectReceiver"
+            android:exported="false" />
+
+        <!-- Đánh thức cuộc gọi đến: FCM data-only -> full-screen Nghe/Từ chối.
+             Priority cao hơn service của Capacitor để nhận incoming_call trước;
+             push thường uỷ quyền lại cho Capacitor trong code. -->
+        <service
+            android:name=".IncomingCallMessagingService"
+            android:exported="false">
+            <intent-filter android:priority="10">
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Giữ cuộc gọi sống khi app xuống nền/khoá màn hình. -->
+        <service
+            android:name=".CallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera|phoneCall" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -35,17 +88,84 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="gf_alerts" />
     </application>
 
-    <!-- Permissions -->
+    <!-- Permissions — chuẩn go-live, khai báo một lần để OTA sau này không
+         phải build lại APK. Quyền runtime chỉ xin đúng lúc dùng tính năng
+         (camera khi chụp/gọi video, micro khi gọi/ghi âm, vị trí khi chấm
+         công, Bluetooth khi vào cuộc gọi có tai nghe, thư viện khi chọn
+         ảnh). Không khai báo quyền thừa ngoài nhu cầu ngoại vi/service. -->
 
+    <!-- Mạng + trạng thái kết nối (Chat/OTA/push) -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Cập nhật APK trong app: mở trình cài đặt cài đè bản mới từ máy chủ công ty -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!-- Vị trí chấm công GPS (chỉ tiền cảnh; không xin nền) -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- Camera chụp ảnh + gọi video; micro gọi thoại/tin thoại -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Capacitor WebView onPermissionRequest xin MODIFY_AUDIO_SETTINGS kèm
+         RECORD_AUDIO cho AUDIO_CAPTURE; thiếu khai báo này Android từ chối
+         ngay, không hiện hộp xin quyền ("Permission denied" 1.0.166). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Thông báo đẩy + cuộc gọi đến toàn màn hình khi máy ngủ/khoá
+         (Android 14+ người dùng có thể phải cấp thêm trong Cài đặt). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Xin miễn tối ưu pin để push/cuộc gọi không bị Xiaomi giết nền;
+         chỉ mở trang hệ thống khi người dùng đồng ý trong app. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Foreground service cuộc gọi (Android 14+ cần quyền theo type) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+
+    <!-- Tai nghe Bluetooth trong cuộc gọi: Android 12+ cần
+         BLUETOOTH_CONNECT (runtime); máy cũ dùng BLUETOOTH/ADMIN cho SCO.
+         BLUETOOTH_SCAN (neverForLocation) cho ngoại vi BLE tương lai
+         (máy in/cảm biến) mà không kéo theo quyền vị trí. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+
+    <!-- Thư viện ảnh/video/audio + file cũ -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
+    <!-- Sinh trắc học mở khoá app tương lai (khai báo, chưa xin) -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- NFC ngoại vi tương lai (thẻ chấm công/kho) -->
+    <uses-permission android:name="android.permission.NFC" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 </manifest>

@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { nativePlatform, buildChatWebSocketUrl, chatAttachmentUrl } from './chatConnection.js'
+import { nativePlatform, buildChatWebSocketUrl, buildChatWebSocketConnection, chatAttachmentUrl } from './chatConnection.js'
 import { getGpsPlatform, GPS_PLATFORM_HEADER } from './platform.js'
 
 // Phiên đăng nhập bền: khi user tick "Ghi nhớ", Login lưu bản sao phiên vào
@@ -991,9 +991,15 @@ export function scanStorageShares(data) {
 export function scanStorageFolders(data) {
   return api.post('/documents/scan-folders', data, { params: docAuthParams() })
 }
-export function browseStorage(id, path = '/', userCode = '', userRole = 'user', scope = '') {
+export function browseStorage(id, path = '/', userCode = '', userRole = 'user', scope = '', options = {}) {
   return api.get(`/documents/browse/${id}`, {
-    params: { path, user_code: userCode, user_role: userRole, scope }
+    params: {
+      path, user_code: userCode, user_role: userRole, scope,
+      limit: options.limit || 0,
+      offset: options.offset || 0,
+      search: options.search || '',
+      sort_by: options.sortBy || 'name_asc',
+    }
   })
 }
 export function getStoragePermissions(id) {
@@ -1445,6 +1451,13 @@ export function chatWebSocketUrl() {
   return buildChatWebSocketUrl(origin, window.location.origin, token, code, getChatClientId())
 }
 
+export function chatWebSocketConnection() {
+  const code = sessionStorage.getItem('user_code') || ''
+  const token = sessionStorage.getItem('token') || ''
+  const origin = getServerOrigin()
+  return buildChatWebSocketConnection(origin, window.location.origin, token, code, getChatClientId())
+}
+
 // ─── Admin module backups (v2) ──────────────────────────────────
 export const getBackupOverview = () => api.get('/admin/module-backups/overview', { headers: chatAuthHeaders() })
 export const scanModuleBackup = (module, startDate, endDate) => api.post('/admin/module-backups/scan', { module, start_date: startDate || '', end_date: endDate || '' }, { headers: chatAuthHeaders() })
@@ -1480,6 +1493,24 @@ export function uploadLoginBackground(variant, file) {
 }
 export const resetLoginBackground = variant => api.delete(`/admin/login-background/${variant}`, { headers: chatAuthHeaders() })
 
+// ─── Tạm tắt giao diện Desktop PC (admin bật trên điện thoại) ───
+// GET public để desktop web tự hiện màn hình chờ + link APK; kèm phiên
+// hiện tại để server xác thực admin_bypass (role lấy từ DB, không tin
+// client tự khai). PUT chỉ admin. Điện thoại/APK/PWA không bị chặn.
+export const getDesktopGate = () => api.get('/app/desktop-gate', { timeout: 4000, headers: chatAuthHeaders() })
+export const saveDesktopGate = (enabled, allowedUserCodes) => api.put(
+  '/admin/desktop-gate',
+  allowedUserCodes === undefined ? { enabled } : { enabled, allowed_user_codes: allowedUserCodes },
+  { headers: chatAuthHeaders() },
+)
+// Whitelist vào Desktop PC (Cài đặt → Phân quyền → Vào Desktop PC):
+// chỉ gửi danh sách mã, trạng thái bật/tắt gate giữ nguyên ở server.
+export const saveDesktopWhitelist = allowedUserCodes => api.put(
+  '/admin/desktop-gate',
+  { allowed_user_codes: allowedUserCodes },
+  { headers: chatAuthHeaders() },
+)
+
 // ─── Cài đặt hệ thống (admin): âm thanh thông báo & nhạc chuông mặc định ──
 export const getAppChatSounds = () => api.get('/app/chat-sounds')
 export function uploadAppChatSound(kind, file) {
@@ -1490,6 +1521,7 @@ export function uploadAppChatSound(kind, file) {
   })
 }
 export const resetAppChatSound = kind => api.delete(`/admin/chat-sounds/${kind}`, { headers: chatAuthHeaders() })
+export const saveAppCallVideoQuality = quality => api.put('/admin/call-video-quality', { quality }, { headers: chatAuthHeaders() })
 
 // ─── Cài đặt Trợ lý AI (LLM) — chỉ admin ───────────────────────
 // Gán API token/key Google Gemini / ChatGPT (OpenAI) + chọn model.
@@ -1808,3 +1840,13 @@ export function setDocAiIndexEnabled(configId, enabled) {
   return api.put(`/documents/ai-index/${configId}/enabled`,
     { enabled }, { params: docAuthParams() })
 }
+
+// ─── Server backup (systemd 02:00, admin) ───────────────────────
+export const getServerBackup = () => api.get('/admin/server-backup', { headers: chatAuthHeaders() })
+export const runServerBackupNow = () => api.post('/admin/server-backup/run-now', {}, { headers: chatAuthHeaders() })
+export const restoreTestServerBackup = filename => api.post('/admin/server-backup/restore-test', { filename }, { headers: chatAuthHeaders() })
+export const saveServerBackupSchedule = data => api.put('/admin/server-backup/schedule', data, { headers: chatAuthHeaders() })
+export const serverBackupDownloadTicket = filename => api.post('/admin/server-backup/download-ticket', { filename }, { headers: chatAuthHeaders() })
+
+export const getDeviceProbe = () => api.get('/push/admin/probe', { headers: chatAuthHeaders() })
+export const runDeviceProbe = () => api.post('/push/admin/probe', {}, { headers: chatAuthHeaders(), timeout: 60000 })

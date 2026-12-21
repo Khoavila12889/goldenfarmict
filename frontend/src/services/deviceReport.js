@@ -11,7 +11,11 @@ export async function reportDevice() {
   done = true
   try {
     const last = Number(localStorage.getItem('gf_device_report_at') || 0)
-    if (Date.now() - last < 12 * 3600 * 1000) return
+    const lastVersion = localStorage.getItem('gf_device_report_version') || ''
+    const standalone = !!(window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone)
+    const signature = [APP_VERSION, isNativeApp() ? 'native' : 'web', standalone ? 'standalone' : 'browser'].join('|')
+    // Báo lại ngay khi bản app/loại client/standalone đổi để bộ đếm thật đúng.
+    if (Date.now() - last < 12 * 3600 * 1000 && lastVersion === signature) return
 
     let info = {}
     let identifier = ''
@@ -30,15 +34,34 @@ export async function reportDevice() {
       }
     }
 
+    // Capacitor web trả platform='web' nhưng operatingSystem='ios'/'android'
+    // — gửi đúng hệ điều hành, kèm source để server gộp trùng Safari/PWA.
+    let apkVersionName = ''
+    let apkVersionCode = null
+    if (isNativeApp()) {
+      try {
+        const { App } = await import('@capacitor/app')
+        const appInfo = await App.getInfo()
+        apkVersionName = String(appInfo?.version || '')
+        apkVersionCode = Number(appInfo?.build) || null
+      } catch { /* APK cũ chưa có plugin: server giữ giá trị đã biết */ }
+    }
+    const osRaw = String(info.osVersion || '')
+    const osVersion = (osRaw.match(/\d+(?:\.\d+)*/) || [osRaw])[0]
     await api.post('/devices/report', {
       device_id: identifier,
-      platform: info.platform || (isNativeApp() ? 'android' : 'web'),
-      manufacturer: info.manufacturer || '',
+      platform: info.operatingSystem || info.platform || (isNativeApp() ? 'android' : 'web'),
+      source: isNativeApp() ? 'native' : 'web',
+      manufacturer: String(info.manufacturer || '').replace(/,?\s*Inc\.?$/i, ''),
       model: info.model || '',
       name: info.name || '',
-      os_version: info.osVersion || info.operatingSystem || '',
+      os_version: osVersion,
       app_version: APP_VERSION,
+      standalone,
+      apk_version_name: apkVersionName,
+      apk_version_code: apkVersionCode,
     })
     localStorage.setItem('gf_device_report_at', String(Date.now()))
+    localStorage.setItem('gf_device_report_version', signature)
   } catch { /* noop */ }
 }

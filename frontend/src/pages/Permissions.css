@@ -421,3 +421,70 @@
   .sa-tabs::-webkit-scrollbar { display: none; }
   .sa-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 10px 14px; white-space: nowrap; flex-shrink: 0; font-family: inherit; cursor: pointer; }
 }
+
+/* ─── Sơ đồ phân quyền (PermissionDiagramTab) ───
+   Desktop giữ nguyên bố cục cũ (flex + mũi tên, bảng ma trận);
+   mobile ≤767px: lưới vai trò cân đối, ma trận thành card, không cuộn ngang. */
+.pd-intro { color: var(--bk-text-muted); font-size: 0.88rem; margin: 0 0 1rem; }
+.pd-roles { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: stretch; margin-bottom: 1rem; }
+.pd-role-card { flex: 1 1 130px; border: 2px solid; border-radius: 14px; padding: 0.7rem; text-align: center; background: var(--bk-surface); box-sizing: border-box; }
+.pd-role-label { font-weight: 800; }
+.pd-role-count { font-size: 1.5rem; font-weight: 800; line-height: 1.2; }
+.pd-role-unit { font-size: 0.78rem; color: var(--bk-text-muted); }
+.pd-role-arrow { align-self: center; color: #94a3b8; font-weight: 800; }
+.pd-matrix-table-wrap { overflow-x: auto; border: 1px solid var(--bk-border); border-radius: 14px; margin-bottom: 1.25rem; }
+.pd-matrix-cards { display: none; }
+
+@media (max-width: 767px) {
+  .pd-intro { font-size: 0.85rem; line-height: 1.45; margin-bottom: 0.75rem; }
+  /* 5 vai trò: hàng 1 Admin/Trưởng phòng (3+3), hàng 2 Phó/Cấp quản lý/Nhân viên (2+2+2) */
+  .pd-roles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 0.75rem; }
+  .pd-role-arrow { display: none; }
+  .pd-role-card { grid-column: span 2; padding: 10px 4px; border-radius: 12px; min-width: 0; }
+  .pd-role-card--wide { grid-column: span 3; }
+  .pd-role-label { font-size: 0.92rem; line-height: 1.25; }
+  .pd-role-count { font-size: 1.35rem; }
+  /* Ma trận: ẩn bảng 720px, hiện card từng module */
+  .pd-matrix-table-wrap { display: none; }
+  .pd-matrix-cards { display: flex; flex-direction: column; gap: 8px; margin-bottom: 1rem; }
+  .pd-module-card { border: 1px solid var(--bk-border); border-radius: 12px; padding: 10px 12px; background: var(--bk-surface); box-sizing: border-box; }
+  .pd-module-name { font-weight: 700; font-size: 0.92rem; margin-bottom: 8px; }
+  .pd-module-levels { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pd-level-chip { border-radius: 999px; padding: 4px 10px; font-weight: 700; font-size: 0.78rem; white-space: nowrap; line-height: 1.35; }
+}
+
+/* ─── Tab Vào Desktop PC (whitelist /admin) ─── */
+.dta-wrap { max-width: 760px; }
+.dta-intro { color: var(--bk-text-muted); font-size: 0.9rem; line-height: 1.55; margin: 0 0 0.85rem; }
+.dta-gate { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; border: 1px solid var(--bk-border); border-radius: 12px; padding: 12px 14px; background: var(--bk-surface); font-size: 0.88rem; margin-bottom: 0.85rem; box-sizing: border-box; }
+.dta-gate.on { border-color: #0a5b35; background: #e8f5ee; }
+.dta-count { margin-left: auto; font-weight: 800; color: #0a5b35; white-space: nowrap; }
+.dta-msg { border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; margin-bottom: 0.85rem; }
+.dta-msg.ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.dta-msg.error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.dta-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--bk-border); border-radius: 12px; padding: 0 12px; background: var(--bk-surface); margin-bottom: 0.85rem; box-sizing: border-box; }
+.dta-search svg { flex-shrink: 0; color: var(--bk-text-muted); }
+.dta-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; min-height: 48px; font-size: 16px; font-family: inherit; color: var(--bk-text); }
+.dta-list { display: flex; flex-direction: column; gap: 8px; }
+.dta-row { display: flex; align-items: center; gap: 12px; border: 1px solid var(--bk-border); border-radius: 12px; padding: 10px 14px; background: var(--bk-surface); box-sizing: border-box; }
+.dta-row.on { border-color: #0a5b35; background: #f2f9f4; }
+.dta-info { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.dta-info strong { font-size: 0.95rem; overflow-wrap: anywhere; }
+.dta-info small { color: var(--bk-text-muted); font-size: 0.8rem; }
+.dta-badge { flex-shrink: 0; border-radius: 999px; padding: 4px 10px; font-size: 0.76rem; font-weight: 700; background: #f1f5f9; color: #64748b; white-space: nowrap; }
+.dta-badge.on { background: #0a5b35; color: #fff; }
+.dta-switch { flex: 0 0 auto; width: 60px; height: 44px; border: 0; border-radius: 999px; background: #cbd5e1; padding: 5px; cursor: pointer; transition: background-color .18s ease; box-sizing: border-box; }
+.dta-switch span { display: block; width: 34px; height: 34px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(15,23,42,.25); transition: transform .18s ease; }
+.dta-switch.on { background: #0a5b35; }
+.dta-switch.on span { transform: translateX(16px); }
+.dta-switch:disabled { opacity: .55; cursor: wait; }
+.dta-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 2rem 0; color: var(--bk-text-muted); font-size: 0.9rem; }
+.dta-note { color: var(--bk-text-muted); font-size: 0.82rem; margin-top: 0.75rem; }
+@media (max-width: 767px) {
+  .dta-row { padding: 10px 12px; gap: 10px; }
+  .dta-badge { display: none; }
+  .dta-count { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dta-switch, .dta-switch span { transition: none; }
+}

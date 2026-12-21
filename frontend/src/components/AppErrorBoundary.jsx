@@ -19,6 +19,22 @@ function errorCode(error) {
   return `GF-${Math.abs(hash).toString(36).toUpperCase().padStart(6, '0').slice(0, 6)}`
 }
 
+export function isChunkLoadError(error) {
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Loading chunk .* failed/i
+    .test(String(error?.message || error || ''))
+}
+
+export function reloadOnceForChunk() {
+  try {
+    const key = 'gf_chunk_reload_at'
+    const last = Number(sessionStorage.getItem(key) || 0)
+    if (Date.now() - last < 60000) return false
+    sessionStorage.setItem(key, String(Date.now()))
+  } catch { /* vẫn reload */ }
+  window.location.reload()
+  return true
+}
+
 function reportClientError(error, info, scope) {
   try {
     const payload = {
@@ -63,6 +79,9 @@ export default class AppErrorBoundary extends React.Component {
   componentDidCatch(error, info) {
     console.error('[GoldenFarm] Lỗi giao diện:', error, info?.componentStack || '')
     reportClientError(error, info, this.props.scope)
+    // Chunk cũ sau deploy: tự nạp lại một lần lấy bản mới, không bắt
+    // người dùng nhìn màn hình lỗi (GF-IZ7X3S desktop 18/12/2026).
+    if (isChunkLoadError(error)) reloadOnceForChunk()
   }
 
   componentDidUpdate(prevProps) {
@@ -78,6 +97,13 @@ export default class AppErrorBoundary extends React.Component {
   render() {
     if (!this.state.error) return this.props.children
 
+    if (isChunkLoadError(this.state.error)) {
+      return (
+        <main style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#000', color: '#fff', fontFamily: 'system-ui, sans-serif' }}>
+          <p>Đang tải bản mới…</p>
+        </main>
+      )
+    }
     const code = errorCode(this.state.error)
     const isModule = this.props.scope && this.props.scope !== 'app'
     const goDashboard = () => {

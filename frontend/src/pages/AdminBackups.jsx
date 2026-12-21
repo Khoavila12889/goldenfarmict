@@ -27,8 +27,13 @@ import {
   getModuleBackups,
   inspectModuleBackup,
   restoreModuleBackup,
+  getServerBackup,
+  restoreTestServerBackup,
   runBackupScheduleNow,
+  runServerBackupNow,
   saveBackupSchedule,
+  saveServerBackupSchedule,
+  serverBackupDownloadTicket,
   scanModuleBackup,
   uploadModuleBackup,
 } from '../services/api'
@@ -58,6 +63,106 @@ function formatDateTime(iso) {
   } catch {
     return iso
   }
+}
+
+
+// ─── Backup máy chủ (systemd timer, DB + file + hạ tầng) ─────────
+function ServerBackupPanel() {
+  const [data, setData] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [form, setForm] = useState({ hour: 2, minute: 0, retention_days: 14 })
+  const load = async () => {
+    const d = (await getServerBackup()).data?.data
+    setData(d)
+    if (d?.schedule) setForm({ hour: d.schedule.hour ?? 2, minute: d.schedule.minute ?? 0, retention_days: d.schedule.retention_days ?? 14 })
+    return d
+  }
+  useEffect(() => { load().catch(() => setError('Không tải được trạng thái backup máy chủ.')) }, [])
+  useEffect(() => {
+    if (!data?.running && !data?.pending_request) return
+    const t = setInterval(() => load().catch(() => {}), 5000)
+    return () => clearInterval(t)
+  }, [data?.running, data?.pending_request])
+  const act = async (key, fn, okText) => {
+    setBusy(key); setError(''); setNotice('')
+    try { await fn(); setNotice(okText); await load() }
+    catch (err) { setError(errorText(err, 'Không thực hiện được tác vụ backup máy chủ.')) }
+    finally { setBusy('') }
+  }
+  const download = async filename => {
+    if (!confirm(`Tải ${filename}?\nGói chứa DB, file nghiệp vụ và cấu hình hạ tầng — chỉ lưu nơi an toàn.`)) return
+    setBusy(filename); setError('')
+    try {
+      const url = (await serverBackupDownloadTicket(filename)).data?.data?.url
+      window.location.href = url
+    } catch (err) { setError(errorText(err, 'Không tạo được link tải backup.')) }
+    finally { setBusy('') }
+  }
+  const sch = data?.schedule || form
+  const last = data?.archives?.[0]
+  const running = data?.running || data?.pending_request
+  return (
+    <section className="backup-panel server-backup-panel" aria-label="Backup máy chủ tự động">
+      <div className="server-backup-head">
+        <div>
+          <h2><HardDrive size={18} aria-hidden="true" /> Backup máy chủ tự động</h2>
+          <p className="section-sub">Toàn bộ PostgreSQL + file nghiệp vụ + cấu hình hạ tầng, chạy {String(sch.hour).padStart(2,'0')}:{String(sch.minute).padStart(2,'0')} hằng ngày, giữ {sch.retention_days} ngày (~{sch.retention_days} bản).</p>
+        </div>
+        <span className={`badge ${running ? 'warn' : data?.timer_active ? 'safe' : 'neutral'}`}>
+          {running ? 'Đang chạy…' : data?.timer_active ? 'Lịch đang bật' : 'Chưa rõ lịch'}
+        </span>
+      </div>
+      {error && <div className="backup-alert error" role="alert">{error}</div>}
+      {notice && <div className="backup-alert success" role="status">{notice}</div>}
+      <div className="server-backup-kpis">
+        <div><small>Bản gần nhất</small><b>{last ? formatBytes(last.size) : 'Chưa có'}</b><span>{last ? formatDateTime(last.created_at) : '—'}</span></div>
+        <div><small>Kho backup máy chủ</small><b>{data?.archive_count ?? 0} gói · {formatBytes(data?.total_bytes)}</b><span>Đĩa trống {formatBytes(data?.disk_free_bytes)}</span></div>
+        <div><small>Lần chạy gần nhất</small><b>{data?.last_status === 'ok' ? 'Thành công' : data?.last_status === 'error' ? 'Thất bại' : '—'}</b><span>{data?.last_run_at ? formatDateTime(data.last_run_at) : 'Theo lịch 02:00'}</span></div>
+        <div><small>Restore thử DB tạm</small><b>{data?.last_restore_test ? (data.last_restore_test.ok ? 'Đạt' : 'Lỗi') : 'Chưa thử'}</b><span>{data?.last_restore_test?.ok ? `${data.last_restore_test.tables} bảng · ${data.last_restore_test.users} user` : 'Không đụng DB thật'}</span></div>
+      </div>
+      {data?.last_error && <div className="backup-alert error" role="alert">{data.last_error}</div>}
+      <div className="server-backup-actions">
+        <button type="button" className="btn-primary" disabled={!!busy || running}
+          onClick={() => confirm('Chạy backup máy chủ ngay bây giờ?') && act('run', runServerBackupNow, 'Đã xếp hàng chạy backup máy chủ, trạng thái tự cập nhật.')}>
+          <Play size={15} aria-hidden="true" /> Chạy backup ngay
+        </button>
+        <label>Giờ<input type="number" min="0" max="23" value={form.hour} onChange={e => setForm(f => ({ ...f, hour: Number(e.target.value) }))} /></label>
+        <label>Phút<input type="number" min="0" max="59" value={form.minute} onChange={e => setForm(f => ({ ...f, minute: Number(e.target.value) }))} /></label>
+        <label>Giữ (ngày)<input type="number" min="1" max="30" value={form.retention_days} onChange={e => setForm(f => ({ ...f, retention_days: Number(e.target.value) }))} /></label>
+        <button type="button" disabled={!!busy || running} onClick={() => act('schedule', () => saveServerBackupSchedule(form), 'Đã xếp hàng áp lịch backup mới.')}>Lưu lịch</button>
+        <button type="button" disabled={!!busy} onClick={() => load().catch(() => {})}><RefreshCw size={15} aria-hidden="true" /> Làm mới</button>
+      </div>
+      <div className="archive-list server-backup-list">
+        {(data?.archives || []).map(item => (
+          <div className="backup-row" key={item.filename}>
+            <div className="backup-row-info">
+              <div className="backup-row-title"><b>{item.filename}</b><span className="badge brand">Máy chủ</span></div>
+              <small>{formatBytes(item.size)} · {formatDateTime(item.created_at)}</small>
+            </div>
+            <div className="backup-row-actions">
+              <button type="button" disabled={!!busy || running} title="Restore thử vào DB tạm" aria-label={`Restore thử ${item.filename}`}
+                onClick={() => confirm(`Restore thử ${item.filename} vào DB tạm?\nKhông ghi đè DB thật.`) && act(item.filename, () => restoreTestServerBackup(item.filename), 'Đã xếp hàng restore thử DB tạm.')}>
+                <RotateCcw size={15} aria-hidden="true" />
+              </button>
+              <button type="button" disabled={!!busy} title="Tải xuống" aria-label={`Tải ${item.filename}`} onClick={() => download(item.filename)}>
+                <Download size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        ))}
+        {data && !data.archives?.length && <p className="empty-text">Chưa có gói backup máy chủ nào.</p>}
+      </div>
+      {!!data?.log_tail?.length && (
+        <details className="server-backup-log">
+          <summary>Log backup gần nhất</summary>
+          <pre>{data.log_tail.join('\n')}</pre>
+        </details>
+      )}
+      <p className="section-sub">Restore đè DB thật không mở từ giao diện này để tránh mất dữ liệu; chỉ restore thử DB tạm.</p>
+    </section>
+  )
 }
 
 export default function AdminBackups() {
@@ -478,6 +583,8 @@ export default function AdminBackups() {
           <input ref={fileRef} hidden type="file" accept=".zip" onChange={upload} />
         </div>
       </header>
+
+      <ServerBackupPanel />
 
       {/* KPI Status Strip */}
       <section className="backup-kpi-grid" aria-label="Thống kê tổng quan backup">
