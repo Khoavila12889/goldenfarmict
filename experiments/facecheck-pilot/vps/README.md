@@ -1,4 +1,4 @@
-# FaceCheck VPS 1.0-rc.1 — GoldenFarm supervised pilot
+# FaceCheck VPS 1.0-rc.2 — GoldenFarm supervised pilot
 
 Bản triển khai độc lập trên VPS khác, giao diện theo màu GoldenFarm ICT (primary #0a5b35, pressed #063d23, nền #f4f7fb). Không kết nối GPS, bảng lương, hoặc DB GoldenFarm. Đây là **release candidate thử có giám sát**, không phải sản phẩm chấm công đã được chứng nhận. Không có presentation attack detection được kiểm định; ảnh/video giả vẫn có thể khớp. Mọi bản ghi có nhãn đề xuất và không có đường ghi bảng lương thật.
 
@@ -14,11 +14,11 @@ Từ thư mục gốc giải nén (thấy app.py, models.py, vps/):
 
 1. Build image (lần đầu cần Internet tải thư viện và hai model đã kiểm SHA-256):
    ```bash
-   docker build -t facecheck-pilot:1.0-rc.1 -f vps/Dockerfile .
+   docker build -t facecheck-pilot:1.0-rc.2 -f vps/Dockerfile .
    ```
 2. Tạo secrets và cấu hình bằng trình hỏi tương tác (không commit file .env):
    ```bash
-   docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD/vps:/config" facecheck-pilot:1.0-rc.1 python /app/vps/init_env.py
+   docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD/vps:/config" facecheck-pilot:1.0-rc.2 python /app/vps/init_env.py
    ```
    Nhập tên miền riêng thuê/đã quản lý, hai mật khẩu dài ít nhất 16 ký tự khác nhau. Sao lưu khóa mã hóa mẫu và .env ở nơi riêng an toàn; mất khóa thì không thể đọc lại mẫu.
 3. Khởi động:
@@ -28,7 +28,7 @@ Từ thư mục gốc giải nén (thấy app.py, models.py, vps/):
    docker compose -f vps/compose.yaml logs --tail=100 facecheck
    ```
    Cổng 8766 chỉ bind 127.0.0.1. Không mở firewall cho 8766. Dùng HTTPS reverse proxy (mẫu `vps/nginx.example.conf`), thay đúng tên miền/cert, hạn chế truy cập LAN/VPN hoặc danh sách thiết bị thử. Không dùng HTTP từ điện thoại; trình duyệt chặn camera và cookie Secure. Dùng một namespace VPS riêng.
-4. Sau khi TLS hợp lệ, mở https://TEN-MIEN-THU/; đăng nhập quản trị, đăng ký mã thử sau khi người được đăng ký đồng ý, đủ 5 mẫu từ webcam/video. Đăng xuất. Đăng nhập trạm, nhập đúng mã, mở camera, chọn Vào/Ra hoặc Xác minh theo khung giờ. Chỉ ghi đề xuất nếu điểm đủ ngưỡng, trong khung. Lịch sử quản trị hiện trạng thái chờ đối chiếu và thiếu In/Out. Không tự xử lý payroll.
+4. Sau khi TLS hợp lệ, mở https://TEN-MIEN-THU/; đăng nhập quản trị, đăng ký mã thử sau khi người được đăng ký đồng ý, đủ 5 mẫu từ webcam/video. Phần lấy mẫu nằm riêng ở Cài đặt quản trị; trạm chỉ có nút ⚙ Cài đặt yêu cầu đăng nhập quản trị. Đăng xuất. Đăng nhập trạm, nhập đúng mã, mở camera, chọn Vào/Ra hoặc Xác minh theo khung giờ. Chỉ ghi đề xuất nếu điểm đủ ngưỡng, trong khung. Lịch sử quản trị hiện trạng thái chờ đối chiếu và thiếu In/Out. Không tự xử lý payroll.
 
 ## Các bước bắt buộc trước mở cho nhân viên
 - Chỉ 1-2 người tự nguyện, thông báo mục đích, thời hạn, quyền truy cập/xóa, có lựa chọn chấm công thay thế. Kiểm tra quy định VN về dữ liệu sinh trắc (Luật 91/2025/QH15) và quy trình nội bộ; không coi mật khẩu đơn giản là đủ cho triển khai toàn công ty.

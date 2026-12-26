@@ -13,6 +13,8 @@ function frame(){if(video.readyState<2||!video.videoWidth)throw Error("Mở came
 function valid(){if(!/^[A-Za-z0-9_-]{1,24}$/.test(code()))throw Error("Nhập mã hợp lệ");if(!$("consent").checked)throw Error("Cần xác nhận đồng ý thử nghiệm")}
 $("logout").onclick=()=>act(async()=>{stop();await api("logout",{});location.href="/login"});
 if(role==="kiosk"){
+$("settings").onclick=()=>{$("settingsDialog").showModal()};$("settingsClose").onclick=()=>{$("settingsDialog").close()};$("settingsAdmin").onclick=()=>act(async()=>{stop();await api("logout",{});location.href="/login"});
+
 for(const k of ["auto","in","out"])$(k).onclick=()=>act(async()=>{valid();if(!stream||!stream.getVideoTracks().some(t=>t.readyState==="live"))throw Error("Cần mở camera trực tiếp");msg("Đang gửi khung hình để máy chủ xác minh…");let j=await api("candidate",{code:code(),image:frame(),action:k,consent:true});msg(j.message+" · Điểm "+j.score.toFixed(3)+" · Chờ đối chiếu, chưa chống giả.")});
 }else{
 $("upload").onchange=()=>act(async()=>{const f=$("upload").files[0];if(!f)return;stop();url=URL.createObjectURL(f);video.src=url;video.controls=true;await video.play();$("camStatus").textContent="Video thử";$("camHint").hidden=true});
