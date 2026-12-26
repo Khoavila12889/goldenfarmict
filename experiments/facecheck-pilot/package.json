@@ -1,0 +1,1 @@
+{"name":"facecheck-pilot","private":true,"version":"0.2.0","scripts":{"test":"node test_web.cjs"},"dependencies":{"onnxruntime-web":"1.31.1"}}

@@ -1,4 +1,4 @@
-# FaceCheck Pilot 0.1 — trạm chấm công thử nghiệm
+# FaceCheck Pilot 0.2 — trạm chấm công thử nghiệm
 
 Bản nghiên cứu độc lập, không tích hợp hệ thống GoldenFarm, không ghi công/lương thật. Mục tiêu: một camera, một mã thử do người tự nguyện nhập, xác minh 1:1; không tự nhận dạng người đi qua.
 
@@ -10,7 +10,7 @@ Bản nghiên cứu độc lập, không tích hợp hệ thống GoldenFarm, kh
 5. Chọn Vào/Ra ca, dùng webcam mới, xem kết quả, xác nhận bằng tay. Mỗi mã tối đa một Vào và một Ra mỗi ngày trong bản thử; chưa hỗ trợ ca đêm/tách ca. Lịch sử thử lưu SQLite tại LocalAppData/GoldenFarmFacePilot, mẫu sinh trắc chỉ lưu RAM phiên chạy; xóa đăng ký hoặc thoát tiến trình để xóa mẫu.
 6. Dừng bằng Ctrl+C ở cửa sổ chạy. Không mở cổng LAN hoặc VPS; nếu cần sử dụng nhiều thiết bị thật, cần thiết kế HTTPS, phân quyền, bảo vệ và xóa dữ liệu trước.
  
-Link demo web chỉ là giao diện giả lập; webcam/video có thể xem và trích 5 khung cục bộ, không nhận diện hoặc gửi ảnh. Không dùng để đo model.
+Web 0.2 có AI thật: ONNX Runtime Web WASM + YuNet + SFace INT8. Tách màn đăng ký và chấm công. Mỗi phiên trình duyệt chứa năm mẫu trong RAM; tải lại mất cả mẫu và nhật ký web. Không gửi ảnh hoặc video lên máy chủ. Dùng video đăng ký một lần và webcam mới để thử xác minh 1:1. Lần tải đầu khoảng 25 MB; tốc độ Xiaomi chưa được đo.
 
 ## Phạm vi và giới hạn
 - YuNet phát hiện một mặt; SFace xác minh 1:1 theo mã thử. Ngưỡng cosine 0.55 là giả định pilot cần hiệu chỉnh, không phải độ chính xác cam kết. Không có liveness đã kiểm định, không chống được ảnh/video giả; không dùng cho công ty thật.
@@ -18,6 +18,9 @@ Link demo web chỉ là giao diện giả lập; webcam/video có thể xem và 
 - ONVIF/RTSP Imou là giai đoạn tiếp; không quét mạng, không dùng mật khẩu camera trong bản thử.
 - Model có giấy phép riêng đi kèm (YuNet MIT, SFace Apache-2.0 ở OpenCV Zoo); kiểm tra cả quyền dữ liệu huấn luyện và điều kiện triển khai với tổ chức trước khi dùng thật.
 - Kiểm thử: sau khi cài thư viện và tải model, chạy `.venv\Scripts\python.exe -m unittest -v`.
+
+## Build web trên cloud / Windows
+`npm ci` rồi `python prepare_web.py` để tạo dist. Phục vụ dist bằng HTTPS hoặc localhost. `npm test` chạy model với ảnh trống/đầu vào tổng hợp, không chứng minh tỷ lệ nhận diện thật. Không dùng HTTP LAN cho camera thiết bị khác.
 
 ## Link kỹ thuật
 - https://docs.opencv.org/4.13.0/d0/dd4/tutorial_dnn_face.html
