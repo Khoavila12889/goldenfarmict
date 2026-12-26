@@ -61,6 +61,8 @@ def create_app(engine,db):
     def js(): return send_from_directory(app.static_folder,"app.js")
     @app.get("/face-ai.js")
     def face_ai_js(): return send_from_directory(app.static_folder,"face-ai.js")
+    @app.get("/schedule.js")
+    def schedule_js(): return send_from_directory(app.static_folder,"schedule.js")
     @app.get("/session")
     def session(): return jsonify(token=secret)
     @app.get("/api/state")

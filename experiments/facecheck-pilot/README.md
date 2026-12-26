@@ -1,4 +1,4 @@
-# FaceCheck Pilot 0.2 — trạm chấm công thử nghiệm
+# FaceCheck Pilot 0.3 — trạm chấm công thử nghiệm
 
 Bản nghiên cứu độc lập, không tích hợp hệ thống GoldenFarm, không ghi công/lương thật. Mục tiêu: một camera, một mã thử do người tự nguyện nhập, xác minh 1:1; không tự nhận dạng người đi qua.
 
@@ -26,3 +26,6 @@ Web 0.2 có AI thật: ONNX Runtime Web WASM + YuNet + SFace INT8. Tách màn đ
 - https://docs.opencv.org/4.13.0/d0/dd4/tutorial_dnn_face.html
 - https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet
 - https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_recognition_sface
+
+## Web 0.3: quy tắc theo ca
+Một mã tự nguyện, bật AI thử 60 giây trong tab hiện; chỉ ghi đề xuất RAM theo lần xác minh đầu sáng và lần cuối chiều. Điểm >=0.55 và hai lượt liên tiếp là điều kiện thử, **không phải** liveness. Ngoài giờ không phân tích; thiếu check-in được đánh dấu ngoại lệ. Không suy ra chiều đi qua cổng. Mô phỏng giờ có bản ghi riêng. Chưa có ca qua đêm, lưu bền, bảng lương, chống giả được kiểm định hoặc nhiều nhân viên; kiểm thử `node --test test_schedule.cjs`.
