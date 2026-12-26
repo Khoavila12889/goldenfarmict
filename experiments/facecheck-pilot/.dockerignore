@@ -1,0 +1,11 @@
+.git
+.venv
+models
+dist
+node_modules
+__pycache__
+**/__pycache__
+*.sqlite3*
+.env
+**/.env
+*.zip
