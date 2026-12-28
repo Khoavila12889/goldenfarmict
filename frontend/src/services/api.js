@@ -121,7 +121,7 @@ api.interceptors.request.use((config) => {
     fill('X-User-Token', sessionStorage.getItem('token'))
     // Chấm công GPS chỉ APK Android / PWA iOS: gửi tín hiệu nền tảng để
     // backend từ chối web thường gọi API trực tiếp.
-    if (String(config.url || '').includes('/gps-attendance')) {
+    if (String(config.url || '').includes('/gps-attendance') || String(config.url || '').includes('/face-attendance')) {
       fill(GPS_PLATFORM_HEADER, getGpsPlatform().kind)
     }
   } catch { /* noop */ }
@@ -136,8 +136,14 @@ api.interceptors.request.use(config => {
 
 
 export function apiErrorMessage(err) {
-  if (err.response?.data?.message) return err.response.data.message
-  if (err.response?.data?.detail) return err.response.data.detail
+  if (err.response?.data?.message) return String(err.response.data.message)
+  const detail = err.response?.data?.detail
+  if (detail) {
+    // FastAPI 422: detail là mảng object {type, loc, msg, input} — trả object
+    // thẳng vào JSX gây crash React #31 (GF-YF2PHE), phải ép thành chuỗi.
+    if (Array.isArray(detail)) return detail.map((d) => d?.msg || JSON.stringify(d)).join('; ')
+    return typeof detail === 'string' ? detail : JSON.stringify(detail)
+  }
   if (err.response) return `Lỗi server: ${err.response.status}`
   if (err.code === 'ERR_NETWORK') return 'Không thể kết nối máy chủ. Kiểm tra IP/tên miền và mạng.'
   return err.message || 'Lỗi kết nối đến server'
@@ -185,6 +191,19 @@ export function getOrders(params = {}) {
 
 export function getOrderDetail(orderNumber) {
   return api.get(`/orders/${encodeURIComponent(orderNumber)}`, { headers: orderAuthHeaders() })
+}
+
+// Số phiếu xuất kho giấy (in sẵn) ghi vào đơn — sai thì huỷ số rồi nhập lại.
+export function getOrderPxkPaper(orderNumber) {
+  return api.get(`/orders/${encodeURIComponent(orderNumber)}/pxk-so`, { headers: orderAuthHeaders() })
+}
+
+export function saveOrderPxkPaper(orderNumber, slipNo, slipIndex = 1) {
+  return api.post(`/orders/${encodeURIComponent(orderNumber)}/pxk-so`, { slip_no: slipNo, slip_index: slipIndex }, { headers: orderAuthHeaders() })
+}
+
+export function cancelOrderPxkPaper(orderNumber, slipIndex = 1) {
+  return api.delete(`/orders/${encodeURIComponent(orderNumber)}/pxk-so?slip_index=${slipIndex}`, { headers: orderAuthHeaders() })
 }
 
 export function getOrdersMonthlyReport(params = {}) {
@@ -847,6 +866,21 @@ export function approveTodo(id) {
   const userDept = sessionStorage.getItem('user_department') || ''
   const userToken = sessionStorage.getItem('token') || ''
   return api.patch(`/todos/${id}/approve`, {}, {
+    headers: {
+      'X-User-Code': userCode,
+      'X-User-Role': userRole,
+      'X-User-Dept': userDept,
+      'X-User-Token': userToken
+    }
+  })
+}
+
+export function rejectTodo(id) {
+  const userCode = sessionStorage.getItem('user_code') || ''
+  const userRole = sessionStorage.getItem('user_role') || ''
+  const userDept = sessionStorage.getItem('user_department') || ''
+  const userToken = sessionStorage.getItem('token') || ''
+  return api.patch(`/todos/${id}/reject`, {}, {
     headers: {
       'X-User-Code': userCode,
       'X-User-Role': userRole,
@@ -1582,6 +1616,11 @@ export function getForumPdfPages(filename) {
   return api.get(`/forum/uploads/${encodeURIComponent(filename)}/pages`, { headers: forumAuthHeaders() })
 }
 
+// PDF scan tai lieu -> trang anh WebP (xem trong app, WebView khong render PDF)
+export function getScanPdfPages(scanId) {
+  return api.get(`/scan-documents/${scanId}/pages`)
+}
+
 // PDF trong module Tài liệu → trang ảnh WebP (storage FTP/SMB/GDrive)
 export function getDocumentPdfPages({ configId, filePath, fileId = '', size = 0, userCode, userRole }) {
   const params = {
@@ -1722,6 +1761,37 @@ export function gpsCheckIn(payload) {
 }
 export function gpsCheckOut(payload = {}) {
   return api.post('/gps-attendance/check-out', payload)
+}
+// Chấm công khuôn mặt kèm toạ độ GPS, song song với GPS
+export function getFaceAttendanceState() {
+  return api.get('/face-attendance/state')
+}
+export function faceAttendanceCheck(payload) {
+  return api.post('/face-attendance/check', payload)
+}
+export function getMyFaceTemplate() {
+  return api.get('/face-attendance/my-template')
+}
+export function selfEnrollFace(payload) {
+  return api.post('/face-attendance/self-enroll', payload)
+}
+export function adminGetFaceTemplates() {
+  return api.get('/face-attendance/admin/templates')
+}
+export function adminGetFaceRecords(limit = 30) {
+  return api.get('/face-attendance/admin/records', { params: { limit } })
+}
+export function adminEnrollFace(payload) {
+  return api.post('/face-attendance/admin/enroll', payload)
+}
+export function adminGetFaceTemplateRequests() {
+  return api.get('/face-attendance/admin/template-requests')
+}
+export function adminApproveFaceTemplateRequest(id) {
+  return api.post('/face-attendance/admin/template-requests/' + id + '/approve')
+}
+export function adminRejectFaceTemplateRequest(id, payload) {
+  return api.post('/face-attendance/admin/template-requests/' + id + '/reject', payload)
 }
 export function gpsCloseActiveSessions() {
   return api.post('/gps-attendance/close-active')

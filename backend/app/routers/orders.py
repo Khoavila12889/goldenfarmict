@@ -1096,6 +1096,20 @@ async def export_orders_analytics_csv(
 router.include_router(crm_router)
 
 
+
+@router.get("/pxk-toolbar.js")
+async def pxk_toolbar_js():
+    # CSP script-src 'self' chan onclick inline tren trang phieu -> script
+    # ngoai cung origin gan su kien cho nut Dong / In.
+    from fastapi.responses import Response as _Response
+    js = (
+        "document.getElementById('pxk-close')?.addEventListener('click',()=>window.close());"
+        "document.getElementById('pxk-print')?.addEventListener('click',()=>window.print());"
+    )
+    return _Response(content=js, media_type="application/javascript",
+                     headers={"Cache-Control": "no-store"})
+
+
 @router.get("/{order_number}")
 async def order_detail(
     order_number: str,
@@ -1222,7 +1236,7 @@ tfoot td{padding:5px 6px}.words{margin-top:10px}.sign-wrap{break-inside:avoid}.s
 .note{margin-top:6px;font-style:italic}tr{break-inside:avoid}thead{display:table-header-group}
 @media screen{
 body{background:#e6ece8;padding:20px 16px 40px}
-.toolbar{position:sticky;top:14px;z-index:5;width:min(210mm,100%);margin:0 auto 14px;justify-content:flex-end}
+.toolbar{position:sticky;top:14px;z-index:50;pointer-events:auto;width:min(210mm,100%);margin:0 auto 14px;justify-content:flex-end}
 .toolbar button{box-shadow:0 8px 22px rgba(10,40,25,.20)}
 .sheet{position:relative;width:min(210mm,100%);min-height:297mm;margin:0 auto;padding:14mm 15mm 18mm;background:#fff;border-radius:2px;box-shadow:0 18px 50px rgba(10,40,25,.18),0 2px 10px rgba(10,40,25,.10)}
 .footer{position:absolute;left:15mm;right:15mm;bottom:9mm}
@@ -1276,7 +1290,7 @@ def _build_pxk_html(data):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Phiếu xuất kho tạm {esc(order.get("so_ct"))}</title>
 <style>{_PXK_STYLE}</style></head><body>
-<div class="toolbar"><button class="secondary" onclick="window.close()">Đóng</button><button onclick="window.print()">In / Lưu PDF</button></div>
+<div class="toolbar"><button class="secondary" id="pxk-close" type="button">Đóng</button><button id="pxk-print" type="button">In / Lưu PDF</button></div>
 <main class="sheet">
 {company}
 <div class="title"><h1>PHIẾU XUẤT KHO BÁN HÀNG</h1><div class="date">{_slip_date(order)}</div><div class="no">Số: <b>{esc(order.get("so_ct"))}</b></div><span class="temp">PHIẾU TẠM · GOLDENFARM ICT</span></div>
@@ -1302,6 +1316,7 @@ def _build_pxk_html(data):
 <div class="sign"><div><b>Người mua hàng</b><i>(Ký, họ tên)</i></div><div><b>Người Bán</b><i>(Ký, họ tên)</i></div><div><b>Thủ Kho</b><i>(Ký, họ tên)</i></div><div><b>Kế toán trưởng</b><i>(Ký, họ tên)</i></div></div></div>
 <div class="footer"><span>GoldenFarmICT</span><span>{esc(order.get("so_ct"))}</span></div>
 </main>
+<script src="/api/orders/pxk-toolbar.js"></script>
 </body></html>"""
 
 
@@ -1320,3 +1335,370 @@ async def order_pxk_tam(
         content=_build_pxk_html(data),
         headers={"Cache-Control": "no-store"},
     )
+
+
+# ─── Phiếu xuất kho (mẫu giấy Liên 3: Kế toán) ───────────────────────────
+# 2026-12-25: form theo mẫu phiếu giấy 014634, đặt TRƯỚC phiếu XK tạm trong
+# Chi tiết đơn. Bảng 12 dòng (thiếu thì dòng trống), Cộng, tiền bằng chữ,
+# 4 ô ký Người lập / Thủ kho xuất / Người vận chuyển / Thủ kho nhập.
+# Đơn giá + thành tiền sau thuế để Cộng khớp tổng phải trả như mẫu.
+# Template giữ đồng bộ với frontend buildWarehouseSlipHtml (exportSlip.js).
+
+def _fmt_vn(value):
+    # Mẫu giấy dùng dấu chấm ngăn nghìn: 130.680 / 2.352.240
+    return _fmt(value).replace(",", ".")
+
+
+# Phiếu xuất kho mẫu giấy: A5 NGANG, 12 dòng/phiếu (anh chốt 25/12/2026).
+# Đơn nhiều hơn 12 dòng tự phân sang phiếu khác: cùng khách hàng, cùng số
+# đơn, STT nối tiếp, Cộng + tiền bằng chữ theo từng phiếu, mỗi phiếu một
+# số giấy in sẵn riêng (slip_index 1..n).
+
+_PXK_ROWS_PER_SHEET = 12
+
+_PXK_FORM_STYLE = """
+/* In kim LQ len form giay san: kho A5 ngang 210x148mm, le 0 va tat
+   moi margin-box de Chrome khong in header/footer (ngay gio, tieu de,
+   URL, so trang) - chi truong du lieu tren giay. */
+@page{size:210mm 148mm;margin:0;@top-left-corner{content:none}@top-left{content:none}@top-center{content:none}@top-right{content:none}@top-right-corner{content:none}@bottom-left-corner{content:none}@bottom-left{content:none}@bottom-center{content:none}@bottom-right{content:none}@bottom-right-corner{content:none}@left-top{content:none}@left-middle{content:none}@left-bottom{content:none}@right-top{content:none}@right-middle{content:none}@right-bottom{content:none}}
+*{box-sizing:border-box}body{margin:0;color:#000;font-family:"Times New Roman",Times,serif}
+.sheet{position:relative;width:210mm;height:148mm;overflow:hidden;break-after:page;page-break-after:always}
+.sheet:last-of-type{break-after:auto;page-break-after:auto}
+.fields{position:absolute;inset:0;transform:translate(var(--dx,0mm),var(--dy,0mm))}
+.f{position:absolute;font-size:11pt;line-height:1.15;white-space:nowrap;overflow:hidden}
+.code{left:7.5%;top:3%}
+.d-day{left:71.7%;top:7.5%;width:4.4%;text-align:center}.d-month{left:82.4%;top:7.5%;width:4.4%;text-align:center}.d-year{left:91.5%;top:7.5%;width:7%;text-align:right}
+.cust{left:23%;top:11.5%;width:73%}
+.addr{left:13.5%;top:15.5%;width:83%}
+.rows{position:absolute;left:6.5%;top:22.5%;width:88%;height:52%}
+.row{display:grid;grid-template-columns:6% 42% 9% 11% 15% 17%;height:calc(100%/12);align-items:center;font-size:11pt}
+.row .name{white-space:nowrap;overflow:hidden}
+.row .c{text-align:center}.row .r{text-align:right;padding-right:2mm}
+.total{right:7%;top:75.5%;width:20%;text-align:right;font-weight:700;font-size:12pt}
+.words{left:26.5%;top:79.5%;width:70%;font-style:italic;font-weight:700;white-space:normal}
+.region{left:9%;top:93.5%}
+.toolbar{display:flex;gap:8px}.toolbar button{border:0;border-radius:10px;padding:11px 16px;background:#0a5b35;color:#fff;font:700 14px Arial,sans-serif;cursor:pointer}
+.toolbar button.secondary{background:#fff;color:#17352b}
+@media screen{
+body{background:#e6ece8;padding:20px 16px 40px}
+.toolbar{position:sticky;top:14px;z-index:50;pointer-events:auto;width:min(210mm,100%);margin:0 auto 14px;justify-content:flex-end}
+.toolbar button{box-shadow:0 8px 22px rgba(10,40,25,.20)}
+.sheet{width:min(210mm,100%);height:auto;aspect-ratio:210/148;margin:0 auto;background:#fff;outline:1px dashed #9db8a9;box-shadow:0 18px 50px rgba(10,40,25,.18)}
+.sheet+.sheet{margin-top:24px}
+.f,.row{font-size:clamp(8px,1.7vw,15px)}
+.total{font-size:clamp(9px,1.9vw,16px)}
+}
+
+.guide{display:none}
+@media screen{
+.guide{display:block;position:absolute;inset:0;color:#555;pointer-events:none}
+.guide .g{position:absolute;font-size:clamp(8px,1.7vw,15px);white-space:nowrap}
+.guide .g-title{left:0;right:0;top:1.5%;text-align:center;font-size:clamp(13px,2.6vw,24px);font-weight:700;color:#222}
+.guide .g-sub{left:22%;right:34%;top:7%;text-align:center;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis}
+.guide .g-no{right:2%;top:3%;font-size:clamp(10px,2vw,17px)}
+.guide .g-date{left:66%;right:1.5%;top:7.5%;display:grid;grid-template-columns:18% 14% 20% 14% 15% 19%;align-items:baseline}.guide .g-date i{font-style:italic}
+.guide .g-cust{left:6.5%;top:11.5%}
+.guide .g-addr{left:6.5%;top:15.5%}
+.guide .g-table{position:absolute;left:6.5%;top:19.2%;width:88%;height:60.3%;border:1px solid #888;display:grid;grid-template-rows:5.5% repeat(12,1fr) 7%}
+.guide .g-row{display:grid;grid-template-columns:6% 42% 9% 11% 15% 17%;border-bottom:1px solid #bbb;align-items:center;font-size:clamp(8px,1.6vw,14px)}
+.guide .g-row:last-child{border-bottom:0}
+.guide .g-row span{border-right:1px solid #bbb;height:100%;display:flex;align-items:center;padding:0 1mm;overflow:hidden}
+.guide .g-row span:last-child{border-right:0}
+.guide .g-head{font-weight:700;justify-content:center;text-align:center}
+.guide .g-head span{justify-content:center}
+.guide .g-total-label{grid-column:1/6;justify-content:flex-end;font-weight:700}
+.guide .g-words{left:6.5%;top:79.5%}
+.guide .g-sign{left:6.5%;right:5.5%;top:85%;display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
+.guide .g-sign b{display:block}
+}
+@media print{
+html,body{width:210mm;margin:0!important;padding:0!important;background:#fff}
+.toolbar,.guide{display:none!important}
+.sheet{width:210mm;height:148mm;margin:0;outline:none;box-shadow:none}
+}
+"""
+
+
+def _pxk_sheet_html(order, chunk, start_index, slip_no, sheet_index, sheet_count, dt, address, region, esc):
+    # In len form giay 3 lien co san: CHI in truong du lieu dung vi tri,
+    # khong in khung/tieu de/STT/so phieu (da in san tren giay).
+    total = 0.0
+    rows = []
+    for it in chunk:
+        qty = _num(it.get("so_luong"))
+        raw_amount = it.get("tien_sau_thue")
+        if raw_amount is None:
+            raw_amount = it.get("thanh_tien")
+        if raw_amount is None:
+            raw_amount = it.get("tien_truoc_thue")
+        amount = _num(raw_amount)
+        total += amount
+        unit_price = amount / qty if qty else _num(it.get("don_gia"))
+        rows.append(
+            f'<div class="row"><span></span><span class="name">{esc(it.get("ten_vt"))}</span>'
+            f'<span class="c">{esc(it.get("dvt"))}</span><span class="r">{_fmt_vn(qty)}</span>'
+            f'<span class="r">{_fmt_vn(unit_price)}</span><span class="r">{_fmt_vn(amount)}</span></div>'
+        )
+    guide_rows = "".join(
+        f'<div class="g-row"><span>{start_index + j + 1}</span><span></span><span></span><span></span><span></span><span></span></div>'
+        for j in range(_PXK_ROWS_PER_SHEET)
+    )
+    # Khung form chi hien tren man hinh preview; in kim chi truong du lieu.
+    guide = f"""<div class="guide">
+<div class="g g-title">PHIẾU XUẤT KHO</div>
+<div class="g g-sub">(Liên 3: Kế toán)</div>
+<div class="g g-no">Số: <b>{esc(slip_no or "..........")}</b></div>
+<div class="g g-date"><i>Ngày</i><span></span><i>tháng</i><span></span><i>năm</i><span></span></div>
+<div class="g g-cust">Tên khách hàng:</div>
+<div class="g g-addr">Địa chỉ:</div>
+<div class="g-table">
+<div class="g-row g-head"><span>STT</span><span>Tên hàng hóa</span><span>ĐVT</span><span>Số lượng</span><span>Đơn giá</span><span>Thành tiền</span></div>
+{guide_rows}
+<div class="g-row"><span class="g-total-label">Cộng:</span><span></span></div>
+</div>
+<div class="g g-words">Thành tiền (bằng chữ):</div>
+<div class="g g-sign"><div><b>Người lập</b><i>(Ký, ghi rõ họ tên)</i></div><div><b>Thủ kho xuất</b><i>(Ký, ghi rõ họ tên)</i></div><div><b>Người vận chuyển</b><i>(Ký, ghi rõ họ tên)</i></div><div><b>Thủ kho nhập</b><i>(Ký, ghi rõ họ tên)</i></div></div>
+</div>"""
+    region_html = f'<div class="f region">{esc(region)}</div>' if region else ""
+    sheet_note = f" · Phiếu {sheet_index}/{sheet_count}" if sheet_count > 1 else ""
+    return f"""<main class="sheet">{guide}<div class="fields">
+<div class="f code">{esc(order.get("so_ct"))}{esc(sheet_note)}</div>
+<div class="f d-day">{dt.day}</div><div class="f d-month">{dt.month}</div><div class="f d-year">{dt.year}</div>
+<div class="f cust">{esc(order.get("ten_kh"))}</div>
+<div class="f addr">{esc(address)}</div>
+<div class="rows">{''.join(rows)}</div>
+<div class="f total">{_fmt_vn(total)}</div>
+<div class="f words">{esc(_money_in_words(total))}</div>
+{region_html}
+</div></main>"""
+
+
+def _build_pxk_form_html(data, slip_nos=None, dx_mm=0, dy_mm=0):
+    order = (data or {}).get("phieu_to2") or {}
+    items = (data or {}).get("chi_tiet") or []
+    esc = lambda v: _html.escape(str(v if v is not None else ""), quote=True)
+    if isinstance(slip_nos, str):
+        slip_nos = [slip_nos] if slip_nos else []
+    slip_nos = list(slip_nos or [])
+    if not slip_nos:
+        fallback = ((data or {}).get("phieu_xuat") or {}).get("so_ct_hda") or order.get("so_ct_hda") or ""
+        slip_nos = [fallback] if fallback else []
+    address = order.get("dia_chi") or (order.get("dia_chi_gh") if len(str(order.get("dia_chi_gh") or "")) > 10 else "")
+    region = order.get("khu_vuc") or order.get("tinh_thanh") or ""
+    # Nguoi lap KHONG in (lenh 25/12/2026: xoa DULIEU khoi ban in, giu Khu vuc)
+    raw_date = order.get("ngay_ct") or order.get("ngay_tao")
+    dt = None
+    if raw_date:
+        try:
+            dt = _datetime.fromisoformat(str(raw_date).replace("Z", "+00:00"))
+        except ValueError:
+            dt = None
+    if dt is None:
+        dt = _datetime.now(_ZoneInfo("Asia/Ho_Chi_Minh"))
+    elif dt.tzinfo is not None:
+        dt = dt.astimezone(_ZoneInfo("Asia/Ho_Chi_Minh"))
+    chunks = [items[i:i + _PXK_ROWS_PER_SHEET] for i in range(0, len(items), _PXK_ROWS_PER_SHEET)] or [[]]
+    sheets = []
+    for idx, chunk in enumerate(chunks):
+        slip_no = slip_nos[idx] if idx < len(slip_nos) else ""
+        sheets.append(_pxk_sheet_html(
+            order, chunk, idx * _PXK_ROWS_PER_SHEET, slip_no,
+            idx + 1, len(chunks), dt, address, region, esc,
+        ))
+    first_no = slip_nos[0] if slip_nos else ""
+    return f"""<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phiếu xuất kho {esc(first_no or order.get("so_ct"))}</title>
+<style>{_PXK_FORM_STYLE}:root{{--dx:{dx_mm}mm;--dy:{dy_mm}mm}}</style></head><body>
+<div class="toolbar"><button class="secondary" id="pxk-close" type="button">Đóng</button><button id="pxk-print" type="button">In / Lưu PDF</button></div>
+{''.join(sheets)}
+<script src="/api/orders/pxk-toolbar.js"></script>
+</body></html>"""
+
+
+@router.get("/{order_number}/pxk", response_class=_HTMLResponse)
+async def order_pxk(
+    order_number: str,
+    user_code: str = Query(""),
+    user_role: str = Query(""),
+    user_dept: str = Query(""),
+    token: str = Query(""),
+    dx: float = Query(0),
+    dy: float = Query(0),
+):
+    _auth(user_code, user_role, user_dept, token)
+    payload = await _sales_get(f"/orders/{order_number}")
+    data = payload.get("order") or payload.get("data") or payload
+    papers = _pxk_paper_active_list(order_number)
+    slip_nos = []
+    for row in papers:
+        idx = int(row.get("slip_index") or 1)
+        while len(slip_nos) < idx:
+            slip_nos.append("")
+        slip_nos[idx - 1] = row.get("slip_no") or ""
+    return _HTMLResponse(
+        content=_build_pxk_form_html(data, slip_nos, dx, dy),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+# ─── Số phiếu giấy (in sẵn) ghi vào đơn ──────────────────────────────────
+# 2026-12-25 anh chốt: form có trường nhập số phiếu giấy in sẵn, ghi vào
+# đơn, in phiếu đúng số đó, lưu đơn. Sai thì huỷ số đó rồi nhập lại.
+# Phiếu A5 12 dòng: đơn nhiều dòng phân nhiều phiếu, mỗi phiếu (slip_index)
+# một số giấy riêng. Một số giấy chỉ gắn một phiếu đang hiệu lực (trùng
+# chặn 409). Huỷ giữ lịch sử (status=cancelled), không xoá.
+
+def _pxk_paper_ensure():
+    execute(
+        """
+        CREATE TABLE IF NOT EXISTS order_pxk_paper_slips (
+            id SERIAL PRIMARY KEY,
+            order_number TEXT NOT NULL,
+            slip_no TEXT NOT NULL,
+            slip_index INT NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'active',
+            created_by TEXT NOT NULL DEFAULT '',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            cancelled_by TEXT NOT NULL DEFAULT '',
+            cancelled_at TIMESTAMPTZ
+        )
+        """
+    )
+    execute(
+        "ALTER TABLE order_pxk_paper_slips "
+        "ADD COLUMN IF NOT EXISTS slip_index INT NOT NULL DEFAULT 1"
+    )
+    # Bản đầu mỗi đơn chỉ một số: bỏ index đó, thay bằng một số/phiếu.
+    execute("DROP INDEX IF EXISTS uq_pxk_paper_active_order")
+    execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_pxk_paper_active_order_index "
+        "ON order_pxk_paper_slips (order_number, slip_index) WHERE status = 'active'"
+    )
+    execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_pxk_paper_active_slip "
+        "ON order_pxk_paper_slips (slip_no) WHERE status = 'active'"
+    )
+
+
+def _pxk_paper_active_list(order_number):
+    _pxk_paper_ensure()
+    return fetchall(
+        "SELECT id, order_number, slip_no, slip_index, status, created_by, created_at "
+        "FROM order_pxk_paper_slips WHERE order_number = :o AND status = 'active' "
+        "ORDER BY slip_index",
+        {"o": order_number},
+    ) or []
+
+
+def _pxk_paper_active(order_number, slip_index=1):
+    _pxk_paper_ensure()
+    return fetchone(
+        "SELECT id, order_number, slip_no, slip_index, status, created_by, created_at "
+        "FROM order_pxk_paper_slips WHERE order_number = :o AND slip_index = :i "
+        "AND status = 'active'",
+        {"o": order_number, "i": int(slip_index)},
+    )
+
+
+def _pxk_paper_payload(rows):
+    if isinstance(rows, dict):
+        rows = [rows]
+    slips = []
+    for row in rows or []:
+        created = row.get("created_at")
+        slips.append({
+            "slip_no": row.get("slip_no") or "",
+            "slip_index": int(row.get("slip_index") or 1),
+            "saved": True,
+            "created_by": row.get("created_by") or "",
+            "created_at": created.isoformat() if hasattr(created, "isoformat") else str(created or ""),
+        })
+    first = slips[0]["slip_no"] if slips else ""
+    return {"slip_no": first, "saved": bool(slips), "slips": slips}
+
+
+class _PxkPaperIn(BaseModel):
+    slip_no: str = Field("", max_length=24)
+    slip_index: int = Field(1, ge=1, le=50)
+
+
+@router.get("/{order_number}/pxk-so")
+async def order_pxk_so_get(
+    order_number: str,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    return _pxk_paper_payload(_pxk_paper_active_list(order_number))
+
+
+@router.post("/{order_number}/pxk-so")
+async def order_pxk_so_save(
+    order_number: str,
+    body: _PxkPaperIn,
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    identity = _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    slip_no = str(body.slip_no or "").strip()
+    slip_index = int(body.slip_index or 1)
+    if not _re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9\-/]{0,23}", slip_no):
+        raise HTTPException(status_code=422, detail="Số phiếu giấy không hợp lệ")
+    _pxk_paper_ensure()
+    current = _pxk_paper_active(order_number, slip_index)
+    if current:
+        if current.get("slip_no") == slip_no:
+            return _pxk_paper_payload(_pxk_paper_active_list(order_number))
+        raise HTTPException(
+            status_code=409,
+            detail=f"Phiếu {slip_index} của đơn đã có số giấy {current.get('slip_no')}, huỷ số cũ trước khi nhập số mới",
+        )
+    other = fetchone(
+        "SELECT order_number, slip_index FROM order_pxk_paper_slips "
+        "WHERE slip_no = :s AND status = 'active'",
+        {"s": slip_no},
+    )
+    if other:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Số phiếu giấy {slip_no} đã gắn đơn {other.get('order_number')} phiếu {other.get('slip_index')}",
+        )
+    try:
+        fetchone_commit(
+            "INSERT INTO order_pxk_paper_slips (order_number, slip_no, slip_index, created_by) "
+            "VALUES (:o, :s, :i, :by) RETURNING id",
+            {"o": order_number, "s": slip_no, "i": slip_index,
+             "by": str(identity.get("user_code") or x_user_code or "")},
+        )
+    except Exception:
+        raise HTTPException(status_code=409, detail="Số phiếu giấy đã được dùng, kiểm tra lại")
+    return _pxk_paper_payload(_pxk_paper_active_list(order_number))
+
+
+@router.delete("/{order_number}/pxk-so")
+async def order_pxk_so_cancel(
+    order_number: str,
+    slip_index: int = Query(1, ge=1, le=50),
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    identity = _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
+    _pxk_paper_ensure()
+    row = fetchone_commit(
+        "UPDATE order_pxk_paper_slips SET status = 'cancelled', cancelled_by = :by, "
+        "cancelled_at = now() WHERE order_number = :o AND slip_index = :i "
+        "AND status = 'active' RETURNING slip_no",
+        {"o": order_number, "i": int(slip_index),
+         "by": str(identity.get("user_code") or x_user_code or "")},
+    )
+    payload = _pxk_paper_payload(_pxk_paper_active_list(order_number))
+    payload["cancelled_slip_no"] = (row or {}).get("slip_no") or ""
+    payload["cancelled_slip_index"] = int(slip_index)
+    return payload

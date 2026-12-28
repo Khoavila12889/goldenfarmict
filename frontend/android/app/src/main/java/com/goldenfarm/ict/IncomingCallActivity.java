@@ -46,6 +46,7 @@ public class IncomingCallActivity extends Activity {
     private String ackToken = "";
     private String callUrl = "/chat?incoming_call=1";
     private boolean handled = false;
+    private boolean suppressRelease = false;
     private TextView subView;
     private Button answerBtn;
     private Button rejectBtn;
@@ -59,6 +60,7 @@ public class IncomingCallActivity extends Activity {
     public static void dismissIfShowing(String forCallId) {
         IncomingCallActivity a = current != null ? current.get() : null;
         if (a != null && !a.handled && (forCallId == null || forCallId.isEmpty() || forCallId.equals(a.callId))) {
+            a.suppressRelease = true; // server huỷ gọi: không nhả claim cho web
             a.runOnUiThread(() -> { if (!a.isFinishing()) a.finish(); });
         }
     }
@@ -92,7 +94,22 @@ public class IncomingCallActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        // Vuốt/Back bỏ màn native mà chưa nghe: nhả claim, web hiện modal
+        // duy nhất thay thế, chuông native tắt để không hai nguồn.
+        if (!handled) {
+            handled = true;
+            IncomingCallMessagingService.stopRinging(this);
+            sendAckStage("native_released");
+        }
+        super.onBackPressed();
+    }
+
+    @Override
     protected void onDestroy() {
+        // Hết 45s/tự đóng chưa nghe: nhả claim cho web (server còn pending
+        // mới broadcast; đã huỷ thì ack bị từ chối, không chớp modal).
+        if (!handled && !suppressRelease) sendAckStage("native_released");
         handler.removeCallbacksAndMessages(null);
         if (current != null && current.get() == this) current = null;
         super.onDestroy();
@@ -288,11 +305,11 @@ public class IncomingCallActivity extends Activity {
         if (handled) return;
         handled = true;
         IncomingCallMessagingService.stopRinging(this);
-        sendRejectAck();
+        sendAckStage("rejected");
         finish();
     }
 
-    private void sendRejectAck() {
+    private void sendAckStage(String stage) {
         if (callId.isEmpty() || ackToken.isEmpty()) return;
         final String cid = callId, token = ackToken;
         new Thread(() -> {
@@ -300,7 +317,7 @@ public class IncomingCallActivity extends Activity {
             try {
                 JSONObject body = new JSONObject();
                 body.put("call_id", cid); body.put("ack_token", token);
-                body.put("stage", "rejected"); body.put("platform", "android-apk");
+                body.put("stage", stage); body.put("platform", "android-apk");
                 conn = (HttpURLConnection) new URL(
                     "https://noibo.canhdongvang.vn/api/chat/call-ack").openConnection();
                 conn.setRequestMethod("POST");

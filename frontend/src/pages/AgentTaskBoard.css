@@ -1,0 +1,27 @@
+.at-visual { --pine:#14532d; font-family:Inter,system-ui,sans-serif; margin:12px 0; }
+.at-visual input { padding:10px 14px; font:inherit; font-size:14px; width:min(390px,100%); border-radius:12px; border:1px solid #bcd6c4; }
+.at-visual .vo-attention .vo-pill { background:#ffe5db; color:#94291c; }
+.at-visual .vo-desk .vo-pill { font-size:max(9px,1.02cqw); padding:.25cqw .5cqw; }
+.at-stack { min-height:340px; min-width:0; margin:0; display:flex; flex-direction:column; align-self:stretch; }
+.at-stack .at-scroll { height:0; flex:1; }
+.at-scroll { overflow:auto; scrollbar-width:thin; padding:3px; scrollbar-color:#99bca6 transparent; }
+.at-clear { background:transparent; border:none; color:#116837; font-weight:650; align-self:start; cursor:pointer; margin-bottom:8px; }
+.at-link { padding:12px; border:1px solid #dce7df; background:#fff; box-shadow:0 3px 7px #143d2110; text-align:left; display:grid; gap:8px; border-radius:12px; font:inherit; font-size:14px; cursor:pointer; color:#173823; width:100%; margin:0 0 9px; overflow-wrap:anywhere; }
+.at-link:hover { border-color:#15803d; background:#f6fff8; }
+.at-link > span { font-size:12px; color:#52645b; }
+.at-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.at-meta b { padding:2px 6px; background:#ede9fe; color:#583ab4; border-radius:6px; }
+.at-meta em { color:#a22c20; font-style:normal; font-weight:650; }
+.at-meta .abs-status { margin-left:auto; }
+.at-lanes { display:grid; grid-template-columns:repeat(5,minmax(215px,1fr)); gap:10px; overflow-x:auto; }
+.at-lanes section { background:#edf3ef; border-radius:14px; border-top:4px solid var(--accent); padding:8px; }
+.at-lanes h3 { margin:6px 4px 14px; font-size:15px; color:var(--accent); }
+.at-lanes .at-scroll { max-height:58dvh; }
+.abs-desktop .abs-task { scroll-margin-block-start:74px; }
+.abs-desktop .abs-task:focus { outline:3px solid #15803d; background:#f6fff8; }
+@media(max-width:1139px) { .at-stack { max-height:450px; } }
+.abs-desktop .at-heading { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:12px 16px; margin-bottom:10px; }
+.abs-desktop .at-heading h2 { margin:0 auto 0 0; }
+.abs-desktop .at-heading .abs-chips { order:3; width:100%; }
+.abs-desktop .at-heading .abs-task-actions,.abs-desktop .at-heading .abs-btn { margin:0; }
+.abs-desktop .at-heading :is(.abs-btn,.abs-chipbtn) { min-height:36px; padding:7px 12px; }

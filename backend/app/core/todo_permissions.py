@@ -175,13 +175,24 @@ def can_complete(user: dict, todo: dict) -> bool:
     return not requires_department_approval(user, todo.get("scope"), todo.get("department"))
 
 
-def can_approve(user: dict, todo: dict) -> bool:
-    approved = str(todo.get("is_dept_approved") or "0").strip() in {"1", "true", "True"}
-    if todo.get("scope") != DEPARTMENT or approved:
-        return False
+def is_department_manager(user: dict, department: Any) -> bool:
+    """Admin hoặc trưởng/phó chính phòng đó — người được kết luận duyệt."""
     return user.get("user_role") == ADMIN or (
-        _is_manager(user) and _in_department(user, todo.get("department"))
+        _is_manager(user) and _in_department(user, department)
     )
+
+
+def can_approve(user: dict, todo: dict) -> bool:
+    """Được bấm Duyệt/Không duyệt khi việc đang chờ duyệt ở bất kỳ dạng nào:
+    việc phòng mới chưa duyệt, việc Hoàn thành chờ kết luận (status=review),
+    hoặc nhân viên gửi sửa/cập nhật/chuyển trạng thái (pending_change)."""
+    if todo.get("scope") != DEPARTMENT:
+        return False
+    approved = str(todo.get("is_dept_approved") or "0").strip() in {"1", "true", "True"}
+    awaiting = (not approved) or todo.get("status") == "review" or bool(todo.get("pending_change"))
+    if not awaiting:
+        return False
+    return is_department_manager(user, todo.get("department"))
 
 
 def can_delete_attachment(user: dict, todo: dict, uploader_code: str) -> bool:
@@ -200,6 +211,7 @@ def permissions_for(user: dict, todo: dict) -> dict:
         "can_change_status": can_change_status(user, todo),
         "can_complete": can_complete(user, todo),
         "can_approve": can_approve(user, todo),
+        "can_reject": can_approve(user, todo),
         "can_comment": visible,
         "can_manage_subtasks": editable,
         "can_manage_attachments": editable,

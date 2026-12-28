@@ -1,0 +1,13 @@
+.face-prompt-overlay{position:fixed;inset:0;z-index:1250;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(6,37,26,.55);backdrop-filter:blur(3px)}
+.face-prompt{width:min(420px,100%);box-sizing:border-box;background:#fff;border-radius:24px;padding:24px 22px 18px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:facePromptIn .25s ease-out}
+@keyframes facePromptIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.face-prompt{animation:none}}
+.face-prompt-icon{display:inline-flex;align-items:center;justify-content:center;width:72px;height:72px;border-radius:50%;color:#0a5b35;background:#e8f7ee;border:2px solid #bbf7d0}
+.face-prompt h2{margin:14px 0 8px;font-size:22px;color:#0f172a}
+.face-prompt p{margin:0;color:#475569;font-size:14.5px;line-height:1.55}
+.face-prompt-steps{list-style:none;margin:16px 0;padding:0;display:grid;gap:10px;text-align:left}
+.face-prompt-steps li{display:flex;align-items:center;gap:10px;background:#f2f9f4;border:1px solid #dcebe1;border-radius:14px;padding:11px 12px;font-size:14px;color:#1e3a2a;line-height:1.45}
+.face-prompt-steps li>span:first-child{flex:0 0 26px;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#0a5b35;color:#fff;font-weight:800;font-size:13px}
+.face-prompt-primary{width:100%;min-height:54px;border:0;border-radius:16px;background:linear-gradient(140deg,#0a5b35,#084729);color:#fff;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 12px 24px rgba(10,91,53,.3)}
+.face-prompt-primary:active{transform:scale(.99)}
+.face-prompt-later{width:100%;min-height:46px;margin-top:8px;border:0;background:transparent;color:#475569;font-size:14.5px;font-weight:700;cursor:pointer}

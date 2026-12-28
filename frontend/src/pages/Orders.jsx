@@ -8,13 +8,13 @@ import {
   UserCheck, Briefcase, Sparkles, CalendarClock, Circle, Zap, Filter,
 } from 'lucide-react'
 import {
-  addCrmCustomerActivity, apiErrorMessage, deleteCrmActivity,
-  exportOrdersAnalyticsCsv, getCrmTasks, getOrderDetail, getOrders,
+  addCrmCustomerActivity, apiErrorMessage, cancelOrderPxkPaper, deleteCrmActivity,
+  exportOrdersAnalyticsCsv, getCrmTasks, getOrderDetail, getOrderPxkPaper, getOrders,
   getOrdersCustomerProfile, getOrdersCustomers, getOrdersMonthlyReport,
-  runCrmAutomations, syncOrdersAnalytics, toggleCrmActivity, updateCrmCustomerMeta,
+  runCrmAutomations, saveOrderPxkPaper, syncOrdersAnalytics, toggleCrmActivity, updateCrmCustomerMeta,
 } from '../services/api'
 import './Orders.css'
-import { openExportSlip } from './exportSlip'
+import { openExportSlip, openWarehouseSlip } from './exportSlip'
 import { CustomerEnterpriseTools, PipelineQuotaPanel } from './OrdersCrmEnterprise'
 
 const money = value => new Intl.NumberFormat('vi-VN').format(Math.round(Number(value || 0)))
@@ -1668,6 +1668,96 @@ function OrderDetail({ data, onOpenCustomer }) {
   const [itemQuery, setItemQuery] = useState('')
   const [itemPage, setItemPage] = useState(1)
 
+  // Số phiếu xuất kho giấy (in sẵn): phiếu A5 12 dòng, đơn nhiều dòng tự
+  // phân nhiều phiếu cùng khách/số đơn, mỗi phiếu một số giấy riêng.
+  // Nhập -> lưu vào đơn -> in đúng số đó. Sai thì huỷ số của phiếu đó.
+  const sheetCount = Math.max(1, Math.ceil(items.length / 12))
+  const [paperNos, setPaperNos] = useState([])
+  const [savedPaperNos, setSavedPaperNos] = useState([])
+  const [paperBusy, setPaperBusy] = useState(false)
+  const [paperMsg, setPaperMsg] = useState('')
+
+  const applySlips = slips => {
+    const saved = []
+    for (const slip of slips || []) saved[(slip.slip_index || 1) - 1] = slip.slip_no || ''
+    setSavedPaperNos(saved)
+    setPaperNos(prev => {
+      const next = [...prev]
+      saved.forEach((no, idx) => { if (no) next[idx] = no })
+      return next
+    })
+    return saved
+  }
+
+  useEffect(() => {
+    let alive = true
+    setPaperNos([]); setSavedPaperNos([]); setPaperMsg('')
+    if (!order.so_ct) return undefined
+    getOrderPxkPaper(order.so_ct)
+      .then(res => {
+        if (!alive) return
+        const slips = res.data?.slips?.length
+          ? res.data.slips
+          : (res.data?.slip_no ? [{ slip_no: res.data.slip_no, slip_index: 1 }] : [])
+        applySlips(slips)
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [order.so_ct])
+
+  const savePaper = async sheetIdx => {
+    const slip = (paperNos[sheetIdx] || '').trim()
+    if (!slip) { setPaperMsg(`Nhập số phiếu giấy phiếu ${sheetIdx + 1} trước khi lưu`); return '' }
+    setPaperBusy(true); setPaperMsg('')
+    try {
+      const res = await saveOrderPxkPaper(order.so_ct, slip, sheetIdx + 1)
+      applySlips(res.data?.slips || [{ slip_no: slip, slip_index: sheetIdx + 1 }])
+      setPaperMsg(`Đã lưu số phiếu giấy ${slip} (phiếu ${sheetIdx + 1}/${sheetCount}) vào đơn`)
+      return slip
+    } catch (err) {
+      setPaperMsg(apiErrorMessage(err, 'Không lưu được số phiếu giấy'))
+      return ''
+    } finally {
+      setPaperBusy(false)
+    }
+  }
+
+  const cancelPaper = async sheetIdx => {
+    const saved = savedPaperNos[sheetIdx]
+    if (!saved) return
+    if (!window.confirm(`Huỷ số phiếu giấy ${saved} của phiếu ${sheetIdx + 1}/${sheetCount}?`)) return
+    setPaperBusy(true); setPaperMsg('')
+    try {
+      const res = await cancelOrderPxkPaper(order.so_ct, sheetIdx + 1)
+      applySlips(res.data?.slips || [])
+      setSavedPaperNos(prev => { const next = [...prev]; next[sheetIdx] = ''; return next })
+      setPaperNos(prev => { const next = [...prev]; next[sheetIdx] = ''; return next })
+      setPaperMsg(`Đã huỷ số phiếu giấy ${saved}, nhập số đúng rồi lưu lại`)
+    } catch (err) {
+      setPaperMsg(apiErrorMessage(err, 'Không huỷ được số phiếu giấy'))
+    } finally {
+      setPaperBusy(false)
+    }
+  }
+
+  const printWarehouse = async () => {
+    const slipNos = []
+    for (let idx = 0; idx < sheetCount; idx++) {
+      const entered = (paperNos[idx] || '').trim()
+      if (entered && entered !== savedPaperNos[idx]) {
+        const saved = await savePaper(idx)
+        if (!saved) return
+        slipNos[idx] = saved
+      } else {
+        slipNos[idx] = savedPaperNos[idx] || ''
+      }
+    }
+    openWarehouseSlip({
+      ...data,
+      phieu_xuat: { ...(data.phieu_xuat || {}), so_ct_hda: slipNos[0] || '', slip_nos: slipNos },
+    })
+  }
+
   const filtered = useMemo(() => {
     const q = itemQuery.trim().toLowerCase()
     if (!q) return items
@@ -1733,9 +1823,47 @@ function OrderDetail({ data, onOpenCustomer }) {
 
     <div className={`drawer-export ${exportInfo.co_phieu ? 'done' : ''}`}>
       <span>{exportInfo.co_phieu ? `Đã xuất kho · ${exportInfo.so_ct_hda || ''}` : 'Chưa xuất kho'}</span>
-      <button type="button" className="drawer-pxk-button" onClick={() => openExportSlip(data)}>
-        <Printer size={16} aria-hidden="true" /> Phiếu XK tạm
-      </button>
+      <div className="drawer-pxk-actions">
+        <button type="button" className="drawer-pxk-button" onClick={printWarehouse} disabled={paperBusy}>
+          <Printer size={16} aria-hidden="true" /> Phiếu xuất kho
+        </button>
+        <button type="button" className="drawer-pxk-button secondary" onClick={() => openExportSlip(data)}>
+          <Printer size={16} aria-hidden="true" /> Phiếu XK tạm
+        </button>
+      </div>
+      <div className="drawer-pxk-paper">
+        <label>Số phiếu giấy (in sẵn){sheetCount > 1 ? ` · ${items.length} dòng = ${sheetCount} phiếu A5, mỗi phiếu 12 dòng, mỗi phiếu một số riêng` : ' · phiếu A5 12 dòng'}</label>
+        {Array.from({ length: sheetCount }, (_, idx) => (
+          <div className="drawer-pxk-paper-row" key={idx}>
+            <span className="drawer-pxk-sheet-tag">Phiếu {idx + 1}/{sheetCount}</span>
+            <input
+              aria-label={`Số phiếu giấy phiếu ${idx + 1}`}
+              value={paperNos[idx] || ''}
+              onChange={e => {
+                const value = e.target.value.replace(/[^A-Za-z0-9\-/]/g, '').slice(0, 24)
+                setPaperNos(prev => { const next = [...prev]; next[idx] = value; return next })
+              }}
+              placeholder="Vd: 014634"
+              inputMode="numeric"
+              autoComplete="off"
+              disabled={paperBusy || Boolean(savedPaperNos[idx])}
+            />
+            {!savedPaperNos[idx] && (
+              <button type="button" className="drawer-pxk-button" onClick={() => savePaper(idx)} disabled={paperBusy || !(paperNos[idx] || '').trim()}>
+                <Check size={16} aria-hidden="true" /> Lưu vào đơn
+              </button>
+            )}
+            {savedPaperNos[idx] && (
+              <button type="button" className="drawer-pxk-button danger" onClick={() => cancelPaper(idx)} disabled={paperBusy}>
+                <Trash2 size={16} aria-hidden="true" /> Huỷ số
+              </button>
+            )}
+          </div>
+        ))}
+        <small>{paperMsg || (sheetCount > 1
+          ? 'Quá 12 dòng tự sang phiếu khác, cùng khách hàng và số đơn; nhập đủ số giấy từng phiếu rồi in'
+          : 'Nhập số in sẵn trên phiếu giấy, lưu vào đơn rồi in phiếu')}</small>
+      </div>
     </div>
 
     <div className="drawer-items-header">

@@ -103,8 +103,8 @@ export async function getCurrentPosition(options = {}) {
       await Promise.resolve(capGeo.requestPermissions()).catch(() => {})
       const pos = await capGeo.getCurrentPosition({
         enableHighAccuracy: true,
-        timeout: options.timeout || 15000,
-        maximumAge: options.maximumAge || 30000,
+        timeout: options.timeout ?? 15000,
+        maximumAge: options.maximumAge ?? 30000,
       })
       const normalized = normalizePosition(pos)
       if (!normalized) throw new Error('Tọa độ GPS không hợp lệ')
@@ -142,8 +142,8 @@ export async function getCurrentPosition(options = {}) {
       },
       {
         enableHighAccuracy: true,
-        timeout: options.timeout || 15000,
-        maximumAge: options.maximumAge || 30000,
+        timeout: options.timeout ?? 15000,
+        maximumAge: options.maximumAge ?? 30000,
       }
     )
   })

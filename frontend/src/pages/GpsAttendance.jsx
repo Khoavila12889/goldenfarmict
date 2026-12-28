@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   MapPin,
   Clock,
@@ -22,8 +22,11 @@ import {
   Trash2,
   CheckCheck,
   X,
+  ScanFace,
+  Settings,
 } from 'lucide-react'
 import GpsMap from '../components/GpsMap'
+import FaceCheckCard from '../components/FaceCheckCard'
 import {
   getGpsAttendanceState,
   gpsCheckIn,
@@ -153,10 +156,12 @@ export default function GpsAttendance() {
 
 function GpsAttendanceInner() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const autoCreateFace = searchParams.get('face') === 'create'
   const userRole = sessionStorage.getItem('user_role') || 'user'
   const isAdmin = userRole === 'admin'
 
-  const [activeTab, setActiveTab] = useState('home') // home | history | leave | notifications | profile
+  const [activeTab, setActiveTab] = useState('face') // face | gps | enroll | history | leave | notifications | profile
   const [stateData, setStateData] = useState(null)
   const [selectedOffice, setSelectedOffice] = useState(null)
   const [loadingState, setLoadingState] = useState(true)
@@ -300,11 +305,14 @@ function GpsAttendanceInner() {
   }, [activeTab, loadHistory, loadNotifications])
 
   // Theo dõi GPS foreground
-  const refreshLocation = useCallback(async () => {
+  const refreshLocation = useCallback(async (options = {}) => {
     setLocLoading(true)
     setLocError('')
     try {
-      const pos = await getCurrentPosition({ timeout: 15000, maximumAge: 15000 })
+      const pos = await getCurrentPosition({
+        timeout: options.timeout ?? 15000,
+        maximumAge: options.maximumAge ?? 15000,
+      })
       setUserLocation(pos)
       return pos
     } catch (err) {
@@ -372,10 +380,7 @@ function GpsAttendanceInner() {
       )
       const rad = selectedOffice.radius || 200
       if (dist > rad) {
-        showToast(
-          `Bạn đang cách "${selectedOffice.name}" ${Math.round(dist)}m (bán kính cho phép ${rad}m).`,
-          'error'
-        )
+        showToast(`Bạn đang ở ngoài khu vực "${selectedOffice.name}".`, 'error')
         return
       }
       await gpsCheckIn({
@@ -568,6 +573,38 @@ function GpsAttendanceInner() {
     } catch (_) {}
   }
 
+  const moduleTabs = (
+    <nav className="gps-tabs gps-module-tabs" aria-label="Chức năng chấm công">
+      <button type="button" className={`gps-tab ${activeTab === 'face' ? 'active' : ''}`} onClick={() => setActiveTab('face')}>
+        <ScanFace size={16} /><span>Khuôn mặt</span>
+      </button>
+      <button type="button" className={`gps-tab ${activeTab === 'gps' ? 'active' : ''}`} onClick={() => setActiveTab('gps')}>
+        <Navigation size={16} /><span>Chấm công GPS</span>
+      </button>
+      <button type="button" className="gps-tab" onClick={() => { refreshLocation(); loadState() }}>
+        <RefreshCw size={16} className={locLoading ? 'spin' : ''} /><span>Cập nhật GPS</span>
+      </button>
+      <button type="button" className={`gps-tab ${activeTab === 'history' ? 'active' : ''}`} onClick={() => setActiveTab('history')}>
+        <History size={16} /><span>Lịch sử</span>
+      </button>
+      <button type="button" className={`gps-tab ${activeTab === 'leave' ? 'active' : ''}`} onClick={() => setActiveTab('leave')}>
+        <CalendarOff size={16} /><span>Nghỉ phép</span>
+      </button>
+      <button type="button" className={`gps-tab ${activeTab === 'notifications' ? 'active' : ''}`} onClick={() => setActiveTab('notifications')}>
+        <Bell size={16} /><span>Thông báo</span>
+        {unreadCount > 0 && <span className="gps-badge">{unreadCount}</span>}
+      </button>
+      <button type="button" className={`gps-tab ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
+        <User size={16} /><span>Hồ sơ & GPS</span>
+      </button>
+      {isAdmin && (
+        <button type="button" className={`gps-tab ${activeTab === 'enroll' ? 'active' : ''}`} onClick={() => setActiveTab('enroll')}>
+          <Settings size={16} /><span>Cài đặt lấy mẫu</span>
+        </button>
+      )}
+    </nav>
+  )
+
   return (
     <div className="gps-page">
       {toast && (
@@ -577,7 +614,8 @@ function GpsAttendanceInner() {
         </div>
       )}
 
-      {/* Header + Tabs */}
+      {/* Header chỉ ở tab phụ; tab khuôn mặt/lấy mẫu đưa khung hình lên cao nhất */}
+      {activeTab !== 'face' && activeTab !== 'enroll' && (
       <div className="gps-header">
         <div>
           <h1 className="gps-title">
@@ -588,21 +626,8 @@ function GpsAttendanceInner() {
             {stateData?.user?.department ? ` · ${stateData.user.department}` : ''}
           </p>
         </div>
-        <div className="gps-header-actions">
-          <button
-            type="button"
-            className="gps-icon-btn"
-            onClick={() => {
-              refreshLocation()
-              loadState()
-            }}
-            title="Làm mới vị trí & trạng thái"
-          >
-            <RefreshCw size={16} className={locLoading ? 'spin' : ''} />
-            <span>Cập nhật GPS</span>
-          </button>
-        </div>
       </div>
+      )}
 
       {stateError && (
         <div className="gps-state-error" role="alert">
@@ -618,53 +643,26 @@ function GpsAttendanceInner() {
         <div className="gps-state-loading" role="status">Đang tải trạng thái chấm công GPS...</div>
       )}
 
-      <div className="gps-tabs">
-        <button
-          type="button"
-          className={`gps-tab ${activeTab === 'home' ? 'active' : ''}`}
-          onClick={() => setActiveTab('home')}
-        >
-          <Navigation size={16} />
-          <span>Chấm công</span>
-        </button>
-        <button
-          type="button"
-          className={`gps-tab ${activeTab === 'history' ? 'active' : ''}`}
-          onClick={() => setActiveTab('history')}
-        >
-          <History size={16} />
-          <span>Lịch sử</span>
-        </button>
-        <button
-          type="button"
-          className={`gps-tab ${activeTab === 'leave' ? 'active' : ''}`}
-          onClick={() => setActiveTab('leave')}
-        >
-          <CalendarOff size={16} />
-          <span>Nghỉ phép</span>
-        </button>
-        <button
-          type="button"
-          className={`gps-tab ${activeTab === 'notifications' ? 'active' : ''}`}
-          onClick={() => setActiveTab('notifications')}
-        >
-          <Bell size={16} />
-          <span>Thông báo</span>
-          {unreadCount > 0 && <span className="gps-badge">{unreadCount}</span>}
-        </button>
-        <button
-          type="button"
-          className={`gps-tab ${activeTab === 'profile' ? 'active' : ''}`}
-          onClick={() => setActiveTab('profile')}
-        >
-          <User size={16} />
-          <span>Hồ sơ & GPS</span>
-        </button>
-      </div>
 
-      {/* TAB 1: HOME (BẢN ĐỒ + CHECK-IN / CHECK-OUT) */}
-      {activeTab === 'home' && (
-        <div className="gps-home-grid">
+      {/* TAB KHUÔN MẶT / CÀI ĐẶT LẤY MẪU: khung hình lên cao, tabs module ngay dưới khung */}
+      {(activeTab === 'face' || activeTab === 'enroll') && (
+        <FaceCheckCard
+          userLocation={userLocation}
+          refreshLocation={refreshLocation}
+          isAdmin={isAdmin}
+          showToast={showToast}
+          onDone={loadState}
+          view={activeTab === 'enroll' ? 'enroll' : 'check'}
+          belowViewport={moduleTabs}
+          autoCreate={autoCreateFace}
+        />
+      )}
+
+      {/* TAB CHẤM CÔNG GPS: bản đồ + văn phòng + phiên hôm nay */}
+      {activeTab === 'gps' && (
+        <div className="gps-home-stack">
+          {moduleTabs}
+          <div className="gps-home-grid">
           <div className="gps-map-card">
             <GpsMap
               userLocation={userLocation}
@@ -702,7 +700,7 @@ function GpsAttendanceInner() {
               )}
             </div>
 
-            {/* Trạng thái khoảng cách GPS */}
+            {/* Trạng thái vị trí GPS */}
             <div
               className={`gps-distance-banner ${
                 isWorkingRemotely
@@ -722,17 +720,11 @@ function GpsAttendanceInner() {
                   : !selectedOffice
                   ? 'Vui lòng chọn văn phòng'
                   : distanceM == null
-                  ? 'Chưa xác định được khoảng cách'
+                  ? 'Chưa xác định được vị trí'
                   : isInOfficeArea
-                  ? `Bạn đang ở trong khu vực "${selectedOffice.name}" (${Math.round(distanceM)}m / ${selectedOffice.radius}m)`
-                  : `Cách "${selectedOffice.name}" ${Math.round(distanceM)}m (bán kính ${selectedOffice.radius}m)`}
+                  ? `Bạn đang ở trong khu vực "${selectedOffice.name}"`
+                  : `Bạn đang ở ngoài khu vực "${selectedOffice.name}"`}
               </div>
-              {userLocation && (
-                <div className="gps-coords-small">
-                  GPS: {fmtCoord(userLocation.latitude)}, {fmtCoord(userLocation.longitude)}
-                  {userLocation.accuracy ? ` (±${Math.round(userLocation.accuracy)}m)` : ''}
-                </div>
-              )}
             </div>
 
             {/* Tổng quan phiên hôm nay */}
@@ -770,41 +762,7 @@ function GpsAttendanceInner() {
               </span>
             </div>
 
-            {/* Nút hành động chính */}
-            <div className="gps-action-row">
-              {isCheckedIn ? (
-                <button
-                  type="button"
-                  className="gps-primary-btn is-checkout"
-                  disabled={actionLoading}
-                  onClick={handleCheckOut}
-                >
-                  <LogOut size={18} />
-                  <span>{actionLoading ? 'Đang xử lý...' : 'Check Out'}</span>
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="gps-primary-btn is-checkin"
-                    disabled={actionLoading || loadingState || !selectedOffice}
-                    onClick={handleOfficeCheckIn}
-                  >
-                    <LogIn size={18} />
-                    <span>{actionLoading ? 'Đang check-in...' : 'Check In Văn phòng'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="gps-secondary-btn"
-                    disabled={actionLoading}
-                    onClick={() => setShowRemoteModal(true)}
-                  >
-                    <MapPin size={16} />
-                    <span>Chấm công tại địa điểm khác</span>
-                  </button>
-                </>
-              )}
-            </div>
+            {/* Một chức năng duy nhất: nút chấm công khuôn mặt + toạ độ ở thẻ trên. */}
 
             {/* Chỉ báo tính năng tự động */}
             <div className="gps-mini-flags">
@@ -816,11 +774,13 @@ function GpsAttendanceInner() {
               </span>
             </div>
           </div>
+          </div>
         </div>
       )}
 
       {/* TAB 2: LỊCH SỬ CHẤM CÔNG */}
-      {activeTab === 'history' && (
+      {activeTab === 'history' && (<>
+        {moduleTabs}
         <div className="gps-panel">
           <div className="gps-panel-top">
             <div className="gps-stats-row">
@@ -904,10 +864,11 @@ function GpsAttendanceInner() {
             </div>
           )}
         </div>
-      )}
+      </>)}
 
       {/* TAB 3: NGHỈ PHÉP */}
-      {activeTab === 'leave' && (
+      {activeTab === 'leave' && (<>
+        {moduleTabs}
         <div className="gps-panel gps-leave-bridge">
           <CalendarOff size={40} className="gps-leave-icon" />
           <h3>Quản lý Đơn nghỉ phép</h3>
@@ -924,10 +885,11 @@ function GpsAttendanceInner() {
             <span>Mở trang Nghỉ phép</span>
           </button>
         </div>
-      )}
+      </>)}
 
       {/* TAB 4: THÔNG BÁO HỆ THỐNG */}
-      {activeTab === 'notifications' && (
+      {activeTab === 'notifications' && (<>
+        {moduleTabs}
         <div className="gps-panel">
           <div className="gps-panel-top">
             <div className="gps-notif-title">
@@ -1002,10 +964,11 @@ function GpsAttendanceInner() {
             </div>
           )}
         </div>
-      )}
+      </>)}
 
       {/* TAB 5: HỒ SƠ & CÀI ĐẶT GPS */}
-      {activeTab === 'profile' && (
+      {activeTab === 'profile' && (<>
+        {moduleTabs}
         <div className="gps-panel">
           <div className="gps-profile-banner">
             <div className="gps-avatar">
@@ -1085,7 +1048,7 @@ function GpsAttendanceInner() {
             </div>
           </div>
         </div>
-      )}
+      </>)}
 
       {/* MODAL: CHẤM CÔNG TỪ XA */}
       {showRemoteModal && (

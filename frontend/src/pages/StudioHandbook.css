@@ -1,0 +1,34 @@
+.abs-guide { line-height: 1.5; font-size: 14px; }
+.abs-guide .uat-bar, .abs-guide h2, .abs-guide button { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.abs-guide .uat-bar h2 { margin:0 auto 0 0; }
+.abs-guide :is(input,select,button,textarea) { font:inherit; color:#163c2b; border:1px solid #c0d4c7; border-radius:10px; background:white; padding:8px 12px; min-height:42px; max-width:100%; }
+.abs-guide button, .abs-guide summary { cursor:pointer; font-weight:650; }
+.abs-guide summary { color:#0a5b35; padding:8px 0; }
+.abs-guide :focus-visible { outline:3px solid #18875b; outline-offset:2px; }
+.abs-guide button:hover { background:#eff8f2; border-color:#0a5b35; }
+.abs-guide .uat-primary, .abs-guide .uat-bar button[aria-pressed=true] { background:#0a5b35; color:white; }
+.abs-guide p { color:#425b50; margin:6px 0 10px; }
+.abs-guide p[role=alert], .abs-guide [data-state=fail] { color:#a42d1c; }
+.abs-guide [data-state=blocked] { color:#865008; }
+.abs-guide [data-state=pass] { color:#086638; }
+.abs-guide dl { display:grid; grid-template-columns:110px 1fr; gap:10px; }
+.abs-guide dt,.abs-guide label { font-weight:650; }
+.abs-guide dd { margin:0; }
+.abs-guide .uat-stats { border-top:1px solid #e2ece4; margin-top:6px; padding-top:12px; gap:14px; }
+.abs-guide progress { flex:1; accent-color:#087346; height:12px; }
+.abs-guide .uat-filters { margin-bottom:12px; }
+.abs-guide input { flex:1; min-width:180px; }
+.abs-guide .uat-columns { display:grid; grid-template-columns:minmax(280px,36%) 1fr; gap:16px; }
+.abs-guide .uat-list { max-height:640px; overflow:auto; padding:4px; }
+.abs-guide .uat-list button { width:100%; justify-content:space-between; text-align:left; gap:3px; margin-bottom:6px; }
+.abs-guide .uat-list strong { width:100%; }
+.abs-guide .uat-list span { font-size:12px; }
+.abs-guide .uat-list [aria-pressed=true] { border-color:#087346; background:#e9f7ee; box-shadow:inset 3px 0 #087346; }
+.abs-guide article h2 { font-size:21px; margin-top:6px; }
+.abs-guide h3 { font-size:14px; margin:12px 0 0; }
+.abs-guide .uat-expected { background:#eef8f2; border-radius:10px; padding:12px; margin:14px 0; }
+.abs-guide textarea { display:block; margin:6px 0 12px; width:100%; box-sizing:border-box; resize:vertical; font-weight:400; }
+@media(max-width:850px) {
+  .abs-guide .uat-columns { grid-template-columns:1fr; }
+  .abs-guide .uat-list { max-height:210px; }
+}

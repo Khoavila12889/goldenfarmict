@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { X, Download, Loader2, FileText, AlertTriangle, ChevronUp, ChevronDown, RefreshCw } from 'lucide-react'
-import { getForumPdfPages, getDocumentPdfPages, apiUrl } from '../services/api'
+import { getForumPdfPages, getDocumentPdfPages, getScanPdfPages, apiUrl } from '../services/api'
 import './PdfPagesViewer.css'
 
 /**
@@ -32,6 +32,9 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
   const attemptRef = useRef(0)
 
   const fetchPagesStatus = useCallback((f) => {
+    if (f?.scanId) {
+      return getScanPdfPages(f.scanId).then(r => r.data?.data)
+    }
     if (f?.doc) {
       return getDocumentPdfPages(f.doc).then(r => r.data?.data)
     }
@@ -141,6 +144,12 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
     })
   }
 
+  const openOriginal = () => {
+    if (!file?.url) return
+    if (window.Capacitor?.isNativePlatform?.()) window.open(file.url, '_system')
+    else window.open(file.url, '_blank', 'noopener')
+  }
+
   const scrollByPage = (dir) => {
     const el = scrollRef.current
     if (el) el.scrollBy({ top: dir * el.clientHeight * 0.9, behavior: 'smooth' })
@@ -169,9 +178,9 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
                 <span className="ppv-sep" />
               </>
             )}
-            <a href={file.url} target="_blank" rel="noopener noreferrer" className="ppv-icon-btn" title="Mở / tải PDF gốc">
+            <button type="button" onClick={openOriginal} className="ppv-icon-btn" title="Mở / tải PDF gốc">
               <Download size={18} />
-            </a>
+            </button>
             <button onClick={onClose} className="ppv-icon-btn ppv-close" title="Đóng">
               <X size={20} />
             </button>
@@ -196,9 +205,9 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
                 <button className="ppv-btn" onClick={() => { setError(null); attemptRef.current = 0; pollStatus(file) }}>
                   <RefreshCw size={15} /> Thử lại
                 </button>
-                <a className="ppv-btn ppv-btn-primary" href={file.url} target="_blank" rel="noopener noreferrer">
+                <button type="button" className="ppv-btn ppv-btn-primary" onClick={openOriginal}>
                   <Download size={15} /> Tải PDF xuống
-                </a>
+                </button>
               </div>
             </div>
           )}

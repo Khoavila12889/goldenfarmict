@@ -1127,3 +1127,7 @@
   .botdemo-text.is-streaming .botdemo-md::after,
   .botdemo-modal-sheet { animation: none; }
 }
+
+@media (max-width: 900px) {
+  .assistant-feedback span { display: none; }
+}

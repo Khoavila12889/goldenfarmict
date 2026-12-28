@@ -1144,6 +1144,9 @@ export default function Chat() {
   const [callMuted, setCallMuted] = useState(false)
   const [callCamOff, setCallCamOff] = useState(false)
   const pcRef = useRef(null)
+  // Một call_id một màn: native Android đã hiện màn gọi (khoá/tắt màn/nền)
+  // thì web không dựng modal thứ hai; claim có thể tới trước offer.
+  const nativeClaimedCallsRef = useRef(new Set())
   const pendingIceRef = useRef([])
   const callTimeoutRef = useRef(null)
   const iceRestartAttemptsRef = useRef(0)
@@ -1465,9 +1468,9 @@ export default function Chat() {
 
   const acceptIncomingCall = useCallback(async () => {
     const cur = callStateRef.current
-    if (!cur || cur.status !== 'incoming') return
+    if (!cur || (cur.status !== 'incoming' && !(cur.status === 'connecting' && cur.autoAnswer))) return
     try {
-      setCallStateSync(prev => prev ? { ...prev, status: 'connecting' } : prev)
+      setCallStateSync(prev => prev ? { ...prev, status: 'connecting', autoAnswer: false } : prev)
       const [stream, iceRes] = await Promise.all([
         acquireCallMedia(cur.callType),
         getChatIceServers().catch(() => null),
@@ -1525,7 +1528,7 @@ export default function Chat() {
   // tự nghe luôn, không bắt bấm Nghe lần hai.
   const autoAnswerDoneRef = useRef('')
   useEffect(() => {
-    if (!callState || callState.status !== 'incoming') return
+    if (!callState || (callState.status !== 'incoming' && !(callState.status === 'connecting' && callState.autoAnswer))) return
     try {
       const params = new URLSearchParams(window.location.search)
       if (params.get('auto_answer') !== '1') return
@@ -1972,13 +1975,23 @@ export default function Chat() {
         return
       }
       pendingIceRef.current = []
+      // Bấm Nghe ở màn native: vào thẳng Đang kết nối, không chớp modal
+      // Nghe/Từ chối web lần hai (hai màn cùng call_id, 22/12 13:44).
+      let autoAnswer = false
+      try {
+        const params = new URLSearchParams(window.location.search)
+        autoAnswer = params.get('auto_answer') === '1'
+          && (!params.get('call_id') || params.get('call_id') === msg.call_id)
+      } catch { /* noop */ }
       setCallStateSync({
         callId: msg.call_id,
         roomId: msg.room_id,
         callType: msg.call_type === 'video' ? 'video' : 'audio',
         targetCode: msg.from_code,
         peerName: msg.from_name || msg.from_code,
-        status: 'incoming',
+        status: autoAnswer ? 'connecting' : 'incoming',
+        autoAnswer,
+        nativeClaimed: !autoAnswer && nativeClaimedCallsRef.current.has(msg.call_id),
         isCaller: false,
         remoteSdp: msg.sdp,
       })
@@ -2023,6 +2036,18 @@ export default function Chat() {
       }
       return
     }
+    if (msg.event === 'call_native_claimed' || msg.event === 'call_native_released') {
+      const claimed = msg.event === 'call_native_claimed'
+      if (msg.call_id) {
+        if (claimed) nativeClaimedCallsRef.current.add(msg.call_id)
+        else nativeClaimedCallsRef.current.delete(msg.call_id)
+      }
+      const cur = callStateRef.current
+      if (cur && cur.callId === msg.call_id && cur.status === 'incoming') {
+        setCallStateSync(prev => prev ? { ...prev, nativeClaimed: claimed } : prev)
+      }
+      return
+    }
     if (msg.event === 'call_reject' || msg.event === 'call_busy' || msg.event === 'call_unavailable' || msg.event === 'call_end') {
       const cur = callStateRef.current
       if (cur && (!msg.call_id || cur.callId === msg.call_id)) {
@@ -2034,7 +2059,7 @@ export default function Chat() {
             logCallHistory(cur.roomId, `${cur.callType === 'video' ? 'Cuộc gọi video' : 'Cuộc gọi thoại'} nhỡ (không liên lạc được)`)
           }
         }
-        else if (msg.event === 'call_end') showToast(cur.status === 'incoming' ? 'Cuộc gọi nhỡ' : 'Cuộc gọi đã kết thúc', 'info')
+        else if (msg.event === 'call_end' && !msg.silent) showToast(cur.status === 'incoming' ? 'Cuộc gọi nhỡ' : 'Cuộc gọi đã kết thúc', 'info')
         cleanupCall()
       }
       return
@@ -3495,7 +3520,7 @@ export default function Chat() {
 
       <ChatCallModal
         key={callState?.callId || 'no-call'}
-        callState={callState}
+        callState={callState?.status === 'incoming' && callState?.nativeClaimed ? null : callState}
         pcRef={pcRef}
         localStream={localStream}
         remoteStream={remoteStream}

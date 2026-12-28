@@ -218,8 +218,6 @@ export default function Profile() {
         </div>
       </div>
 
-      {/* Góp ý cải thiện: mobile bỏ bong bóng nổi nên nằm trong Tài khoản
-          (desktop vẫn nút Góp ý góc dưới phải, ẩn mục này tránh trùng). */}
       <div className="pf-feedback">
         <FeedbackBot variant="account" />
       </div>

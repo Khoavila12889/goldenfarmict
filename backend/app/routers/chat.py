@@ -1037,6 +1037,24 @@ async def call_ack(body: CallAckRequest):
     call_logger.info("CALL_ACK call_id=%s targets=%s stage=%s platform=%s detail=%s",
                      cid, ",".join(pending.get("targets") or []),
                      stage, (body.platform or "")[:24], (body.detail or "")[:80])
+    relay0 = pending.get("relay") or {}
+    targets0 = pending.get("targets") or []
+    if stage == "shown" and (body.platform or "") == "android-apk":
+        # Mot call_id mot man: native da hien man goi (khoa/tat man/nen)
+        # thi web an modal thu hai cung call_id (22/12 13:44 locked=1 ma
+        # WS online nen modal dung sau man native).
+        await manager.broadcast_to_room({
+            "event": "call_native_claimed",
+            "room_id": relay0.get("room_id") or "",
+            "call_id": cid,
+        }, targets0)
+    if stage == "native_released":
+        # Man native dong chua nghe (Back/het 45s): nha claim cho web.
+        await manager.broadcast_to_room({
+            "event": "call_native_released",
+            "room_id": relay0.get("room_id") or "",
+            "call_id": cid,
+        }, targets0)
     if stage in ("rejected", "declined"):
         # Bấm Từ chối ở màn hình gọi native trên khoá máy: báo người gọi
         # ngay, xoá pending để dừng nhắc push, tắt chuông các máy còn lại.
@@ -1055,6 +1073,15 @@ async def call_ack(body: CallAckRequest):
                 "from_name": targets[0] if targets else "",
                 "reason": "Đã từ chối",
             }, [caller])
+        # Dong modal web phia nguoi nhan (native da tu choi): khong de
+        # man Nghe/Tu choi web treo lai thanh man thu hai.
+        await manager.broadcast_to_room({
+            "event": "call_end",
+            "room_id": relay.get("room_id") or "",
+            "call_id": cid,
+            "silent": True,
+            "reason": "native_rejected",
+        }, targets)
         _push_call_cancel(list({*targets, caller}), cid)
     return {"success": True}
 

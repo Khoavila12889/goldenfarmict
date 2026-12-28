@@ -78,7 +78,8 @@ Bạn có **2 cách** cập nhật trạng thái nhanh:
 
 **Cách 1: Menu chuyển nhanh trên thẻ (Khuyên dùng)**
 - Tại mỗi thẻ công việc trên bảng Kanban, bạn sẽ thấy một ô chọn trạng thái ở phía dưới.
-- Bấm vào ô và chọn trạng thái mới: **Cần làm → Đang xử lý → Chờ duyệt → Hoàn thành**.
+- Bấm vào ô và chọn trạng thái mới: **Cần làm → Đang xử lý → Hoàn thành** (hoặc **Hủy**).
+- ⚠️ **Không có lựa chọn "Chờ duyệt" trong danh sách** — trạng thái Chờ duyệt do hệ thống tự chuyển khi có thay đổi cần trưởng phòng duyệt (xem mục V).
 
 **Cách 2: Cập nhật danh sách Subtask**
 - Mở giao diện **Chỉnh sửa (Edit)** công việc (icon ✏️).
@@ -103,3 +104,32 @@ Tùy vào vai trò (Role) của bạn trong hệ thống, quyền hạn thao tá
 | **Quản trị viên (Admin)** | Có toàn quyền xem, chỉnh sửa, chuyển trạng thái và xóa **tất cả** công việc |
 | **Trưởng phòng (Head)** | Có toàn quyền quản lý công việc thuộc phòng ban mình phụ trách và công việc do mình tạo ra/được giao |
 | **Nhân viên (User)** | **Được phép:** Tạo mới công việc, chỉnh sửa/chuyển trạng thái công việc do mình tạo hoặc được giao, **xóa công việc do chính mình tạo**<br>**Hạn chế:** Các công việc không thuộc quyền hạn sẽ có biểu tượng cảnh báo ⚠️ *Chỉ xem*, nút chỉnh sửa/xóa và ô chuyển trạng thái sẽ bị ẩn hoặc vô hiệu hóa |
+
+---
+
+## V. QUY TRÌNH CHỜ DUYỆT — DUYỆT / KHÔNG DUYỆT (phòng ban bật duyệt)
+
+Áp dụng cho phòng ban có bật duyệt công việc (ví dụ Kỹ Thuật). Phòng tắt duyệt (ví dụ Nghiên cứu ứng dụng/RD) và công việc cá nhân: sửa/chuyển trạng thái áp dụng ngay như cũ.
+
+### 1. Khi nào công việc tự vào "Chờ duyệt"?
+
+Nhân viên **chỉnh sửa, thay đổi, cập nhật bất cứ điều gì** trên công việc phòng ban — sửa nội dung, việc nhỏ (subtask), hạn, người phụ trách… **kể cả chuyển trạng thái** trong danh sách (Cần làm / Đang xử lý / Hoàn thành / Hủy) — hệ thống **tự đưa công việc vào ô Chờ duyệt**, thay đổi **chưa áp dụng ngay**.
+
+- Danh sách trạng thái **không còn lựa chọn "Chờ duyệt"** để chọn tay.
+- Đang chờ duyệt mà sửa tiếp: yêu cầu duyệt được cập nhật theo nội dung mới nhất, bản gốc trước khi sửa vẫn được giữ nguyên để đối chiếu/hoàn tác.
+
+### 2. Trưởng phòng duyệt thế nào?
+
+Trên thẻ công việc và trong chi tiết công việc đang Chờ duyệt sẽ hiện nhãn **Chờ duyệt**, tóm tắt thay đổi và **2 nút: Duyệt / Không duyệt** (chỉ trưởng/phó phòng và quản trị viên thấy).
+
+| Nút | Kết quả |
+|-----|---------|
+| **Duyệt** | Yêu cầu cập nhật hoặc chuyển trạng thái được **hoàn tất/áp dụng** |
+| **Không duyệt** | Mọi chỉnh sửa, cập nhật hoặc chuyển trạng thái **bị trả về như cũ**, công việc giữ nguyên trạng thái ban đầu |
+
+### 3. Các trường hợp khác
+
+- **Việc phòng ban mới tạo** (chưa duyệt): Duyệt → việc hiện cho cả phòng; Không duyệt → việc bị hủy bỏ.
+- **Việc cũ đang Chờ duyệt hoàn thành**: Duyệt → Hoàn thành; Không duyệt → trả về Đang xử lý.
+- **Trưởng/phó phòng và quản trị viên** sửa công việc: áp dụng ngay, không qua chờ duyệt.
+- Nhân viên **không tự duyệt được** thay đổi của chính mình.

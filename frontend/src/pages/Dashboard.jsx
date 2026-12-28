@@ -44,6 +44,7 @@ const MOBILE_GROUPS = [
     { path: '/mail', label: 'Mail', icon: 'mail', roles: ['user','head','deputy','admin'], perm: 'mail' },
     { path: '/tickets', label: 'Tickets', icon: 'tickets', roles: ['user','head','deputy','admin'], perm: 'tickets' },
     { path: '/documents', label: 'Tài liệu', icon: 'documents', roles: ['user','head','deputy','admin'], perm: 'documents' },
+    { path: '/scan-documents', label: 'Scan tài liệu', icon: 'scanDocuments', roles: ['user','head','deputy','admin'], perm: 'scan-documents' },
   ]},
   { title: 'Thu nhập & Tài nguyên', items: [
     { path: '/equipment', label: 'Thiết bị', icon: 'equipment', roles: ['head','deputy','admin'], perm: 'equipment' },

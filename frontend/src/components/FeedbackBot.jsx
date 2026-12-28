@@ -1,6 +1,7 @@
+import { createPortal } from 'react-dom'
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { X, Send, ImagePlus, CheckCircle2, ChevronRight } from 'lucide-react'
+import { X, Send, ImagePlus, MessageSquareText, CheckCircle2, ChevronRight } from 'lucide-react'
 import { submitFeedback, getFeedback, updateFeedback, getFeedbackImage, apiErrorMessage } from '../services/api'
 import { APP_VERSION } from '../version'
 import './FeedbackBot.css'
@@ -226,9 +227,17 @@ export default function FeedbackBot({ variant = 'mobile' }) {
     </article>
   )
 
+  const renderPanel = panel => variant === 'assistant' ? createPortal(panel, document.body) : panel
   return (
     <>
-      {variant === 'account' ? (
+      {variant === 'assistant' ? (
+        <button type="button" className="botdemo-head-btn assistant-feedback"
+          title="Góp ý cải thiện chức năng" aria-label="Góp ý cải thiện chức năng"
+          aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <MessageSquareText size={18} />
+          <span>Góp ý cải thiện</span>
+        </button>
+      ) : variant === 'account' ? (
         <button
           type="button"
           className="feedback-bot-btn feedback-bot-account"
@@ -259,9 +268,9 @@ export default function FeedbackBot({ variant = 'mobile' }) {
         </button>
       )}
 
-      {open && (
+      {open && renderPanel(
         <div className="fb-overlay" onClick={() => setOpen(false)}>
-          <section className="fb-panel" onClick={e => e.stopPropagation()} aria-label="Góp ý cải thiện">
+          <section role="dialog" className="fb-panel" onClick={e => e.stopPropagation()} aria-label="Góp ý cải thiện">
             <header className="fb-head">
               <span className="fb-avatar"><SecretaryAvatar size={40} /></span>
               <div>

@@ -2137,7 +2137,7 @@ _SECTION_CANON = {
 def _sync_settings() -> dict:
     rows = fetchall(
         "SELECT key, value FROM ncud_settings WHERE key IN "
-        "('sync_share_token', 'sync_enabled', 'sync_interval_min')"
+        "('sync_share_token', 'sync_share_token_2027', 'sync_enabled', 'sync_interval_min')"
     )
     return {r["key"]: (r.get("value") or "") for r in rows}
 
@@ -2480,7 +2480,10 @@ def _run_sync_once() -> dict:
     token = (cfg.get("sync_share_token") or "").strip()
     if not token or cfg.get("sync_enabled") == "0":
         return {"skipped": "chưa cấu hình token hoặc đang tắt"}
-    files = _walk_share_folder(token)
+    files = [(token, e) for e in _walk_share_folder(token)]
+    token27 = (cfg.get("sync_share_token_2027") or "").strip()
+    if token27:
+        files += [(token27, e) for e in _walk_share_folder(token27)]
     known = {
         r["path"]: r
         for r in fetchall("SELECT path, size, modified FROM ncud_sync_files")
@@ -2488,7 +2491,7 @@ def _run_sync_once() -> dict:
     baseline = not known
     changed = []
     now = _now_vn()
-    for e in files:
+    for tok, e in files:
         path = e.get("path") or ""
         name = e.get("name") or ""
         if not name.lower().endswith((".docx", ".doc")):
@@ -2497,14 +2500,14 @@ def _run_sync_once() -> dict:
         if old and int(old.get("size") or 0) == int(e.get("size") or 0) \
                 and (old.get("modified") or "") == (e.get("modified") or ""):
             continue
-        changed.append(e)
+        changed.append((tok, e))
     results = {}
-    for e in changed:
+    for tok, e in changed:
         status = "baseline" if baseline else "error"
         if not baseline:
             try:
                 status = _sync_one_file(
-                    token, e,
+                    tok, e,
                     is_new_file=(e.get("path") or "") not in known)
             except Exception as ex:  # 1 file lỗi không chặn các file khác
                 status = f"error: {str(ex)[:120]}"

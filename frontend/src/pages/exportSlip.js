@@ -1,3 +1,5 @@
+// Phiếu xuất kho (mẫu giấy Liên 3: Kế toán, vd phiếu 014634) + phiếu TẠM.
+// Phiếu xuất kho đặt TRƯỚC phiếu tạm trong Chi tiết đơn (lệnh 25/12/2026).
 // Phiếu xuất kho TẠM cho nhân viên kinh doanh, dựng từ dữ liệu đơn hàng
 // ngay khi đơn vừa ra (chưa chờ phiếu chính thức từ AMIS kế toán).
 // Mẫu theo PXK_OS260314359.pdf: A4 dọc, Times, bảng hàng + thuế + chữ ký.
@@ -104,7 +106,7 @@ tfoot td{padding:5px 6px}.words{margin-top:10px}.sign-wrap{break-inside:avoid}.s
    In / Lưu PDF giữ nguyên @page A4 ở trên. */
 @media screen{
 body{background:#e6ece8;padding:20px 16px 40px}
-.toolbar{position:sticky;top:14px;z-index:5;width:min(210mm,100%);margin:0 auto 14px;justify-content:flex-end}
+.toolbar{position:sticky;top:14px;z-index:50;pointer-events:auto;width:min(210mm,100%);margin:0 auto 14px;justify-content:flex-end}
 .toolbar button{box-shadow:0 8px 22px rgba(10,40,25,.20)}
 .sheet{position:relative;width:min(210mm,100%);min-height:297mm;margin:0 auto;padding:14mm 15mm 18mm;background:#fff;border-radius:2px;box-shadow:0 18px 50px rgba(10,40,25,.18),0 2px 10px rgba(10,40,25,.10)}
 .sheet+.sheet{margin-top:24px}
@@ -154,13 +156,140 @@ ${company}
 </body></html>`
 }
 
-export function openExportSlip(data) {
+// Mẫu giấy dùng dấu chấm ngăn nghìn: 130.680 / 2.352.240
+const fmtVn = value => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(num(value))
+
+// In lên form giấy 3 liên VAT có sẵn (máy in kim LQ, giấy liên tục A5
+// ngang, 12 dòng/phiếu): CHỈ in trường dữ liệu đúng vị trí, không in
+// khung/tiêu đề/STT/số phiếu (đã in sẵn trên giấy). Đơn nhiều dòng tự
+// phân phiếu khác cùng khách/số đơn, mỗi phiếu một số giấy riêng lưu DB.
+// dx/dy (mm) căn lệch máy in. Giữ đồng bộ backend _build_pxk_form_html.
+export function buildWarehouseSlipHtml(data) {
+  const order = data?.phieu_to2 || {}
+  const items = data?.chi_tiet || []
+  const slipNos = data?.phieu_xuat?.slip_nos?.length
+    ? data.phieu_xuat.slip_nos
+    : [data?.phieu_xuat?.so_ct_hda || order.so_ct_hda || '']
+  const address = order.dia_chi || (String(order.dia_chi_gh || '').length > 10 ? order.dia_chi_gh : '')
+  const region = order.khu_vuc || order.tinh_thanh || ''
+  // Người lập KHÔNG in (lệnh 25/12/2026: xoá DULIEU khỏi bản in, giữ Khu vực)
+  const d = (() => {
+    const raw = order.ngay_ct || order.ngay_tao
+    const dt = raw ? new Date(raw) : new Date()
+    return new Date(dt.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }))
+  })()
+  const chunks = []
+  for (let i = 0; i < items.length; i += 12) chunks.push(items.slice(i, i + 12))
+  if (!chunks.length) chunks.push([])
+  const sheets = chunks.map((chunk, sheetIdx) => {
+    let total = 0
+    const rows = chunk.map(it => {
+      const qty = num(it.so_luong)
+      const amount = num(it.tien_sau_thue ?? it.thanh_tien ?? it.tien_truoc_thue)
+      total += amount
+      const unitPrice = qty ? amount / qty : num(it.don_gia)
+      return `<div class="row"><span></span><span class="name">${esc(it.ten_vt)}</span><span class="c">${esc(it.dvt)}</span><span class="r">${fmtVn(qty)}</span><span class="r">${fmtVn(unitPrice)}</span><span class="r">${fmtVn(amount)}</span></div>`
+    }).join('')
+    const guideRows = Array.from({ length: 12 }, (_, j) =>
+      `<div class="g-row"><span>${sheetIdx * 12 + j + 1}</span><span></span><span></span><span></span><span></span><span></span></div>`).join('')
+    const guide = `<div class="guide">
+<div class="g g-title">PHIẾU XUẤT KHO</div>
+<div class="g g-sub">(Liên 3: Kế toán)</div>
+<div class="g g-no">Số: <b>${esc(slipNos[sheetIdx] || '..........')}</b></div>
+<div class="g g-date"><i>Ngày</i><span></span><i>tháng</i><span></span><i>năm</i><span></span></div>
+<div class="g g-cust">Tên khách hàng:</div>
+<div class="g g-addr">Địa chỉ:</div>
+<div class="g-table">
+<div class="g-row g-head"><span>STT</span><span>Tên hàng hóa</span><span>ĐVT</span><span>Số lượng</span><span>Đơn giá</span><span>Thành tiền</span></div>
+${guideRows}
+<div class="g-row"><span class="g-total-label">Cộng:</span><span></span></div>
+</div>
+<div class="g g-words">Thành tiền (bằng chữ):</div>
+<div class="g g-sign"><div><b>Người lập</b><i>(Ký, ghi rõ họ tên)</i></div><div><b>Thủ kho xuất</b><i>(Ký, ghi rõ họ tên)</i></div><div><b>Người vận chuyển</b><i>(Ký, ghi rõ họ tên)</i></div><div><b>Thủ kho nhập</b><i>(Ký, ghi rõ họ tên)</i></div></div>
+</div>`
+    const note = chunks.length > 1 ? ` · Phiếu ${sheetIdx + 1}/${chunks.length}` : ''
+    return `<main class="sheet">${guide}<div class="fields">
+<div class="f code">${esc(order.so_ct)}${esc(note)}</div>
+<div class="f d-day">${d.getDate()}</div><div class="f d-month">${d.getMonth() + 1}</div><div class="f d-year">${d.getFullYear()}</div>
+<div class="f cust">${esc(order.ten_kh)}</div>
+<div class="f addr">${esc(address)}</div>
+<div class="rows">${rows}</div>
+<div class="f total">${fmtVn(total)}</div>
+<div class="f words">${esc(moneyInWords(total))}</div>
+${region ? `<div class="f region">${esc(region)}</div>` : ''}
+</div></main>`
+  }).join('')
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<title>Phiếu xuất kho ${esc(slipNos[0] || order.so_ct)}</title>
+<style>
+/* In kim LQ len form giay san: kho A5 ngang 210x148mm, le 0 va tat
+   moi margin-box de Chrome khong in header/footer (ngay gio, tieu de,
+   URL, so trang) - chi truong du lieu tren giay. */
+@page{size:210mm 148mm;margin:0;@top-left-corner{content:none}@top-left{content:none}@top-center{content:none}@top-right{content:none}@top-right-corner{content:none}@bottom-left-corner{content:none}@bottom-left{content:none}@bottom-center{content:none}@bottom-right{content:none}@bottom-right-corner{content:none}@left-top{content:none}@left-middle{content:none}@left-bottom{content:none}@right-top{content:none}@right-middle{content:none}@right-bottom{content:none}}
+*{box-sizing:border-box}body{margin:0;color:#000;font-family:"Times New Roman",Times,serif}
+.sheet{position:relative;width:210mm;height:148mm;overflow:hidden;break-after:page;page-break-after:always}
+.sheet:last-of-type{break-after:auto;page-break-after:auto}
+.fields{position:absolute;inset:0;transform:translate(var(--dx,0mm),var(--dy,0mm))}
+.f{position:absolute;font-size:11pt;line-height:1.15;white-space:nowrap;overflow:hidden}
+.code{left:7.5%;top:3%}
+.d-day{left:71.7%;top:7.5%;width:4.4%;text-align:center}.d-month{left:82.4%;top:7.5%;width:4.4%;text-align:center}.d-year{left:91.5%;top:7.5%;width:7%;text-align:right}
+.cust{left:23%;top:11.5%;width:73%}
+.addr{left:13.5%;top:15.5%;width:83%}
+.rows{position:absolute;left:6.5%;top:22.5%;width:88%;height:52%}
+.row{display:grid;grid-template-columns:6% 42% 9% 11% 15% 17%;height:calc(100%/12);align-items:center;font-size:11pt}
+.row .name{white-space:nowrap;overflow:hidden}
+.row .c{text-align:center}.row .r{text-align:right;padding-right:2mm}
+.total{right:7%;top:75.5%;width:20%;text-align:right;font-weight:700;font-size:12pt}
+.words{left:26.5%;top:79.5%;width:70%;font-style:italic;font-weight:700;white-space:normal}
+.region{left:9%;top:93.5%}
+.toolbar{display:flex;gap:8px}.toolbar button{border:0;border-radius:10px;padding:11px 16px;background:#0a5b35;color:#fff;font:700 14px Arial,sans-serif;cursor:pointer}
+.toolbar button.secondary{background:#fff;color:#17352b}
+@media screen{
+body{background:#e6ece8;padding:20px 16px 40px}
+.toolbar{position:sticky;top:14px;z-index:50;pointer-events:auto;width:min(210mm,100%);margin:0 auto 14px;justify-content:flex-end}
+.toolbar button{box-shadow:0 8px 22px rgba(10,40,25,.20)}
+.sheet{width:min(210mm,100%);height:auto;aspect-ratio:210/148;margin:0 auto;background:#fff;outline:1px dashed #9db8a9;box-shadow:0 18px 50px rgba(10,40,25,.18)}
+.sheet+.sheet{margin-top:24px}
+.f,.row{font-size:clamp(8px,1.7vw,15px)}
+.total{font-size:clamp(9px,1.9vw,16px)}
+}
+
+.guide{display:none}
+@media screen{
+.guide{display:block;position:absolute;inset:0;color:#555;pointer-events:none}
+.guide .g{position:absolute;font-size:clamp(8px,1.7vw,15px);white-space:nowrap}
+.guide .g-title{left:0;right:0;top:1.5%;text-align:center;font-size:clamp(13px,2.6vw,24px);font-weight:700;color:#222}
+.guide .g-sub{left:22%;right:34%;top:7%;text-align:center;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis}
+.guide .g-no{right:2%;top:3%;font-size:clamp(10px,2vw,17px)}
+.guide .g-date{left:66%;right:1.5%;top:7.5%;display:grid;grid-template-columns:18% 14% 20% 14% 15% 19%;align-items:baseline}.guide .g-date i{font-style:italic}
+.guide .g-cust{left:6.5%;top:11.5%}
+.guide .g-addr{left:6.5%;top:15.5%}
+.guide .g-table{position:absolute;left:6.5%;top:19.2%;width:88%;height:60.3%;border:1px solid #888;display:grid;grid-template-rows:5.5% repeat(12,1fr) 7%}
+.guide .g-row{display:grid;grid-template-columns:6% 42% 9% 11% 15% 17%;border-bottom:1px solid #bbb;align-items:center;font-size:clamp(8px,1.6vw,14px)}
+.guide .g-row:last-child{border-bottom:0}
+.guide .g-row span{border-right:1px solid #bbb;height:100%;display:flex;align-items:center;padding:0 1mm;overflow:hidden}
+.guide .g-row span:last-child{border-right:0}
+.guide .g-head{font-weight:700;justify-content:center;text-align:center}
+.guide .g-head span{justify-content:center}
+.guide .g-total-label{grid-column:1/6;justify-content:flex-end;font-weight:700}
+.guide .g-words{left:6.5%;top:79.5%}
+.guide .g-sign{left:6.5%;right:5.5%;top:85%;display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
+.guide .g-sign b{display:block}
+}
+@media print{
+html,body{width:210mm;margin:0!important;padding:0!important;background:#fff}
+.toolbar,.guide{display:none!important}
+.sheet{width:210mm;height:148mm;margin:0;outline:none;box-shadow:none}
+}
+:root{--dx:${Number(data?.dx) || 0}mm;--dy:${Number(data?.dy) || 0}mm}
+</style></head><body>
+<div class="toolbar"><button class="secondary" onclick="window.close()">Đóng</button><button onclick="window.print()">In / Lưu PDF</button></div>
+${sheets}
+</body></html>`
+}
+
+function openSlip(data, kind) {
   const soCt = data?.phieu_to2?.so_ct
-  // Đường chính: mở URL thật trên server. Trên APK (WebView) blob URL và
-  // window.print() đều không chạy nên phải mở bằng trình duyệt hệ thống
-  // (_system) — ở đó nút In / Lưu PDF của Chrome mới dùng được. Web/mobile
-  // browser mở tab mới cùng URL đó. Phiên đăng nhập đi kèm query như cơ chế
-  // /events và tải file Documents hiện tại.
   if (soCt) {
     const query = new URLSearchParams({
       user_code: sessionStorage.getItem('user_code') || '',
@@ -168,22 +297,30 @@ export function openExportSlip(data) {
       user_dept: sessionStorage.getItem('user_department') || '',
       token: sessionStorage.getItem('token') || '',
     })
-    const url = apiUrl(`/orders/${encodeURIComponent(soCt)}/pxk-tam?${query.toString()}`)
+    const url = apiUrl(`/orders/${encodeURIComponent(soCt)}/${kind}?${query.toString()}`)
     const win = window.open(url, isNativeApp() ? '_system' : '_blank')
     if (win || isNativeApp()) return
     window.location.href = url
     return
   }
-  // Dự phòng khi thiếu số chứng từ: dựng HTML tại chỗ như cũ.
-  const html = buildExportSlipHtml(data)
+  const html = kind === 'pxk' ? buildWarehouseSlipHtml(data) : buildExportSlipHtml(data)
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const win = window.open(url, '_blank')
   if (!win) {
     const a = document.createElement('a')
     a.href = url
-    a.download = 'PXK-tam-don-hang.html'
+    a.download = kind === 'pxk' ? 'PXK-don-hang.html' : 'PXK-tam-don-hang.html'
     a.click()
   }
   setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+
+export function openWarehouseSlip(data) {
+  openSlip(data, 'pxk')
+}
+
+
+export function openExportSlip(data) {
+  openSlip(data, 'pxk-tam')
 }

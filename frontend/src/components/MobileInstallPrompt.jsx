@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Download, Play, Smartphone, X } from 'lucide-react'
+import { Play, Smartphone, X } from 'lucide-react'
 import { apiUrl } from '../services/api'
 import logo from '../assets/logo.webp'
 import { isWelcomeTourPending } from '../utils/welcomeTour'
@@ -14,6 +14,19 @@ import { isWelcomeTourPending } from '../utils/welcomeTour'
 const IOS_GUIDE_URL = '/videos/huong-dan-ios-9x16.mp4'
 const DISMISS_DAYS = 14
 const DONE_DAYS = 180
+const LOGIN_BANNER_KEY = 'gf_install_login_banner'
+
+// Icon CH Play (Google Play) vẽ SVG inline, cùng nhận diện màn Error 503.
+function GooglePlayIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false" style={{ flexShrink: 0 }}>
+      <polygon fill="#00d2ff" points="4,2.5 12.5,12 4,21.5"/>
+      <polygon fill="#00f076" points="4,2.5 19.5,9 12.5,12"/>
+      <polygon fill="#ff3a44" points="4,21.5 12.5,12 19.5,15"/>
+      <polygon fill="#ffe900" points="12.5,12 19.5,9 21.5,12 19.5,15"/>
+    </svg>
+  )
+}
 
 function detectMobilePlatform() {
   try {
@@ -66,7 +79,32 @@ export default function MobileInstallPrompt() {
   const location = useLocation()
   const [platform, setPlatform] = useState('')
   const [visible, setVisible] = useState(false)
+  const [loginBanner, setLoginBanner] = useState(false)
+  const [bannerFocusHidden, setBannerFocusHidden] = useState(false)
   const shownRef = useRef(false)
+
+  // Màn đăng nhập Android trình duyệt: thanh Tải APK gọn ở đáy, hiện ngay
+  // không cần đăng nhập (user chưa login không thấy popup sau đăng nhập).
+  // Không hiện trong APK native/PWA đã cài/desktop/iOS. Đóng thì nhớ 14 ngày
+  // riêng cho thanh này, không bị snooze của popup cũ che mất.
+  useEffect(() => {
+    if (location.pathname !== '/login') { setLoginBanner(false); return }
+    if (detectMobilePlatform() !== 'android' || window.innerWidth > 767) return
+    try {
+      const until = Number(JSON.parse(localStorage.getItem(LOGIN_BANNER_KEY) || '{}')?.until || 0)
+      if (until > Date.now()) return
+    } catch { /* hiện bình thường */ }
+    setLoginBanner(true)
+    // Bàn phím mở (đang gõ đăng nhập): ẩn thanh để không che form.
+    const onFocusIn = (e) => { if (/INPUT|TEXTAREA/.test(e.target?.tagName || '')) setBannerFocusHidden(true) }
+    const onFocusOut = () => setBannerFocusHidden(false)
+    document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('focusout', onFocusOut)
+    return () => {
+      document.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('focusout', onFocusOut)
+    }
+  }, [location.pathname])
 
   useEffect(() => {
     if (shownRef.current || visible) return undefined
@@ -104,6 +142,27 @@ export default function MobileInstallPrompt() {
     }
   }, [location.pathname, visible])
 
+  if (loginBanner && !bannerFocusHidden && location.pathname === '/login') {
+    const dismissBanner = () => {
+      try {
+        localStorage.setItem(LOGIN_BANNER_KEY, JSON.stringify({
+          until: Date.now() + DISMISS_DAYS * 24 * 60 * 60 * 1000,
+        }))
+      } catch { /* ẩn trong phiên này */ }
+      setLoginBanner(false)
+    }
+    return (
+      <div style={styles.loginBanner} role="region" aria-label="Tải ứng dụng GoldenFarm">
+        <a href={apiUrl('/api/app/apk')} style={styles.loginBannerButton}>
+          <GooglePlayIcon /> Tải APK GoldenFarm
+        </a>
+        <button type="button" aria-label="Đóng" onClick={dismissBanner} style={styles.loginBannerClose}>
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+    )
+  }
+
   if (!visible || !platform) return null
 
   const userCode = (() => {
@@ -140,7 +199,7 @@ export default function MobileInstallPrompt() {
         <h2 style={styles.title}>Cài ứng dụng GoldenFarm</h2>
         <p style={styles.text}>
           {isAndroid
-            ? 'Cài APK GoldenFarm ICT 1.0.197 để mở nhanh, nhận thông báo và chấm công GPS ổn định hơn trên điện thoại.'
+            ? 'Cài APK GoldenFarm ICT để mở nhanh, nhận thông báo và chấm công GPS ổn định hơn trên điện thoại.'
             : 'Thêm GoldenFarm vào Màn hình chính để mở như ứng dụng, nhận thông báo và chấm công GPS ổn định hơn trên iPhone.'}
         </p>
         <ol style={styles.steps}>
@@ -164,7 +223,7 @@ export default function MobileInstallPrompt() {
             style={styles.primary}
             onClick={() => close(DONE_DAYS, 'apk-download')}
           >
-            <Download size={20} aria-hidden="true" /> Tải APK GoldenFarm ICT 1.0.197
+            <GooglePlayIcon /> Tải APK GoldenFarm ICT
           </a>
         ) : (
           <a
@@ -191,6 +250,50 @@ export default function MobileInstallPrompt() {
 }
 
 const styles = {
+  loginBanner: {
+    position: 'fixed',
+    left: 14,
+    right: 14,
+    bottom: 'calc(12px + env(safe-area-inset-bottom))',
+    zIndex: 1100,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: 430,
+    margin: '0 auto',
+    padding: 6,
+    boxSizing: 'border-box',
+    borderRadius: 16,
+    background: 'rgba(255,255,255,.96)',
+    boxShadow: '0 12px 32px rgba(0,0,0,.28)',
+    fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+  },
+  loginBannerButton: {
+    flex: 1,
+    minHeight: 48,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 12,
+    background: '#0a5b35',
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: 800,
+    textDecoration: 'none',
+  },
+  loginBannerClose: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
+    display: 'grid',
+    placeItems: 'center',
+    border: 0,
+    borderRadius: '50%',
+    background: '#eef4f0',
+    color: '#0a5b35',
+    cursor: 'pointer',
+  },
   overlay: {
     position: 'fixed',
     inset: 0,

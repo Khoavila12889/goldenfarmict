@@ -40,11 +40,7 @@ def _check_employee_perm(employee_code: str, token: str, role: str, required_mod
     perms = _get_effective_permissions(employee_code)
     mod_perm = perms.get(required_module, {})
     if not mod_perm.get("can_edit"):
-        # Fallback: employees.can_edit cho phép add/edit/delete (tương thích ngược)
-        if required_module in ("employees.import", "employees.delete"):
-            base_perm = perms.get("employees", {})
-            if base_perm.get("can_edit"):
-                return
+        # Import/xóa là quyền riêng: employees.can_edit KHÔNG tự cho import/xóa.
         raise HTTPException(status_code=403, detail=f"Không có quyền {required_module}")
 
 

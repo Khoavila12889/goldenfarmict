@@ -23,7 +23,7 @@ from app.core.auth import hash_password, verify_session
 from app.core.db import fetchone
 from app.core.todo_permissions import can_view
 from app.core import events
-from app.routers import auth, employees, equipment, tickets, bookings, dashboard, licenses, software, approvals, business_trips, departments, salary_slips, salary_user, documents, todos, comments, attachments, monitor, shares, chat, forum, formulas, module_backups, server_backup, craft, orders, mail, reports, wa_records, zalo_records, attendance, gps_attendance, attendance_work, ncud, push, devices, app_update, diacraft, feedback, bot_demo, app_settings, public_best_sellers, document_index, ai_business_studio
+from app.routers import family_call, auth, employees, equipment, tickets, bookings, dashboard, licenses, software, approvals, business_trips, departments, salary_slips, salary_user, documents, todos, comments, attachments, monitor, shares, chat, forum, formulas, module_backups, server_backup, craft, orders, mail, reports, wa_records, zalo_records, attendance, gps_attendance, face_attendance, attendance_work, ncud, push, devices, app_update, diacraft, feedback, bot_demo, app_settings, public_best_sellers, document_index, ai_business_studio, scan_documents
 
 app = FastAPI(title="GOLDENFARM ICT API", version="1.0.0")
 
@@ -65,6 +65,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(family_call.router)
 app.include_router(diacraft.router)
 app.include_router(employees.router)
 app.include_router(equipment.router)
@@ -98,6 +99,7 @@ app.include_router(wa_records.router)
 app.include_router(zalo_records.router)
 app.include_router(attendance.router)
 app.include_router(gps_attendance.router)
+app.include_router(face_attendance.router)
 app.include_router(attendance_work.router)
 app.include_router(ncud.router)
 app.include_router(push.router)
@@ -108,6 +110,7 @@ app.include_router(bot_demo.router)
 app.include_router(app_settings.router)
 app.include_router(public_best_sellers.router)
 app.include_router(ai_business_studio.router)
+app.include_router(scan_documents.router)
 
 
 @app.on_event("startup")
@@ -118,6 +121,8 @@ async def on_startup():
     # Chat realtime runtime: heartbeat, persist queue, Redis bridge (optional)
     from app.routers.chat import start_chat_runtime
     await start_chat_runtime()
+    from app.routers.family_call import start_family_runtime
+    await start_family_runtime()
 
     # Job nen chi chay o 1 worker (leader flock trong container) khi uvicorn 2 workers.
     import fcntl
@@ -549,6 +554,11 @@ async def on_shutdown():
         await stop_mail_runtime()
     except Exception as e:
         print(f"  → mail runtime shutdown: {e}")
+    from app.routers.family_call import stop_family_runtime
+    try:
+        await stop_family_runtime()
+    except Exception as e:
+        print(f"  family runtime shutdown: {e}")
     from app.routers.chat import stop_chat_runtime
     try:
         await stop_chat_runtime()

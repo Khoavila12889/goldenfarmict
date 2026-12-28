@@ -2131,3 +2131,33 @@ hành. API manual admin-only.
 - Module **Vẽ sơ đồ**, **In công thức**, **Quản lý công thức** ẩn khỏi client; chỉ admin hoặc user/phòng ban/vai trò được cấp Xem trong **Cài đặt → Phân quyền → Phân quyền Module** mới thấy/mở, backend khóa 401/403. Sơ đồ phân quyền chỉ còn trong **Cài đặt → Phân quyền → tab Sơ đồ phân quyền**, cấp quyền riêng `permission-diagram` khi cần cho user.
 - Desktop PC gate: admin gán user được vào desktop tại **Cài đặt → Phân quyền → tab Vào Desktop PC**, user được gán đăng nhập qua `/admin` như admin, hiệu lực trong khoảng 10 giây.
 - Tour Phiếu lương mobile: hiện nhanh mỗi lần mở app/đăng nhập, tự tắt sau 5 giây nếu không bấm; Xem ngay mở Phiếu lương, Bỏ qua tắt ngay. Mục Dashboard chứa Phiếu lương tên **Thu nhập & Tài nguyên**.
+
+## Cập nhật 26/12/2026 (OTA 1.0.268–1.0.269) — Chấm công khuôn mặt + GPS
+
+Quy trình người dùng: `docs/HDSD_FaceGps.md` (cũng hiện trong app tại
+**Help → Chấm công khuôn mặt + GPS**).
+
+- **Một chức năng duy nhất** trong trang Chấm công GPS (APK Android / PWA
+  iOS): nút **CHẤM CÔNG · Nhận khuôn mặt + toạ độ**. Camera tự mở; một lượt
+  bấm lấy toạ độ mới nhất (`refreshLocation`) + chụp mặt, backend nhận diện
+  1:N chào tên, tự xác định VÀO/RA (theo lượt mặt cuối hôm nay, chưa có thì
+  theo phiên GPS đang mở), ghi `face_attendance_records` kèm toạ độ và đồng
+  bộ phiên `gps_attendance` (vào trong bán kính văn phòng thì mở phiên, ra
+  thì đóng phiên; ngoài bán kính vẫn ghi mặt + toạ độ kèm lý do). Không còn
+  nút Check In/Out GPS riêng, không nhập mã, không chọn VÀO/RA.
+- Lấy mẫu: admin **Cài đặt lấy mẫu** trong thẻ (mã NV + tên + đồng ý + 5
+  mẫu camera, thay mẫu). Mẫu mã NV thật phải khớp tài khoản đăng nhập.
+  Ảnh không lưu on-prem; mẫu nằm ở FaceCheck AWS (mã hoá), gọi qua Tailscale
+  bằng token nội bộ. Liveness chưa kiểm chứng (pilot).
+- File chính: `backend/app/routers/face_attendance.py`,
+  `frontend/src/components/FaceCheckCard.jsx`,
+  `frontend/src/pages/GpsAttendance.jsx`, `frontend/src/docs/HDSD_FaceGps.md`.
+- **Cấu hình máy nhận diện**: env `FACECHECK_INTERNAL_URL` +
+  `FACECHECK_INTERNAL_TOKEN`, hoặc file
+  `backend/storage/facecheck_internal.json` (`{"url": ..., "token": ...}`).
+  ⚠️ File này **phải thuộc owner `nobody:nobody` (uid 65534), chmod 600** —
+  backend chạy user nobody; để root:root 600 sẽ báo “Chưa cấu hình máy nhận
+  diện khuôn mặt. Liên hệ IT.” (sự cố 26/12/2026, đã sửa chown). Kiểm tra:
+  từ container backend gọi `GET <url>/api/internal/templates` với header
+  `X-Face-Internal-Token` phải trả 200.
+

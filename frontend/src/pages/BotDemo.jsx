@@ -1,3 +1,5 @@
+import FeedbackBot from '../components/FeedbackBot'
+import { isDesktopPc } from '../components/DesktopGate'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -993,6 +995,7 @@ export default function BotDemo() {
             <h2>Trợ lý Golden Farm</h2>
             <p>Dữ liệu thật · sản phẩm · công thức NCUD · tài liệu nội bộ</p>
           </div>
+          {isDesktopPc() && <FeedbackBot variant="assistant" />}
           <button
             type="button"
             className="botdemo-head-btn botdemo-head-new"

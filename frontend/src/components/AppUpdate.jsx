@@ -1,29 +1,59 @@
-// Popup cập nhật OTA giữa màn hình (thay nút Cập nhật trong menu):
-// - Kiểm tra khi mở app/đăng nhập, khi app quay lại tiền cảnh, khi mạng
-//   trở lại và mỗi 2 phút — user nhận OTA nhanh nhất, không chờ cài APK.
-// - Có bản mới -> tải nền sẵn ngay; bấm "Cập nhật ngay" là áp dụng + nạp
-//   lại tức thì, không chờ tải. Thay đổi web không bao giờ bắt cài APK.
-// - "Để sau" ẩn trong phiên này (trừ khi server đặt forceUpdate).
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Rocket } from 'lucide-react'
+// OTA chạy ngầm, không popup, không overlay che màn hình, không reload
+// giữa chừng, không nút bấm:
+// - Kiểm tra khi mở app/quay lại tiền cảnh/mạng trở lại/mỗi 5 phút.
+//   Kiểm tra không có bản mới thì KHÔNG hiện gì (tránh phiền mỗi 5 phút).
+// - Có bản mới: hiện pill MỜ nhỏ phía trên thanh điều hướng đáy
+//   (pointer-events: none, không chặn thao tác) với % tải thật từ
+//   listener 'download' của plugin Capgo; chưa có % thì spinner.
+// - Tải xong: CapacitorUpdater.next() — áp dụng ở lần mở app kế tiếp,
+//   pill báo ngắn rồi tự ẩn.
+// - Chống loop: mỗi version chỉ tải một lần (ghi localStorage); nếu bundle
+//   ghi sai version khiến server mời lại cùng version, máy không tải lại.
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { APP_VERSION } from '../version'
 
 const UPDATE_URL = 'https://noibo.canhdongvang.vn/api/app/update'
+const PENDING_KEY = 'gf_ota_pending'
+
+const pillStyle = {
+  position: 'fixed',
+  left: '50%',
+  transform: 'translateX(-50%)',
+  bottom: 'calc(env(safe-area-inset-bottom, 0px) + 84px)',
+  zIndex: 9990,
+  pointerEvents: 'none',
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  maxWidth: 'calc(100vw - 32px)',
+  padding: '7px 12px',
+  borderRadius: 999,
+  background: 'rgba(10, 91, 53, 0.72)',
+  backdropFilter: 'blur(6px)',
+  WebkitBackdropFilter: 'blur(6px)',
+  color: 'rgba(255, 255, 255, 0.95)',
+  fontSize: 12,
+  lineHeight: 1.35,
+  whiteSpace: 'nowrap',
+  boxShadow: '0 2px 10px rgba(0, 0, 0, 0.18)',
+}
 
 export default function AppUpdateButton() {
-  const [offer, setOffer] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState(null)
-  const [error, setError] = useState(false)
   const isNative = !!window.Capacitor?.isNativePlatform?.()
   const lastCheckRef = useRef(0)
-  const downloadedRef = useRef(null) // { version, id } đã tải nền sẵn
+  const busyRef = useRef(false)
+  const hideTimerRef = useRef(null)
+  // null = ẩn. { phase: 'downloading'|'ready', version, percent: number|null }
+  const [status, setStatus] = useState(null)
+
+  const scheduleHide = useCallback((ms) => {
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+    hideTimerRef.current = setTimeout(() => setStatus(null), ms)
+  }, [])
 
   const check = useCallback(async () => {
-    if (!isNative) return
-    // Chống dồn dập focus/visibility (quay lại từ camera...) — tối đa
-    // một lần kiểm tra mỗi 15 giây, vẫn đủ nhanh nhận bản mới.
-    if (Date.now() - lastCheckRef.current < 15000) return
+    if (!isNative || busyRef.current) return
+    if (Date.now() - lastCheckRef.current < 60000) return
     lastCheckRef.current = Date.now()
     try {
       const resp = await fetch(UPDATE_URL, {
@@ -36,155 +66,97 @@ export default function AppUpdateButton() {
         }),
       })
       const data = await resp.json().catch(() => ({}))
-      if (data?.version && data?.url && data.version !== APP_VERSION) {
-        const snoozed = sessionStorage.getItem('gf_ota_snooze') === data.version
-        if (!snoozed || data.forceUpdate) setOffer(data)
-        // Tải nền sẵn một lần cho mỗi version để bấm cập nhật là xong ngay.
-        if (downloadedRef.current?.version !== data.version) {
-          downloadedRef.current = { version: data.version, id: null }
-          import('@capgo/capacitor-updater')
-            .then(({ CapacitorUpdater }) => CapacitorUpdater.download({
-              url: data.url, version: data.version, checksum: data.checksum || undefined,
-            }))
-            .then(dl => { if (downloadedRef.current?.version === data.version) downloadedRef.current.id = dl.id })
-            .catch(() => { downloadedRef.current = null })
+      if (!data?.version || !data?.url || data.version === APP_VERSION) return
+      try {
+        if (localStorage.getItem(PENDING_KEY) === data.version) return
+      } catch { /* noop */ }
+      busyRef.current = true
+      let progressHandle = null
+      try {
+        const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
+        // Chỉ từ lúc bắt đầu tải bản mới mới hiện indicator mờ.
+        if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
+        setStatus({ phase: 'downloading', version: data.version, percent: null })
+        try {
+          // % thật từ plugin (DownloadEvent.percent 0–100), không tự bịa.
+          progressHandle = await CapacitorUpdater.addListener('download', (ev) => {
+            const p = Number(ev?.percent)
+            if (Number.isFinite(p)) {
+              setStatus((s) => (s?.phase === 'downloading'
+                ? { ...s, percent: Math.max(0, Math.min(100, Math.round(p))) }
+                : s))
+            }
+          })
+        } catch { /* plugin cũ không có listener: giữ spinner + chữ giai đoạn */ }
+        const dl = await CapacitorUpdater.download({
+          url: data.url, version: data.version, checksum: data.checksum || undefined,
+        })
+        // next(): áp dụng lần mở app sau, không reload/crash giữa chừng.
+        if (typeof CapacitorUpdater.next === 'function') {
+          await CapacitorUpdater.next({ id: dl.id })
         }
+        try { localStorage.setItem(PENDING_KEY, data.version) } catch { /* noop */ }
+        setStatus({ phase: 'ready', version: data.version, percent: 100 })
+        scheduleHide(6000)
+      } catch {
+        // Tải lỗi: ẩn indicator, lần kiểm tra sau thử lại, im lặng.
+        setStatus(null)
+      } finally {
+        try { await progressHandle?.remove?.() } catch { /* noop */ }
       }
-    } catch { /* mất mạng: bỏ qua, lần kiểm tra sau */ }
-  }, [isNative])
+      busyRef.current = false
+    } catch { /* mất mạng: bỏ qua */ }
+  }, [isNative, scheduleHide])
 
   useEffect(() => {
     check()
-    const t = setInterval(check, 120000)
+    const t = setInterval(check, 300000)
     const onVisible = () => { if (document.visibilityState === 'visible') check() }
     document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('focus', onVisible)
     window.addEventListener('online', check)
     return () => {
       clearInterval(t)
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
       document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('focus', onVisible)
       window.removeEventListener('online', check)
     }
   }, [check])
 
-  async function onUpdate() {
-    if (!offer || busy) return
-    setBusy(true); setError(false); setProgress(0)
-    try {
-      const { CapacitorUpdater } = await import('@capgo/capacitor-updater')
-      try {
-        await CapacitorUpdater.addListener('download', (e) => {
-          if (typeof e?.percent === 'number') setProgress(Math.round(e.percent))
-        })
-      } catch { /* plugin cũ không có sự kiện tiến trình */ }
-      const readyId = downloadedRef.current?.version === offer.version
-        ? downloadedRef.current.id : null
-      const dl = readyId ? { id: readyId } : await CapacitorUpdater.download({
-        url: offer.url,
-        version: offer.version,
-        checksum: offer.checksum || undefined,
-      })
-      setProgress(100)
-      await CapacitorUpdater.set({ id: dl.id })
-      await CapacitorUpdater.reload()
-    } catch {
-      setBusy(false); setProgress(null); setError(true)
-    }
-  }
+  if (!status) return null
 
-  function onLater() {
-    if (offer) sessionStorage.setItem('gf_ota_snooze', offer.version)
-    setOffer(null)
-  }
-
-  if (!offer) return null
+  const downloading = status.phase === 'downloading'
+  const label = downloading
+    ? `Đang tải bản mới ${status.version}${status.percent != null ? ` · ${status.percent}%` : '…'}`
+    : `Đã tải bản ${status.version} · mở lại app để áp dụng`
 
   return (
-    <div className="ota-overlay" role="dialog" aria-modal="true" aria-label="Có bản cập nhật mới">
+    <div role="status" aria-live="polite" style={pillStyle}>
       <style>{`
-        .ota-overlay {
-          position: fixed; inset: 0; z-index: 9999;
-          background: rgba(15, 23, 42, 0.55);
-          display: flex; align-items: flex-start; justify-content: center;
-          padding: calc(52px + max(env(safe-area-inset-top, 0px), 30px) + 14px) 20px 20px;
+        @keyframes gf-ota-spin { to { transform: rotate(360deg); } }
+        .gf-ota-spinner {
+          width: 12px; height: 12px; flex: none; border-radius: 50%;
+          border: 2px solid rgba(255,255,255,0.35);
+          border-top-color: rgba(255,255,255,0.95);
+          animation: gf-ota-spin 0.9s linear infinite;
         }
-        .ota-card {
-          background: #fff; border-radius: 16px; max-width: 340px; width: 100%;
-          padding: 22px 20px 16px; text-align: center;
-          animation: otaPulse 1.6s ease-in-out infinite;
+        @media (prefers-reduced-motion: reduce) {
+          .gf-ota-spinner { animation: none; }
         }
-        @keyframes otaPulse {
-          0%, 100% { box-shadow: 0 0 0 0 rgba(10, 91, 53, 0.35), 0 18px 50px rgba(15,23,42,0.3); }
-          50% { box-shadow: 0 0 0 10px rgba(10, 91, 53, 0), 0 18px 50px rgba(15,23,42,0.3); }
-        }
-        .ota-badge-wrap { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 12px; }
-        .ota-badge {
-          position: relative; width: 52px; height: 52px; border-radius: 50%;
-          background: #0a5b35; color: #fff;
-          display: flex; align-items: center; justify-content: center;
-        }
-        .ota-dot {
-          position: absolute; top: 1px; right: 1px; width: 12px; height: 12px;
-          border-radius: 50%; background: #22c55e; border: 2px solid #fff;
-          animation: otaDot 1.2s ease-in-out infinite;
-        }
-        @keyframes otaDot { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.7; } }
-        .ota-pill {
-          background: #e7f2ec; color: #0a5b35; font-size: 11px; font-weight: 700;
-          letter-spacing: 0.04em; padding: 4px 10px; border-radius: 999px;
-        }
-        .ota-title { font-size: 18px; font-weight: 700; color: #0f172a; margin: 0 0 16px; }
-        .ota-notes { font-size: 13.5px; color: #64748b; line-height: 1.5; margin: 0 0 16px; }
-        .ota-btn {
-          width: 100%; height: 44px; border: none; border-radius: 10px;
-          background: #0a5b35; color: #ffffff; font-size: 15px; font-weight: 600;
-          cursor: pointer; animation: otaBtnPulse 1.6s ease-in-out infinite;
-        }
-        .ota-btn:active { background: #084729; }
-        .ota-btn:disabled { opacity: 0.75; animation: none; }
-        @keyframes otaBtnPulse {
-          0%, 100% { box-shadow: 0 0 0 0 rgba(10, 91, 53, 0.4); }
-          50% { box-shadow: 0 0 0 7px rgba(10, 91, 53, 0); }
-        }
-        .ota-later {
-          margin-top: 10px; background: none; border: none; color: #64748b;
-          font-size: 13.5px; cursor: pointer; padding: 6px 12px;
-        }
-        .ota-progress {
-          height: 8px; border-radius: 999px; background: #e2e8f0;
-          overflow: hidden; margin: 4px 0 12px;
-        }
-        .ota-progress-bar {
-          height: 100%; background: #0a5b35; border-radius: 999px;
-          transition: width 0.25s ease;
-        }
-        .ota-error { color: #dc2626; font-size: 13px; margin: 0 0 10px; }
       `}</style>
-      <div className="ota-card">
-        <div className="ota-badge-wrap">
-          <div className="ota-badge"><Rocket size={26} /><span className="ota-dot" /></div>
-          <span className="ota-pill">PHIÊN BẢN MỚI • v{offer.version}</span>
-        </div>
-        <h3 className="ota-title">Có bản cập nhật mới!</h3>
-        {busy && (
-          <>
-            <div className="ota-progress">
-              <div className="ota-progress-bar" style={{ width: `${progress ?? 0}%` }} />
-            </div>
-            <p className="ota-notes" style={{ marginBottom: 12 }}>
-              Đang tải bản cập nhật...{progress != null ? ` ${progress}%` : ''}
-            </p>
-          </>
-        )}
-        {error && <p className="ota-error">Tải cập nhật chưa thành công. Kiểm tra mạng rồi thử lại.</p>}
-        <button className="ota-btn" onClick={onUpdate} disabled={busy}>
-          {busy ? 'Đang cập nhật...' : error ? 'Thử lại' : 'Cập nhật ngay'}
-        </button>
-        {!busy && !offer.forceUpdate && (
-          <div><button className="ota-later" onClick={onLater}>Để sau</button></div>
-        )}
-      </div>
+      {downloading && status.percent == null && <span className="gf-ota-spinner" aria-hidden="true" />}
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+      {downloading && status.percent != null && (
+        <span aria-hidden="true" style={{
+          width: 44, height: 3, flex: 'none', borderRadius: 999,
+          background: 'rgba(255,255,255,0.3)', overflow: 'hidden',
+        }}>
+          <span style={{
+            display: 'block', height: '100%', width: `${status.percent}%`,
+            background: 'rgba(255,255,255,0.95)', borderRadius: 999,
+            transition: 'width 0.3s ease',
+          }} />
+        </span>
+      )}
     </div>
   )
 }

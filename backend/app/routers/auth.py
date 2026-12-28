@@ -1,8 +1,11 @@
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 import re
-from ..core.auth import authenticate, hash_password, verify_stored_password, verify_token
-from ..core.db import fetchall, fetchone, execute
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+from ..core.auth import authenticate, hash_password, verify_stored_password, verify_token, make_session_token, resolve_effective_identity, is_isolated
+from ..core.db import fetchall, fetchone, execute, fetchone_commit
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -40,6 +43,7 @@ DEFAULT_ROLE_MODULE_PERMS = {
         "reports": {"can_view": True, "can_edit": False},
         "nghiphep": {"can_view": True, "can_edit": False},
         "mail": {"can_view": True, "can_edit": True},
+        "scan-documents": {"can_view": True, "can_edit": True},
     },
     "head": {
         "announcements": {"can_view": True, "can_edit": True},
@@ -47,6 +51,7 @@ DEFAULT_ROLE_MODULE_PERMS = {
         "reports": {"can_view": True, "can_edit": False},
         "nghiphep": {"can_view": True, "can_edit": False},
         "mail": {"can_view": True, "can_edit": True},
+        "scan-documents": {"can_view": True, "can_edit": True},
     },
     "deputy": {
         "announcements": {"can_view": True, "can_edit": True},
@@ -54,6 +59,7 @@ DEFAULT_ROLE_MODULE_PERMS = {
         "reports": {"can_view": True, "can_edit": False},
         "nghiphep": {"can_view": True, "can_edit": False},
         "mail": {"can_view": True, "can_edit": True},
+        "scan-documents": {"can_view": True, "can_edit": True},
     },
     "manager": {
         "announcements": {"can_view": True, "can_edit": True},
@@ -61,10 +67,12 @@ DEFAULT_ROLE_MODULE_PERMS = {
         "reports": {"can_view": True, "can_edit": False},
         "nghiphep": {"can_view": True, "can_edit": False},
         "mail": {"can_view": True, "can_edit": True},
+        "scan-documents": {"can_view": True, "can_edit": True},
     },
     "user": {
         "nghiphep": {"can_view": True, "can_edit": False},
         "mail": {"can_view": True, "can_edit": True},
+        "scan-documents": {"can_view": True, "can_edit": True},
     },
 }
 
@@ -213,6 +221,112 @@ def login(req: LoginRequest):
             message="Tài khoản đã bị cách ly do nhân viên đã nghỉ việc. Vui lòng liên hệ quản trị viên.",
         )
     return LoginResponse(success=False, message="Sai mã NV/Username/Email hoặc mật khẩu")
+
+
+
+# ─── GF Call: link trust thiết bị một lần (không user/pass) ──────────
+# Admin tạo link gfcall://trust/<token> cho một employee_code; mở link
+# trong GF Call + bấm xác nhận mới POST redeem (preview không tiêu thụ).
+# Token chỉ lưu dạng hash SHA-256, dùng một lần, hết hạn theo giờ đặt.
+# Redeem thành công cấp đúng phiên như đăng nhập; APK lưu phiên vào
+# localStorage (gf_session) nên các lần mở sau vào thẳng Chat.
+class DeviceLinkCreateRequest(BaseModel):
+    admin_code: str
+    admin_token: str
+    employee_code: str
+    hours: int = 24
+
+
+class DeviceLinkRedeemRequest(BaseModel):
+    token: str
+    device_label: str | None = None
+
+
+def _ensure_device_link_table():
+    execute(
+        """
+        CREATE TABLE IF NOT EXISTS gf_call_device_links (
+            id SERIAL PRIMARY KEY,
+            token_hash TEXT UNIQUE NOT NULL,
+            employee_code TEXT NOT NULL,
+            created_by TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            expires_at TIMESTAMPTZ NOT NULL,
+            used_at TIMESTAMPTZ,
+            device_label TEXT
+        )
+        """
+    )
+
+
+@router.post("/device-link/create")
+def create_device_link(req: DeviceLinkCreateRequest):
+    admin_code = (req.admin_code or "").strip()
+    admin_row = fetchone("SELECT role FROM users WHERE employee_code = :code", {"code": admin_code})
+    if not admin_row or admin_row.get("role") != "admin" or not verify_token(admin_code, req.admin_token, "admin"):
+        raise HTTPException(403, "Chỉ admin mới tạo được link trust thiết bị")
+    code = (req.employee_code or "").strip()
+    user = fetchone("SELECT employee_code FROM users WHERE employee_code = :code", {"code": code})
+    if not user:
+        raise HTTPException(404, "Tài khoản không tồn tại")
+    if is_isolated(code):
+        raise HTTPException(403, "Tài khoản đang bị khóa/cách ly")
+    hours = max(1, min(int(req.hours or 24), 168))
+    raw = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    expires = datetime.now(timezone.utc) + timedelta(hours=hours)
+    _ensure_device_link_table()
+    execute(
+        "INSERT INTO gf_call_device_links (token_hash, employee_code, created_by, expires_at) "
+        "VALUES (:h, :code, :by, :exp)",
+        {"h": token_hash, "code": code, "by": admin_code, "exp": expires},
+    )
+    return {
+        "success": True,
+        "employee_code": code,
+        "link": f"gfcall://trust/{raw}",
+        "expires_at": expires.isoformat(),
+        "message": "Link dùng một lần; ai có link cũng trust được thiết bị, đừng chuyển tiếp.",
+    }
+
+
+@router.post("/device-link/redeem", response_model=LoginResponse)
+def redeem_device_link(req: DeviceLinkRedeemRequest):
+    raw = (req.token or "").strip()
+    if len(raw) < 20 or len(raw) > 200:
+        raise HTTPException(401, "Link trust không hợp lệ")
+    token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    _ensure_device_link_table()
+    row = fetchone(
+        "SELECT employee_code FROM gf_call_device_links "
+        "WHERE token_hash = :h AND used_at IS NULL AND expires_at > now()",
+        {"h": token_hash},
+    )
+    if not row:
+        raise HTTPException(401, "Link đã dùng hoặc hết hạn. Xin link mới.")
+    code = row["employee_code"]
+    if is_isolated(code):
+        raise HTTPException(403, "Tài khoản đang bị khóa/cách ly")
+    claimed = fetchone_commit(
+        "UPDATE gf_call_device_links SET used_at = now(), device_label = :label "
+        "WHERE token_hash = :h AND used_at IS NULL AND expires_at > now() "
+        "RETURNING employee_code",
+        {"h": token_hash, "label": (req.device_label or "")[:120]},
+    )
+    if not claimed:
+        raise HTTPException(401, "Link đã dùng hoặc hết hạn. Xin link mới.")
+    identity = resolve_effective_identity(code)
+    role = identity["user_role"]
+    return LoginResponse(
+        success=True,
+        employee_code=code,
+        role=role,
+        department=identity.get("department", ""),
+        full_name=identity.get("full_name", ""),
+        token=make_session_token(code, role),
+        message="Trust thiết bị thành công",
+        permissions=_get_effective_permissions(code),
+    )
 
 
 @router.post("/change-password")
@@ -385,6 +499,7 @@ ALL_MODULES = [
     {"key": "bookings", "label": "Lịch", "group": "support"},
     {"key": "nghiphep", "label": "Nghỉ phép", "group": "support"},
     {"key": "documents", "label": "Tài liệu", "group": "support"},
+    {"key": "scan-documents", "label": "Scan tài liệu (PDF)", "group": "support"},
     {"key": "salary", "label": "Phiếu lương", "group": "support"},
     {"key": "salary-admin", "label": "Quản lý lương", "group": "admin"},
     {"key": "reports", "label": "Báo cáo", "group": "admin"},

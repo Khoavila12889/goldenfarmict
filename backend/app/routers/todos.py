@@ -1,3 +1,4 @@
+import json
 from typing import Optional, List
 from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException, Query, Header
@@ -6,7 +7,7 @@ from app.core.auth import verify_session, same_dept, canonical_dept_name
 from app.core.todo_permissions import (
     ADMIN, HEAD, PERSONAL, DEPARTMENT, can_delete, can_change_status, can_complete,
     can_approve, can_create_in_scope, capabilities_for, departments_for, permissions_for,
-    requires_department_approval, visible_sql, require_edit,
+    requires_department_approval, visible_sql, require_edit, is_department_manager,
 )
 from app.core import events
 
@@ -82,6 +83,119 @@ class TodoStatusUpdate(BaseModel):
 
 router = APIRouter(prefix="/api/todos", tags=["todos"])
 
+# ── Pending-change: nhân viên sửa/cập nhật/chuyển trạng thái ở phòng bật duyệt
+#    không áp ngay mà ném vào Chờ duyệt. Duyệt mới áp payload, Không duyệt
+#    bỏ payload (việc giữ nguyên snapshot trước khi sửa = hoàn tác). ──────────
+_PENDING_FIELDS = ("title", "description", "scope", "department", "assignee_code",
+                   "assignee_name", "status", "priority", "due_date", "start_date", "tags")
+
+
+def _ensure_pending_table():
+    execute("""
+        CREATE TABLE IF NOT EXISTS todo_pending_changes (
+            id SERIAL PRIMARY KEY,
+            todo_id INTEGER NOT NULL REFERENCES todos(id) ON DELETE CASCADE,
+            requested_by TEXT DEFAULT '',
+            requested_name TEXT DEFAULT '',
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            snapshot_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'pending',
+            decided_by TEXT DEFAULT '',
+            decided_at TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_todo_pending_one "
+            "ON todo_pending_changes(todo_id) WHERE status = 'pending'")
+
+
+def _pending_for(todo_id: int):
+    _ensure_pending_table()
+    row = fetchone(
+        "SELECT * FROM todo_pending_changes WHERE todo_id = :id AND status = 'pending'",
+        {"id": todo_id})
+    if not row:
+        return None
+    item = dict(row)
+    for key in ("payload_json", "snapshot_json"):
+        try:
+            item[key[:-5]] = json.loads(item.get(key) or "{}")
+        except Exception:
+            item[key[:-5]] = {}
+    return item
+
+
+def _subtasks_of(todo_id: int):
+    return fetchall(
+        "SELECT title, is_completed FROM todo_subtasks WHERE todo_id = :id "
+        "ORDER BY sort_order ASC, id ASC", {"id": todo_id})
+
+
+def _needs_pending(user: dict, todo: dict) -> bool:
+    """Nhân viên (không phải admin/trưởng/phó phòng) sửa việc phòng ban
+    ở phòng bật duyệt. Phòng tắt duyệt (RD/NCUD) và việc cá nhân áp ngay."""
+    if todo.get("scope") != DEPARTMENT:
+        return False
+    if str(todo.get("is_dept_approved") or "0").strip() not in {"1", "true", "True"}:
+        return False  # việc mới chưa duyệt: sửa trực tiếp, duyệt tạo việc sau
+    if is_department_manager(user, todo.get("department")):
+        return False
+    return requires_department_approval(user, DEPARTMENT, todo.get("department"))
+
+
+def _store_pending(user: dict, todo: dict, payload: dict):
+    """Lưu yêu cầu chờ duyệt. Gửi sửa tiếp khi đang chờ: cập nhật payload,
+    giữ nguyên snapshot gốc để Không duyệt trả về đúng trạng thái ban đầu."""
+    _ensure_pending_table()
+    existing = _pending_for(todo["id"])
+    if existing:
+        merged = dict(existing.get("payload") or {})
+        merged.update(payload)
+        execute(
+            "UPDATE todo_pending_changes SET payload_json = :payload, "
+            "requested_by = :by, requested_name = :name, updated_at = CURRENT_TIMESTAMP "
+            "WHERE id = :id",
+            {"payload": json.dumps(merged, ensure_ascii=False), "by": user["user_code"],
+             "name": user["full_name"], "id": existing["id"]})
+        return existing["id"]
+    snapshot = {f: todo.get(f) for f in _PENDING_FIELDS}
+    snapshot["subtasks"] = [dict(x) for x in _subtasks_of(todo["id"])]
+    return insert("""
+        INSERT INTO todo_pending_changes
+            (todo_id, requested_by, requested_name, payload_json, snapshot_json)
+        VALUES (:todo_id, :by, :name, :payload, :snapshot)
+        RETURNING id
+    """, {"todo_id": todo["id"], "by": user["user_code"], "name": user["full_name"],
+          "payload": json.dumps(payload, ensure_ascii=False),
+          "snapshot": json.dumps(snapshot, ensure_ascii=False, default=str)})
+
+
+def _apply_payload(todo_id: int, payload: dict):
+    fields, params = [], {"todo_id": todo_id}
+    for f in _PENDING_FIELDS:
+        if f in payload:
+            fields.append(f"{f} = :{f}")
+            params[f] = payload[f]
+    if "status" in payload:
+        fields.append("completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)"
+                      if payload["status"] == "completed" else "completed_at = NULL")
+    if "scope" in payload or "department" in payload:
+        fields.append("is_dept_approved = 1")
+    if fields:
+        fields.append("updated_at = CURRENT_TIMESTAMP")
+        execute(f"UPDATE todos SET {', '.join(fields)} WHERE id = :todo_id", params)
+    if "subtasks" in payload:
+        execute("DELETE FROM todo_subtasks WHERE todo_id = :todo_id", {"todo_id": todo_id})
+        for idx, sub in enumerate(payload["subtasks"] or []):
+            execute("""
+                INSERT INTO todo_subtasks (todo_id, title, is_completed, sort_order)
+                VALUES (:todo_id, :title, :is_completed, :sort_order)
+            """, {"todo_id": todo_id, "title": sub.get("title", ""),
+                  "is_completed": sub.get("is_completed") or 0, "sort_order": idx})
+
+
+
 @router.get("")
 def get_todos(
     scope: str = Query("all", description="all, personal, department"),
@@ -121,9 +235,23 @@ def get_todos(
 
     rows = fetchall(query, params)
     result = []
+    _ensure_pending_table()
+    pending_map = {}
+    if rows:
+        for prow in fetchall(
+            "SELECT * FROM todo_pending_changes WHERE status = 'pending' AND todo_id IN :ids",
+            {"ids": tuple(r['id'] for r in rows)}):
+            item = dict(prow)
+            for key in ("payload_json", "snapshot_json"):
+                try:
+                    item[key[:-5]] = json.loads(item.get(key) or "{}")
+                except Exception:
+                    item[key[:-5]] = {}
+            pending_map[item['todo_id']] = item
 
     for row in rows:
         todo = dict(row)
+        todo["pending_change"] = pending_map.get(todo['id'])
         todo["permissions"] = permissions_for(user, todo)
         subtasks = fetchall(
             "SELECT * FROM todo_subtasks WHERE todo_id = :todo_id ORDER BY sort_order ASC, id ASC",
@@ -158,7 +286,11 @@ def get_todo_stats(
 
     pending = fetchone(f"SELECT COUNT(*) AS cnt FROM todos{status_where}status = 'todo'", params)["cnt"]
     in_progress = fetchone(f"SELECT COUNT(*) AS cnt FROM todos{status_where}status = 'in_progress'", params)["cnt"]
-    review = fetchone(f"SELECT COUNT(*) AS cnt FROM todos{status_where}status = 'review'", params)["cnt"]
+    _ensure_pending_table()
+    review = fetchone(
+        f"SELECT COUNT(*) AS cnt FROM todos{status_where}(status = 'review' OR EXISTS "
+        "(SELECT 1 FROM todo_pending_changes pc WHERE pc.todo_id = todos.id AND pc.status = 'pending'))",
+        params)["cnt"]
     completed = fetchone(f"SELECT COUNT(*) AS cnt FROM todos{status_where}status = 'completed'", params)["cnt"]
 
     import datetime
@@ -562,8 +694,8 @@ def update_todo(
         raise HTTPException(status_code=403, detail="Công việc cá nhân chỉ giao cho chính bạn")
 
     approval_required = requires_department_approval(user, new_scope, target_dept)
-    if data.status == "review" and not approval_required:
-        raise HTTPException(status_code=400, detail="Phòng ban này không áp dụng trạng thái Chờ duyệt")
+    if data.status == "review":
+        raise HTTPException(status_code=400, detail="Chờ duyệt không chọn trực tiếp — sửa/cập nhật/chuyển trạng thái sẽ tự vào Chờ duyệt")
     # Nhân viên bấm Hoàn thành ở phòng có duyệt -> việc vào Chờ duyệt,
     # trưởng/phó phòng duyệt mới sang Đã hoàn thành (giống PATCH status).
     status_to_set = data.status
@@ -576,6 +708,31 @@ def update_todo(
             raise HTTPException(status_code=400, detail="Nhân viên không tồn tại hoặc không còn làm việc")
         if not same_dept(emp.get("department"), target_dept):
             raise HTTPException(status_code=403, detail="Chỉ có thể giao việc cho nhân viên trong phòng ban đã chọn")
+
+    # Nhân viên sửa việc phòng bật duyệt -> chờ duyệt, chưa áp thay đổi.
+    if _needs_pending(user, dict(todo)):
+        raw = {
+            "title": data.title, "description": data.description, "scope": data.scope,
+            "department": (target_dept if new_scope == DEPARTMENT else data.department)
+                          if data.department is not None or new_scope != todo['scope'] else None,
+            "assignee_code": data.assignee_code, "assignee_name": data.assignee_name,
+            "status": data.status, "priority": data.priority,
+            "due_date": data.due_date, "start_date": data.start_date, "tags": data.tags,
+        }
+        payload = {k: v for k, v in raw.items()
+                   if v is not None and str(v) != str(todo.get(k) if todo.get(k) is not None else "")}
+        if data.subtasks is not None:
+            new_subs = [{"title": x.title, "is_completed": x.is_completed or 0} for x in data.subtasks]
+            old_subs = [{"title": x["title"], "is_completed": x["is_completed"] or 0}
+                        for x in _subtasks_of(todo_id)]
+            if new_subs != old_subs:
+                payload["subtasks"] = new_subs
+        if not payload:
+            return {"status": "success", "pending": False, "message": "Không có thay đổi"}
+        _store_pending(user, dict(todo), payload)
+        events.publish("todo_updated", {"id": todo_id, "status": todo['status'], "pending_change": True})
+        return {"status": "success", "pending": True,
+                "message": "Đã gửi chờ trưởng phòng duyệt — duyệt mới áp dụng, không duyệt giữ nguyên như cũ"}
 
     is_dept_approved = 0 if approval_required else 1
     scope_or_department_changed = new_scope != todo['scope'] or (new_scope == DEPARTMENT and not same_dept(target_dept, todo['department']))
@@ -666,8 +823,15 @@ def update_todo_status(
         raise HTTPException(status_code=400, detail="Trạng thái công việc không hợp lệ")
     if not can_change_status(user, dict(todo)):
         raise HTTPException(status_code=403, detail="Bạn không có quyền cập nhật trạng thái công việc này")
-    if data.status == "review" and not requires_department_approval(user, todo["scope"], todo["department"]):
-        raise HTTPException(status_code=400, detail="Phòng ban này không áp dụng trạng thái Chờ duyệt")
+    if data.status == "review":
+        raise HTTPException(status_code=400, detail="Chờ duyệt không chọn trực tiếp — chuyển trạng thái sẽ tự vào Chờ duyệt")
+    if _needs_pending(user, dict(todo)):
+        if data.status == todo["status"]:
+            return {"status": "success", "pending": False, "message": "Không có thay đổi"}
+        _store_pending(user, dict(todo), {"status": data.status})
+        events.publish("todo_updated", {"id": todo_id, "status": todo["status"], "pending_change": True})
+        return {"status": "success", "pending": True,
+                "message": "Đã gửi chờ trưởng phòng duyệt — duyệt mới chuyển trạng thái, không duyệt giữ nguyên như cũ"}
 
     # Nhân viên bấm Hoàn thành ở phòng có duyệt -> việc vào ô Chờ duyệt,
     # trưởng/phó phòng duyệt mới sang Đã hoàn thành.
@@ -705,6 +869,8 @@ def delete_todo(
     if not can_delete(user, dict(todo)):
         raise HTTPException(status_code=403, detail="Bạn không có quyền xóa công việc này")
 
+    _ensure_pending_table()
+    execute("DELETE FROM todo_pending_changes WHERE todo_id = :todo_id", {"todo_id": todo_id})
     execute("DELETE FROM todo_subtasks WHERE todo_id = :todo_id", {"todo_id": todo_id})
     execute("DELETE FROM todos WHERE id = :todo_id", {"todo_id": todo_id})
 
@@ -727,23 +893,83 @@ def approve_department_todo(
     x_user_dept: str = Header(None, alias="X-User-Dept"),
     x_user_token: str = Header(None, alias="X-User-Token")
 ):
+    """Duyệt: áp thay đổi nhân viên gửi (pending-change), hoặc kết luận
+    Hoàn thành cho việc status=review, hoặc duyệt việc phòng mới tạo."""
     user = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
     todo = fetchone("SELECT * FROM todos WHERE id = :todo_id", {"todo_id": todo_id})
     if not todo:
         raise HTTPException(status_code=404, detail="Không tìm thấy công việc")
-
     if todo['scope'] != DEPARTMENT:
         raise HTTPException(status_code=400, detail="Chỉ có thể duyệt công việc của phòng ban")
-    if not can_approve(user, dict(todo)):
+    pending = _pending_for(todo_id)
+    probe = dict(todo); probe["pending_change"] = pending
+    if not can_approve(user, probe):
         raise HTTPException(status_code=403, detail="Bạn không có quyền duyệt công việc này")
 
-    # 2. Cập nhật trạng thái
-    execute(
-        "UPDATE todos SET is_dept_approved = 1, updated_at = CURRENT_TIMESTAMP WHERE id = :todo_id",
-        {"todo_id": todo_id}
-    )
+    if pending:
+        _apply_payload(todo_id, pending.get("payload") or {})
+        execute(
+            "UPDATE todo_pending_changes SET status = 'approved', decided_by = :by, "
+            "decided_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
+            {"by": user["user_code"], "id": pending["id"]})
+        message = "Đã duyệt — thay đổi đã được áp dụng"
+    elif todo['status'] == 'review':
+        execute(
+            "UPDATE todos SET status = 'completed', is_dept_approved = 1, "
+            "completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP), "
+            "updated_at = CURRENT_TIMESTAMP WHERE id = :todo_id",
+            {"todo_id": todo_id})
+        message = "Đã duyệt hoàn thành công việc"
+    else:
+        execute(
+            "UPDATE todos SET is_dept_approved = 1, updated_at = CURRENT_TIMESTAMP WHERE id = :todo_id",
+            {"todo_id": todo_id})
+        message = "Đã phê duyệt công việc thành công"
 
-    # 3. Bắn event realtime (SSE) cho cả phòng ban biết để load lại bảng
     events.publish("todo_updated", {"id": todo_id, "status": todo['status']})
+    return {"status": "success", "message": message}
 
-    return {"status": "success", "message": "Đã phê duyệt công việc thành công"}
+
+@router.patch("/{todo_id}/reject")
+def reject_department_todo(
+    todo_id: int,
+    x_user_code: str = Header(None, alias="X-User-Code"),
+    x_user_role: str = Header(None, alias="X-User-Role"),
+    x_user_dept: str = Header(None, alias="X-User-Dept"),
+    x_user_token: str = Header(None, alias="X-User-Token")
+):
+    """Không duyệt: bỏ thay đổi nhân viên gửi, việc trở về đúng snapshot
+    trước khi sửa; việc chờ kết luận Hoàn thành trả về Đang xử lý;
+    việc phòng mới chưa duyệt bị hủy bỏ (xóa)."""
+    user = verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
+    todo = fetchone("SELECT * FROM todos WHERE id = :todo_id", {"todo_id": todo_id})
+    if not todo:
+        raise HTTPException(status_code=404, detail="Không tìm thấy công việc")
+    if todo['scope'] != DEPARTMENT:
+        raise HTTPException(status_code=400, detail="Chỉ có thể duyệt công việc của phòng ban")
+    pending = _pending_for(todo_id)
+    probe = dict(todo); probe["pending_change"] = pending
+    if not can_approve(user, probe):
+        raise HTTPException(status_code=403, detail="Bạn không có quyền duyệt công việc này")
+
+    if pending:
+        execute(
+            "UPDATE todo_pending_changes SET status = 'rejected', decided_by = :by, "
+            "decided_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
+            {"by": user["user_code"], "id": pending["id"]})
+        message = "Không duyệt — công việc giữ nguyên như cũ"
+    elif todo['status'] == 'review':
+        execute(
+            "UPDATE todos SET status = 'in_progress', completed_at = NULL, "
+            "updated_at = CURRENT_TIMESTAMP WHERE id = :todo_id",
+            {"todo_id": todo_id})
+        message = "Không duyệt hoàn thành — công việc trả về Đang xử lý"
+    else:
+        execute("DELETE FROM todo_subtasks WHERE todo_id = :todo_id", {"todo_id": todo_id})
+        execute("DELETE FROM todos WHERE id = :todo_id", {"todo_id": todo_id})
+        events.publish("todo_deleted", {"id": todo_id, "scope": todo["scope"],
+                                        "department": todo["department"]})
+        return {"status": "success", "message": "Không duyệt — công việc mới đã bị hủy bỏ"}
+
+    events.publish("todo_updated", {"id": todo_id, "status": todo['status']})
+    return {"status": "success", "message": message}

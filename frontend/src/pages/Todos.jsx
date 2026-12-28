@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import { 
   getTodos, getTodoStats, createTodo, updateTodo, updateTodoStatus, 
-  deleteTodo, getTodoAssignees, getDepartments, approveTodo,
+  deleteTodo, getTodoAssignees, getDepartments, approveTodo, rejectTodo,
   getTodoComments, addTodoComment, getTodoAttachments,
   uploadTodoAttachment, addTodoUrl, deleteTodoAttachment,
   exportTodosReport, downloadTodoAttachment, eventStreamUrl,
@@ -136,13 +136,43 @@ export default function Todos() {
     return todo.scope === 'department' && Number(todo.is_dept_approved) === 0
   }
 
+  const isAwaitingDecision = (todo) => isPendingApproval(todo) || todo.status === 'review' || !!todo.pending_change
+
+  const pendingSummary = (todo) => {
+    const payload = todo.pending_change?.payload || {}
+    const labels = { title: 'Tiêu đề', description: 'Mô tả', scope: 'Phạm vi', department: 'Phòng ban',
+      assignee_code: 'Người nhận', assignee_name: 'Người nhận', status: 'Trạng thái',
+      priority: 'Ưu tiên', due_date: 'Hạn chót', start_date: 'Ngày bắt đầu', tags: 'Tags', subtasks: 'Việc nhỏ' }
+    const statusLabels = { todo: 'Cần làm', in_progress: 'Đang xử lý', completed: 'Hoàn thành', cancelled: 'Hủy' }
+    return Object.entries(payload).map(([key, value]) => {
+      const shown = key === 'status' ? (statusLabels[value] || value)
+        : key === 'subtasks' ? `${(value || []).length} việc nhỏ`
+        : String(value ?? '')
+      return `${labels[key] || key}: ${shown}`
+    })
+  }
+
   const handleApproveTodo = async (todoId) => {
-    if (!window.confirm('Bạn có chắc chắn muốn phê duyệt công việc phòng ban này?')) return
+    if (!window.confirm('Duyệt áp dụng thay đổi này?')) return
     try {
-      await approveTodo(todoId)
+      const res = await approveTodo(todoId)
+      alert(res.data?.message || 'Đã duyệt')
+      setViewingTodo(null)
       fetchData()
     } catch (err) {
-      alert(err.response?.data?.detail || 'Không thể phê duyệt công việc')
+      alert(err.response?.data?.detail || 'Không thể duyệt công việc')
+    }
+  }
+
+  const handleRejectTodo = async (todoId) => {
+    if (!window.confirm('Không duyệt? Mọi sửa/cập nhật/chuyển trạng thái sẽ bị trả về như cũ.')) return
+    try {
+      const res = await rejectTodo(todoId)
+      alert(res.data?.message || 'Không duyệt')
+      setViewingTodo(null)
+      fetchData()
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Không thể xử lý công việc')
     }
   }
 
@@ -298,8 +328,10 @@ export default function Todos() {
     }
 
     try {
-      if (editingTodo) { await updateTodo(editingTodo.id, payload) } 
-      else { await createTodo(payload) }
+      let res
+      if (editingTodo) { res = await updateTodo(editingTodo.id, payload) }
+      else { res = await createTodo(payload) }
+      if (res?.data?.pending) alert(res.data.message)
       setShowModal(false)
       fetchData()
     } catch (err) {
@@ -309,7 +341,8 @@ export default function Todos() {
 
   const handleStatusChange = async (todoId, newStatus) => {
     try {
-      await updateTodoStatus(todoId, newStatus)
+      const res = await updateTodoStatus(todoId, newStatus)
+      if (res?.data?.pending) alert(res.data.message)
       fetchData()
     } catch (err) {
       alert(err.response?.data?.detail || 'Không thể cập nhật trạng thái công việc')
@@ -409,7 +442,13 @@ export default function Todos() {
       const payload = next
         .filter(s => (s.title || '').trim())
         .map(s => ({ title: (s.title || '').trim(), is_completed: s.is_completed ? 1 : 0 }))
-      await updateTodo(viewingTodo.id, { subtasks: payload })
+      const res = await updateTodo(viewingTodo.id, { subtasks: payload })
+      if (res?.data?.pending) {
+        alert(res.data.message)
+        setDetailSubtasks(prev)
+        fetchData()
+        return
+      }
       const done = next.filter(s => s.is_completed).length
       setViewingTodo(p => p ? {
         ...p,
@@ -632,7 +671,7 @@ export default function Todos() {
       ? baseCols : baseCols.filter(col => col.id !== 'review')
   }, [showReviewColumn])
   const columnIdForTodo = (todo) => {
-    if (todo.status === 'review' || isPendingApproval(todo)) {
+    if (todo.status === 'review' || isPendingApproval(todo) || todo.pending_change) {
       return showReviewColumn ? 'review' : 'todo'
     }
     return todo.status
@@ -878,24 +917,33 @@ export default function Todos() {
                             <span className={`badge-priority priority-${todo.priority}`}>
                               {todo.priority === 'urgent' ? 'Khẩn cấp' : todo.priority === 'high' ? 'Cao' : todo.priority === 'medium' ? 'Trung bình' : 'Thấp'}
                             </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <div className="todo-card-actions" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                               <span className="badge-scope">
                                 {todo.scope === 'department' ? <Building size={10} /> : <User size={10} />}
                                 {todo.scope === 'department' ? todo.department || 'Phòng ban' : 'Cá nhân'}
                               </span>
-                              {isPendingApproval(todo) && (
-                                <span className="badge-pending">
+                              {isAwaitingDecision(todo) && (
+                                <span className="badge-pending" title={pendingSummary(todo).join(' · ')}>
                                   <Clock size={10} /> Chờ duyệt
                                 </span>
                               )}
                               {todo.permissions?.can_approve && (
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); handleApproveTodo(todo.id); }}
-                                  className="todo-approve-btn"
-                                  title="Phê duyệt công việc phòng ban"
-                                >
-                                  <CheckCircle2 size={13} /> Phê duyệt
-                                </button>
+                                <>
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); handleApproveTodo(todo.id); }}
+                                    className="todo-approve-btn"
+                                    title="Duyệt áp dụng thay đổi"
+                                  >
+                                    <CheckCircle2 size={13} /> Duyệt
+                                  </button>
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); handleRejectTodo(todo.id); }}
+                                    className="todo-reject-btn"
+                                    title="Không duyệt — trả về như cũ"
+                                  >
+                                    <X size={13} /> Không duyệt
+                                  </button>
+                                </>
                               )}
                               {todo.permissions?.can_edit ? (
                                 <button onClick={(e) => { e.stopPropagation(); openEditModal(todo); }} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '2px' }} title="Chỉnh sửa">
@@ -929,17 +977,16 @@ export default function Todos() {
 
                           <div style={{ marginTop: '4px' }} onClick={(e) => e.stopPropagation()}>
                             <select
-                              value={todo.status}
+                              value={todo.status === 'review' ? 'in_progress' : todo.status}
                               onChange={(e) => {
                                 if (todo.permissions?.can_change_status) handleStatusChange(todo.id, e.target.value)
                               }}
                               className={`form-control status-${todo.status}`}
-                              disabled={!todo.permissions?.can_change_status}
-                              title={!todo.permissions?.can_change_status ? 'Chỉ xem, không có quyền thay đổi' : ''}
+                              disabled={!todo.permissions?.can_change_status || todo.status === 'review'}
+                              title={todo.status === 'review' ? 'Đang chờ trưởng phòng duyệt' : (!todo.permissions?.can_change_status ? 'Chỉ xem, không có quyền thay đổi' : '')}
                             >
                               <option value="todo">Cần làm</option>
                               <option value="in_progress">Đang xử lý</option>
-                              {todo.status === 'review' && <option value="review" disabled>Chờ duyệt</option>}
                               <option value="completed">Hoàn thành</option>
                               <option value="cancelled">Hủy</option>
                             </select>
@@ -990,20 +1037,39 @@ export default function Todos() {
                     <span className="todo-meta-item"><Calendar size={15}/> <strong>Bắt đầu:</strong> {viewingTodo.start_date ? formatDate(viewingTodo.start_date) : '—'}</span><span className="todo-meta-item"><Calendar size={15}/> <strong>Hạn:</strong> {viewingTodo.due_date ? formatDate(viewingTodo.due_date) : 'Không có hạn'}</span>
                     {viewingTodo.completed_at && <span className="todo-meta-item todo-detail-completion"><CheckCircle2 size={15}/> <strong>Hoàn thành:</strong> {formatDate(String(viewingTodo.completed_at).replace('T', ' '))}{getCompletionTiming(viewingTodo.due_date, viewingTodo.completed_at) && <span className={`completion-timing-badge ${completionTimingClass(getCompletionTiming(viewingTodo.due_date, viewingTodo.completed_at))}`}>{getCompletionTiming(viewingTodo.due_date, viewingTodo.completed_at)}</span>}</span>}
                     <span className={`badge-scope`}><Building size={12}/> {viewingTodo.department || 'Cá nhân'}</span>
-                    {isPendingApproval(viewingTodo) && (
+                    {isAwaitingDecision(viewingTodo) && (
                       <span className="badge-pending"><Clock size={12}/> Chờ trưởng phòng duyệt</span>
                     )}
                     {viewingTodo.permissions?.can_approve && (
-                      <button
-                        className="todo-approve-btn"
-                        onClick={() => handleApproveTodo(viewingTodo.id)}
-                        style={{ marginLeft: 'auto' }}
-                      >
-                        <CheckCircle2 size={14}/> Phê duyệt
-                      </button>
+                      <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6 }}>
+                        <button
+                          className="todo-approve-btn"
+                          onClick={() => handleApproveTodo(viewingTodo.id)}
+                        >
+                          <CheckCircle2 size={14}/> Duyệt
+                        </button>
+                        <button
+                          className="todo-reject-btn"
+                          onClick={() => handleRejectTodo(viewingTodo.id)}
+                        >
+                          <X size={14}/> Không duyệt
+                        </button>
+                      </span>
                     )}
                   </div>
                 </div>
+
+                {viewingTodo.pending_change && (
+                  <div className="todo-detail-section todo-pending-box">
+                    <h3><Clock size={16}/> Thay đổi chờ duyệt</h3>
+                    <div className="todo-desc-text">
+                      {viewingTodo.pending_change.requested_name || viewingTodo.pending_change.requested_by} gửi sửa — duyệt mới áp dụng, không duyệt giữ nguyên như cũ:
+                      <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                        {pendingSummary(viewingTodo).map((line, i) => <li key={i}>{line}</li>)}
+                      </ul>
+                    </div>
+                  </div>
+                )}
 
                 <div className="todo-detail-section">
                   <h3><ListTodo size={16}/> Mô tả công việc</h3>

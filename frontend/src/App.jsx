@@ -49,6 +49,7 @@ const WorkflowTemplates = lazyWithRetry(() => import('./pages/WorkflowTemplates'
 const SalarySlip = lazyWithRetry(() => import('./pages/SalarySlip'))
 const SalarySlipAdmin = lazyWithRetry(() => import('./pages/SalarySlipAdmin'))
 const Documents = lazyWithRetry(() => import('./pages/Documents'))
+const ScanDocuments = lazyWithRetry(() => import('./pages/ScanDocuments'))
 const Profile = lazyWithRetry(() => import('./pages/Profile'))
 const Todos = lazyWithRetry(() => import('./pages/Todos'))
 const HelpPage = lazyWithRetry(() => import('./pages/HelpPage'))
@@ -278,6 +279,7 @@ export default function App() {
         <Route path="salary-slip" element={<SalarySlip />} />
         <Route path="salary-slip-admin" element={<AdminRoute requiredModule="salary-admin"><SalarySlipAdmin /></AdminRoute>} />
         <Route path="documents" element={<Documents />} />
+        <Route path="scan-documents" element={<ScanDocuments />} />
         <Route path="profile" element={<Profile />} />
         <Route path="devices" element={<AdminRoute><Devices /></AdminRoute>} />
         <Route path="permissions" element={<StrictAdminRoute><Navigate to="/admin/settings?tab=permissions" replace /></StrictAdminRoute>} />

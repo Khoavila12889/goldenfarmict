@@ -101,9 +101,22 @@
   cursor: pointer;
 }
 .gps-tab.active {
-  background: linear-gradient(135deg, #0a5b35, #1e7a85);
+  background: linear-gradient(135deg, #0a5b35, #084729);
   color: #fff;
   border-color: transparent;
+  box-shadow: 0 6px 14px rgba(10, 91, 53, 0.24);
+}
+.gps-tab { min-height: 42px; }
+.gps-tab:focus-visible, .gps-icon-btn:focus-visible, .gps-office-chip:focus-visible {
+  outline: 3px solid rgba(126, 217, 87, 0.65);
+  outline-offset: 2px;
+}
+
+/* Khuôn mặt ưu tiên lên trên; bản đồ + văn phòng là phần hỗ trợ bên dưới. */
+.gps-home-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
 }
 .gps-badge {
   background: #ef4444;
@@ -136,12 +149,16 @@
 .gps-map-wrap {
   position: relative;
   width: 100%;
-  height: 430px;
+  height: 340px;
 }
-@media (max-width: 768px) {
-  .gps-map-wrap {
-    height: 290px;
-  }
+@media (max-width: 767px) {
+  .gps-page { padding: 10px 8px 18px; }
+  .gps-header { margin-bottom: 10px; }
+  .gps-title { font-size: 19px; }
+  .gps-tabs { margin-bottom: 12px; padding-left: 2px; }
+  .gps-home-stack { gap: 12px; }
+  .gps-map-wrap { height: 230px; }
+  .gps-control-card { padding: 14px; }
 }
 .gps-map-canvas {
   width: 100%;
@@ -320,7 +337,7 @@
   font-size: 13px;
 }
 .gps-primary-btn.is-checkin {
-  background: linear-gradient(135deg, #0a5b35, #1e7a85);
+  background: linear-gradient(135deg, #0a5b35, #084729);
 }
 .gps-primary-btn.is-checkout {
   background: linear-gradient(135deg, #ef4444, #dc2626);
@@ -581,7 +598,7 @@
   gap: 14px;
   padding: 16px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #0a5b35, #1e7a85);
+  background: linear-gradient(135deg, #0a5b35, #084729);
   color: #fff;
   margin-bottom: 18px;
 }
@@ -861,4 +878,14 @@
   color: #065f46;
   font-size: 14px;
   text-align: center;
+}
+
+/* Tabs riêng của module chấm công: Khuôn mặt · Chấm công GPS · Cập nhật GPS ·
+   Lịch sử · Nghỉ phép · Thông báo · Hồ sơ & GPS · Cài đặt lấy mẫu (admin). */
+.gps-module-tabs { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.gps-module-tabs::-webkit-scrollbar { display: none; }
+@media (max-width: 767px) {
+  .gps-page { padding-top: 6px; }
+  .gps-module-tabs { margin-bottom: 2px; padding-bottom: 2px; }
+  .gps-module-tabs .gps-tab { min-height: 40px; padding: 8px 12px; }
 }

@@ -16,7 +16,9 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response
+from ..core.studio_inventory import compare_inventory
+from ..core.studio_secretary import SECRETARY, workload
 
 from ..core.auth import verify_session
 from ..core.db import fetchall, fetchone, fetchone_commit, execute
@@ -25,6 +27,7 @@ router = APIRouter(prefix="/api/ai-business-studio", tags=["ai-business-studio"]
 
 AGENTS = [
     {"id": "ceo-orchestrator", "name": "CEO Orchestrator", "dept": "Ban điều hành", "output": "Phân việc, gate phê duyệt, báo cáo ngày", "skills": ["business-reporting", "deal-follow-up"]},
+    {"id": "executive-secretary", "name": "Thư ký điều hành", "dept": "Ban điều hành", "output": "Ghi nhận vấn đề, rà hạn và soạn nháp nhắc tiến độ theo phòng ban", "skills": ["business-reporting"]},
     {"id": "business-analyst", "name": "Business Analyst", "dept": "Ban điều hành", "output": "KPI doanh số/kênh/khách, bất thường", "skills": ["business-reporting", "inventory-analysis"]},
     {"id": "sales-manager", "name": "Sales Manager", "dept": "Kinh doanh", "output": "Phân loại lead, giao phụ trách, pipeline", "skills": ["lead-qualification", "customer-profiling"]},
     {"id": "lead-hunter", "name": "Lead Hunter", "dept": "Kinh doanh", "output": "Lead có nguồn + lý do phù hợp", "skills": ["customer-profiling", "lead-qualification"]},
@@ -197,6 +200,12 @@ AGENT_DETAILS = {
            "permission": "Read/Analyze/Draft/Recommend. Giá, chiết khấu, tồn/giao, thanh toán, gửi tin: cần anh duyệt."}
  for a in AGENTS}
 
+AGENT_DETAILS[SECRETARY].update(
+    inputs="Công việc phòng ban và Agent Todo đang mở, loại trừ việc thử và việc cá nhân.",
+    process="Nhóm theo phòng ban, rà hạn theo giờ Việt Nam, ưu tiên vướng mắc và việc đến hạn trong hai ngày tới.",
+    criteria="Phân biệt việc thiếu hạn với việc trễ. Giữ nguyên trạng thái việc gốc.",
+    example="Ghi nhận chậm giao vật tư và chuẩn bị lời nhắc cho bộ phận Vận hành.",
+    permission="Admin ghi nhận, xác nhận xử lý và duyệt nháp. Không tự gửi tin.")
 MANUAL_FIELDS = ["objective", "when_to_use", "inputs", "process", "output",
                  "criteria", "example", "permission"]
 MANUAL_LABELS = {"objective": "Mục tiêu", "when_to_use": "Khi nào dùng",
@@ -822,6 +831,26 @@ def _dossier(scenario, ev):
     }
 
 
+@router.get("/inventory-plan")
+def inventory_plan(response: Response, user: dict = Depends(_require_admin)):
+    """Compare the uploaded December targets with current ITG warehouse balances."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        with open("/app/storage/studio-private/plan-2026-12.json", encoding="utf-8") as source:
+            targets = json.load(source)
+    except (OSError, ValueError):
+        raise HTTPException(503, "Chưa đọc được kế hoạch tồn tháng 12/2026")
+    items = []
+    for offset in range(0, len(targets), 50):
+        codes = [row["code"] for row in targets[offset:offset+50]]
+        batch = _inventory(codes)
+        if not batch.get("success") or not isinstance(batch.get("items"), list):
+            raise HTTPException(502, "ITG chưa trả đủ dữ liệu kho. Vui lòng thử lại.")
+        items.extend(row for row in batch["items"] if row.get("ma_vt") in codes)
+    return {"month": "2026-12", "read_at": datetime.now(timezone.utc).isoformat(),
+            "rows": compare_inventory(targets, items, SELLABLE_KHO)}
+
+
 @router.get("/overview")
 def overview(user: dict = Depends(_require_admin)):
     ev = _evidence()
@@ -1314,6 +1343,30 @@ def _seed_tasks(user):
             _task_log(r["id"], "system", "seed", "Nạp từ việc thật ITG/CRM: " + str(c.get("id", "")))
 
 
+@router.get("/secretary")
+def secretary_report(response: Response, user: dict = Depends(_require_admin)):
+    _ensure_tasks()
+    response.headers["Cache-Control"] = "private, no-store"
+    return {**workload(user), "departments": [d["name"] for d in _departments_real()]}
+
+
+@router.post("/secretary/{task_id}/resolve")
+def resolve_issue(task_id: int, payload: dict = Body({}), user: dict = Depends(_require_admin)):
+    note = str(payload.get("note") or "").strip()[:500]
+    if not note:
+        raise HTTPException(400, "Cần ghi cách xử lý")
+    actor = user["user_code"]
+    result = fetchone_commit("""UPDATE ai_agent_tasks SET status='done', updated_at=NOW(),
+        decided_by=:actor, decision_note=:note WHERE id=:id AND source='secretary'
+        AND agent_id=:agent AND status='todo' AND locked_by='' RETURNING id""",
+        {"actor": actor, "note": note, "id": task_id, "agent": SECRETARY})
+    if not result:
+        raise HTTPException(409, "Việc đã thay đổi hoặc đang được xử lý. Kiểm tra trong Agent Todo.")
+    _task_log(task_id, actor, "resolution", note)
+    _audit(user, "secretary_resolve", f"#{task_id}")
+    return {"success": True}
+
+
 @router.get("/agent-tasks/meta")
 def agent_tasks_meta(user: dict = Depends(_require_admin)):
     _ensure_tasks()
@@ -1356,18 +1409,27 @@ def agent_tasks_create(payload: dict = Body({}), user: dict = Depends(_require_a
     dept = str(payload.get("department") or "").strip()[:80]
     agent_id = str(payload.get("agent_id") or "").strip() or DEPT_AGENT.get(dept, "ceo-orchestrator")
     agent = _agent_by_id(agent_id)
+    issue = agent_id == SECRETARY and payload.get("source") == "secretary"
+    if issue:
+        if dept not in {d["name"] for d in _departments_real()}:
+            raise HTTPException(400, "Chọn phòng ban hiện có")
+        try:
+            datetime.strptime(str(payload.get("due_date", "")), "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(400, "Cần ngày nhắc hợp lệ")
     priority = payload.get("priority") if payload.get("priority") in ("high", "medium", "low") else "medium"
     goal = {}
     if payload.get("goal_id"):
         goal = fetchone("SELECT id,title FROM ai_agent_goals WHERE id=:i AND active",
                         {"i": int(payload["goal_id"])}) or {}
     r = fetchone_commit("""INSERT INTO ai_agent_tasks(title,description,department,agent_id,agent_name,
-        priority,status,due_date,created_by,goal_id,goal_title,kpi_note)
-        VALUES(:t,:d,:dept,:aid,:an,:p,'todo',:due,:cb,:gid,:gt,:kpi) RETURNING *""",
+        priority,status,due_date,created_by,goal_id,goal_title,kpi_note,source)
+        VALUES(:t,:d,:dept,:aid,:an,:p,'todo',:due,:cb,:gid,:gt,:kpi,:source) RETURNING *""",
         {"t": title[:300], "d": str(payload.get("description") or "")[:2000], "dept": dept,
          "aid": agent["id"], "an": agent["name"], "p": priority,
          "due": str(payload.get("due_date") or "")[:10], "cb": user.get("user_code", ""),
          "gid": goal.get("id"), "gt": goal.get("title", ""),
+         "source": "secretary" if issue else "manual",
          "kpi": str(payload.get("kpi_note") or "")[:300]})
     task = _task_row(r)
     _task_log(task["id"], user.get("user_code", "admin"), "create",
@@ -1493,25 +1555,33 @@ def agent_tasks_run(task_id: int, user: dict = Depends(_require_admin)):
     _task_log(task_id, agent["name"], "run_start", "Nhận việc (khóa nguyên tử), đọc dữ liệu ITG/CRM/kho được cấp (read-only)")
     text = (task["title"] + " " + task.get("description", "")).lower()
     sensitive = any(k in text for k in SENSITIVE)
-    ev = _evidence()
-    facts = [
-        (f"Mục tiêu/KPI gắn việc: {task.get('goal_title')}" + (f" · {task.get('kpi_note')}" if task.get("kpi_note") else "")
-         if task.get("goal_title") else "Việc chưa gắn mục tiêu/KPI — nên gắn mục tiêu để đo kết quả sau duyệt."),
-        f"ITG thật: {ev.get('orders')} đơn, {ev.get('customers')} khách, doanh thu toàn kỳ {_fmt_money(ev.get('revenue'))}, 30 ngày {_fmt_money(ev.get('revenue_30d'))} (nguồn ITG ph96 đọc trực tiếp, đơn mới nhất {_dmy(ev.get('latest_order_date'))}, lập lúc {ev.get('generated_at')}).",
-        "Manual skill áp dụng: " + "; ".join(
-            f"{_manual('skill', sid).get('name')} v{_manual('skill', sid).get('version')}: {_manual('skill', sid).get('objective','')}"
-            for sid in agent.get("skills", [])) + ".",
-        f"Đơn chưa xuất: {ev.get('unshipped_orders')} đơn, giá trị {_fmt_money(ev.get('unshipped_revenue'))}.",
-        f"CRM thật: {ev.get('crm_customers')} khách, {ev.get('crm_open_tasks')} việc đang mở.",
-        "Tồn kho: đọc ITG cdvt13 theo kho/lô khi có mã sản phẩm cụ thể; thiếu mã ghi [CẦN DỮ LIỆU].",
-    ]
-    proposal = (
-        f"{agent['name']} ({task.get('department') or agent.get('dept','')}) đề xuất xử lý việc "
-        f"\"{task['title']}\" theo đầu ra chuẩn: {agent.get('output','')}. "
-        + ("Việc có yếu tố nhạy cảm (giá/thanh toán/gửi tin/tồn/giao hàng): chỉ soạn nháp và trình anh duyệt, chưa thực hiện ra ngoài."
-           if sensitive else
-           "Việc nội bộ: hoàn thành phân tích/nháp trong phạm vi Read/Analyze/Draft/Recommend, không gửi khách, không giao dịch.")
-        + " Thiếu dữ kiện cụ thể (khách/sản phẩm/số lượng) ghi [CẦN DỮ LIỆU], không tự bịa.")
+    if agent["id"] == SECRETARY:
+        sensitive = True
+        facts = [f"Việc #{task_id} · {task['department']} · hạn {task['due_date'] or 'chưa xác định'}",
+                 task.get("description") or "Chưa có mô tả bổ sung."]
+        proposal = (f"Nháp nhắc {task['department'] or 'bộ phận phụ trách'}: Vui lòng cập nhật tiến độ "
+                    f"“{task['title']}”, nêu vướng mắc, người xử lý và ngày dự kiến hoàn tất. "
+                    "Chưa gửi thông báo.")
+    else:
+        ev = _evidence()
+        facts = [
+            (f"Mục tiêu/KPI gắn việc: {task.get('goal_title')}" + (f" · {task.get('kpi_note')}" if task.get("kpi_note") else "")
+             if task.get("goal_title") else "Việc chưa gắn mục tiêu/KPI — nên gắn mục tiêu để đo kết quả sau duyệt."),
+            f"ITG thật: {ev.get('orders')} đơn, {ev.get('customers')} khách, doanh thu toàn kỳ {_fmt_money(ev.get('revenue'))}, 30 ngày {_fmt_money(ev.get('revenue_30d'))} (nguồn ITG ph96 đọc trực tiếp, đơn mới nhất {_dmy(ev.get('latest_order_date'))}, lập lúc {ev.get('generated_at')}).",
+            "Manual skill áp dụng: " + "; ".join(
+                f"{_manual('skill', sid).get('name')} v{_manual('skill', sid).get('version')}: {_manual('skill', sid).get('objective','')}"
+                for sid in agent.get("skills", [])) + ".",
+            f"Đơn chưa xuất: {ev.get('unshipped_orders')} đơn, giá trị {_fmt_money(ev.get('unshipped_revenue'))}.",
+            f"CRM thật: {ev.get('crm_customers')} khách, {ev.get('crm_open_tasks')} việc đang mở.",
+            "Tồn kho: đọc ITG cdvt13 theo kho/lô khi có mã sản phẩm cụ thể; thiếu mã ghi [CẦN DỮ LIỆU].",
+        ]
+        proposal = (
+            f"{agent['name']} ({task.get('department') or agent.get('dept','')}) đề xuất xử lý việc "
+            f"\"{task['title']}\" theo đầu ra chuẩn: {agent.get('output','')}. "
+            + ("Việc có yếu tố nhạy cảm (giá/thanh toán/gửi tin/tồn/giao hàng): chỉ soạn nháp và trình anh duyệt, chưa thực hiện ra ngoài."
+               if sensitive else
+               "Việc nội bộ: hoàn thành phân tích/nháp trong phạm vi Read/Analyze/Draft/Recommend, không gửi khách, không giao dịch.")
+            + " Thiếu dữ kiện cụ thể (khách/sản phẩm/số lượng) ghi [CẦN DỮ LIỆU], không tự bịa.")
     dossier = {
         "context": f"Việc: {task['title']}. Phòng ban: {task.get('department') or agent.get('dept','')}. Agent: {agent['name']}.",
         "facts": facts,
@@ -1525,6 +1595,9 @@ def agent_tasks_run(task_id: int, user: dict = Depends(_require_admin)):
         "approval_required": sensitive,
         "sent_to_customer": False, "transaction_executed": False,
     }
+    if agent["id"] == SECRETARY:
+        dossier["risks"] = ["Đối chiếu tiến độ mới nhất với phòng ban trước khi nhắc."]
+        dossier["recommendation"] = "Chỉ duyệt nháp nội bộ. Không tự gửi tin hoặc cập nhật việc phòng ban."
     new_status = "cho_duyet" if sensitive else "done"
     execute("""UPDATE ai_agent_tasks SET status=:st, proposal=:p, dossier_json=:dj,
         approval_required=:ar, locked_by='', locked_at=NULL, lock_expires_at=NULL,

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Cog, Download, Play } from 'lucide-react'
+import { Cog } from 'lucide-react'
 import { apiUrl, getDesktopGate } from '../services/api'
 import { APP_VERSION } from '../version'
 import logo from '../assets/logo.webp'
@@ -25,6 +25,32 @@ export function isDesktopPc() {
   } catch {
     return false
   }
+}
+
+
+// Icon CH Play (Google Play) vẽ SVG inline: tam giác 4 màu nhận diện.
+function GooglePlayIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <polygon fill="#00d2ff" points="4,2.5 12.5,12 4,21.5"/>
+      <polygon fill="#00f076" points="4,2.5 19.5,9 12.5,12"/>
+      <polygon fill="#ff3a44" points="4,21.5 12.5,12 19.5,15"/>
+      <polygon fill="#ffe900" points="12.5,12 19.5,9 21.5,12 19.5,15"/>
+    </svg>
+  )
+}
+
+// Icon Safari vẽ SVG inline: vòng tròn xanh + kim la bàn đỏ/trắng.
+function SafariIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="10" fill="#1b9bf0"/>
+      <circle cx="12" cy="12" r="8.6" fill="#ffffff"/>
+      <path fill="#ff3b30" d="m15.9 8.1-2.1 5.7-5.7 2.1 2.1-5.7z"/>
+      <path fill="#c7d3de" d="m8.1 15.9 5.7-2.1-2.1 5.7z" transform="rotate(180 12 12)"/>
+      <circle cx="12" cy="12" r="1" fill="#ffffff"/>
+    </svg>
+  )
 }
 
 const CACHE_KEY = 'gf_desktop_gate_enabled'
@@ -204,12 +230,11 @@ export default function DesktopGate({ children }) {
         <h1 style={styles.title}>Lỗi tải trang – Đang chờ kết nối lại...</h1>
         <p style={styles.text}>
           Phiên bản máy tính hiện đang bị gián đoạn kết nối và đang được bảo trì.
-          Trong lúc chờ hệ thống tự động tải lại, anh/chị vui lòng truy cập trên
-          điện thoại (Android hoặc iOS) để tiếp tục làm việc bình thường.
+          Anh/chị vui lòng tải ứng dụng trên điện thoại Android hoặc iOS.
         </p>
         <div style={styles.actions}>
           <a href={apkUrl} style={styles.button}>
-            <Download size={20} aria-hidden="true" /> {apkLabel}
+            <GooglePlayIcon /> {apkLabel}
           </a>
           <a
             href="/videos/huong-dan-ios-9x16.mp4"
@@ -217,13 +242,9 @@ export default function DesktopGate({ children }) {
             rel="noopener noreferrer"
             style={styles.secondaryButton}
           >
-            <Play size={20} aria-hidden="true" /> Hướng dẫn cài trên iPhone (iOS)
+            <SafariIcon /> Hướng dẫn cài trên iPhone (iOS)
           </a>
         </div>
-        <a href={apkUrl} style={styles.link}>{apkUrl}</a>
-        <p style={styles.note}>
-          📱 Hệ thống trên Mobile (Android / iOS) không bị ảnh hưởng và đang hoạt động ổn định.
-        </p>
       </main>
     </div>
   )
@@ -318,21 +339,6 @@ const styles = {
     fontWeight: 750,
     textDecoration: 'none',
     boxSizing: 'border-box',
-  },
-  link: {
-    display: 'block',
-    marginTop: 14,
-    fontSize: 14.5,
-    fontWeight: 600,
-    color: '#0a5b35',
-    wordBreak: 'break-all',
-  },
-  note: {
-    margin: '20px auto 0',
-    maxWidth: 500,
-    fontSize: 14,
-    lineHeight: 1.55,
-    color: '#64748b',
   },
   loading: {
     margin: 0,

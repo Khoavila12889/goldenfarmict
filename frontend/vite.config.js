@@ -16,6 +16,13 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    // WebView cu (may Vivo moi trang man 28/12/2026): ha target de esbuild
+    // bien doi ?. / ?? / gan logic... Chrome 78+ chay duoc; API moi hon
+    // (Object.hasOwn...) da polyfill o boot guard trong index.html.
+    build: {
+      target: ['chrome78', 'safari14'],
+      cssTarget: ['chrome78', 'safari14'],
+    },
     server: {
       host: '0.0.0.0',
       port: 5173,

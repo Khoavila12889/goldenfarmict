@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, Monitor, Key, Ticket, CheckCircle, 
   Settings, Calendar, Receipt, Folder, Shield, Menu, X, User, 
   Lock, Eye, EyeOff, CheckSquare, HelpCircle, Activity, MessageSquare,
-  CalendarOff, Bot, PenTool, SlidersHorizontal, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical, Smartphone, MapPin,
+  CalendarOff, Bot, PenTool, SlidersHorizontal, Printer, FileSpreadsheet, Archive, ShoppingCart, Mail, BarChart3, BellRing, ClipboardCheck, FlaskConical, Smartphone, MapPin, ScanLine,
 } from 'lucide-react'
 import PhosphorDuotoneIcon from './PhosphorDuotoneIcon'
 import { changePassword, getProfile, getChatRooms, getPendingIncomingCall, markChatPresenceOffline, apiUrl } from '../services/api'
@@ -14,10 +14,13 @@ import { reportDevice } from '../services/deviceReport'
 import { checkNativeUpdate, snoozeNativeUpdate, installNativeUpdate, installDownloadedApk, openInstallPermissionSettings } from '../services/appUpdate'
 import { initGpsBackgroundServices, stopAllGpsBackgroundServices } from '../services/gpsTracking'
 import { isGpsPlatformAllowed } from '../services/platform'
-import FeedbackBot from './FeedbackBot'
+import { isDesktopPc } from './DesktopGate'
+import assistantGif from '../assets/farm-ai.gif?inline'
+import assistantStill from '../assets/farm-ai.png?inline'
 import { driver } from 'driver.js'
 import 'driver.js/dist/driver.css'
 import BrandLogo from './BrandLogo'
+import FaceTemplatePrompt from './FaceTemplatePrompt'
 import { isWelcomeTourPending, markWelcomeTourSeen, WELCOME_TOUR_AUTO_DISMISS_MS } from '../utils/welcomeTour'
 
 const iconMap = {
@@ -35,6 +38,7 @@ const iconMap = {
   bookings: Calendar,
   nghiphep: CalendarOff,
   documents: Folder,
+  scanDocuments: ScanLine,
   salary: Receipt,
   salaryAdmin: Receipt,
   profile: User,
@@ -77,6 +81,7 @@ const allNavItems = [
   { path: '/bookings', label: 'Lịch(Booking)', icon: 'bookings', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/nghiphep', label: 'Nghỉ phép', icon: 'nghiphep', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/documents', label: 'Tài liệu', icon: 'documents', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/scan-documents', label: 'Scan tài liệu', icon: 'scanDocuments', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/tools/drawio', label: 'Vẽ sơ đồ', icon: 'drawioTools', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/formulas/print', label: '🏭 In công thức', icon: 'formulaPrint', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/formulas/manage', label: '📋 Quản lý công thức', icon: 'formulaManage', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
@@ -108,6 +113,7 @@ const MODULE_MAP = {
   '/bookings': 'bookings',
   '/nghiphep': 'nghiphep',
   '/documents': 'documents',
+  '/scan-documents': 'scan-documents',
   '/salary-slip': 'salary',
   '/salary-slip-admin': 'salary-admin',
   '/tools/drawio': 'drawio',
@@ -121,6 +127,7 @@ export default function Layout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [showUserPopup, setShowUserPopup] = useState(false)
   const location = useLocation()
+  const showAssistant = isDesktopPc() && !location.pathname.startsWith('/bot-demo')
   const [ncudOpen, setNcudOpen] = useState(() => location.pathname.startsWith('/ncud'))
   
   // States cho Topbar Auto-hide
@@ -988,6 +995,41 @@ export default function Layout() {
            Dashboard mobile là app: hero là header duy nhất (logo 1 lần +
            profile trong hero), topbar chung ẩn ở route / để hết trùng. */
         .gf-mbottom { display: none; }
+        .gf-assistant {
+          position: fixed; z-index: 1200; right: 18px; bottom: 18px;
+          display: flex; align-items: center; gap: 9px;
+          padding: 4px 16px 4px 4px; border-radius: 40px;
+          color: #084729; background: white; text-decoration: none;
+          font: 700 15px/1.2 Inter, system-ui, sans-serif;
+          box-shadow: 0 4px 18px #063c302e, 0 0 0 1px #06513920;
+        }
+        .gf-assistant:hover { background: #edfff5; color: #06412a; }
+        .gf-assistant:focus-visible { outline: 3px solid #108050; outline-offset: 3px; }
+        .gf-assistant img { display: block; border-radius: 50%; }
+        .gf-assistant.in-chat { bottom: 104px; padding: 3px; }
+        .gf-assistant.in-chat span { display: none; }
+        .gf-assistant picture { position: relative; display: block; }
+        @media (max-width: 768px) {
+          .gf-assistant { bottom: 84px; padding: 3px; right: 12px; }
+          .gf-assistant span { display: none; }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .gf-assistant { transition: transform 180ms ease, box-shadow 180ms ease; }
+          .gf-assistant:hover, .gf-assistant:focus-visible {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 24px #07573642;
+          }
+          .gf-assistant:active { transform: scale(.96); }
+          .gf-assistant picture::after {
+            content: ""; position: absolute; inset: 0; pointer-events: none;
+            border: 2px solid #15aa75; border-radius: 50%;
+            animation: gf-assistant-ring 4s ease-out infinite;
+          }
+          @keyframes gf-assistant-ring {
+            0% { opacity: .7; transform: scale(1); }
+            38%, 100% { opacity: 0; transform: scale(1.5); }
+          }
+        }
         .bk-topbar-logo-btn {
           background: none; border: none; padding: 0; cursor: pointer;
           display: flex; align-items: center;
@@ -1305,6 +1347,7 @@ export default function Layout() {
       )}
 
       <main className="main-content">
+        <FaceTemplatePrompt tourActive={isTourActive} />
         <Outlet />
       </main>
 
@@ -1335,9 +1378,15 @@ export default function Layout() {
           </NavLink>
         </nav>
       )}
-      {/* Mobile không còn bong bóng nổi: Chat ở thanh đáy, Góp ý trong
-          Tài khoản. Desktop giữ nút Góp ý góc dưới phải như cũ. */}
-      <FeedbackBot variant="desktop" />
+      {showAssistant && (
+        <NavLink to="/bot-demo" className={location.pathname.startsWith('/chat') ? 'gf-assistant in-chat' : 'gf-assistant'} aria-label="Trợ lý AI" title="Trợ lý AI">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcSet={assistantStill} />
+            <img src={assistantGif} width="48" height="48" alt="" />
+          </picture>
+          <span>Trợ lý AI</span>
+        </NavLink>
+      )}
     </div>
   )
 }

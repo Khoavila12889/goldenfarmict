@@ -1,3 +1,6 @@
+import { BadgeCheck, History, Pause, Play, RotateCcw, Trash2, X, Plus, Target, LockKeyhole } from 'lucide-react'
+import { ActivityLog, RoleMark, TaskStages, timeLabel } from './StudioActivity'
+import AgentTaskBoard from './AgentTaskBoard'
 import React, { useEffect, useState } from 'react'
 import api, { apiErrorMessage } from '../services/api'
 import FactCards from './FactCards'
@@ -12,7 +15,8 @@ const dmy = (v) => { const t = String(v || '').slice(0, 10); return t.length ===
 const dt = (v) => { const s = String(v || ''); return s ? `${dmy(s)} ${s.slice(11, 16)}` : '' }
 const money = (v) => `${Number(v || 0).toLocaleString('vi-VN')} đ`
 
-export default function AgentTodo() {
+export default function AgentTodo({ desktop = false }) {
+  const showTime = desktop ? value => timeLabel(value, true) : dt
   const [meta, setMeta] = useState(null)
   const [tasks, setTasks] = useState([])
   const [filter, setFilter] = useState('')
@@ -26,7 +30,7 @@ export default function AgentTodo() {
   const [detail, setDetail] = useState({})
   const [comment, setComment] = useState({})
   const [showForm, setShowForm] = useState(false)
-  const [showGov, setShowGov] = useState(true)
+  const [showGov, setShowGov] = useState(!desktop)
 
   async function load(st = filter) {
     setError('')
@@ -116,11 +120,50 @@ export default function AgentTodo() {
   ;(meta?.skill_evals || []).forEach(e => { evalBySkill[e.skill_id] = e })
   const agentName = (id) => (meta?.agents || []).find(a => a.id === id)?.name || id
 
+  const taskForm = showForm && (
+        <section className="abs-card">
+          <h3>Giao việc mới</h3>
+          <div className="abs-form">
+            <input placeholder="Tiêu đề việc, VD: Kiểm tra khách chưa mua lại KD - Siêu thị" value={form.title}
+              onChange={e => setForm({ ...form, title: e.target.value })} />
+            <textarea rows={3} placeholder="Mô tả / dữ kiện: khách, sản phẩm, số lượng, hạn… Thiếu dữ kiện agent ghi [CẦN DỮ LIỆU], không tự bịa."
+              value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+            <div className="abs-form-row">
+              <select value={form.goal_id} onChange={e => setForm({ ...form, goal_id: e.target.value })}>
+                <option value="">— Mục tiêu / KPI —</option>
+                {(meta?.goals || []).map(g => <option key={g.id} value={g.id}>🎯 {g.title}</option>)}
+              </select>
+              <input placeholder="KPI của việc này, VD: liên hệ 5 khách trong 24 giờ" value={form.kpi_note}
+                onChange={e => setForm({ ...form, kpi_note: e.target.value })} />
+            </div>
+            <div className="abs-form-row">
+              <select value={form.department} onChange={e => pickDept(e.target.value)}>
+                <option value="">— Phòng ban —</option>
+                {(meta?.departments || []).map(d => (
+                  <option key={d.id} value={d.name}>{d.name} · {d.staff} NV{d.head_name ? ` · TP ${d.head_name}` : ''}</option>
+                ))}
+              </select>
+              <select value={form.agent_id} onChange={e => setForm({ ...form, agent_id: e.target.value })}>
+                <option value="">— Agent (tự theo phòng ban) —</option>
+                {(meta?.agents || []).map(a => <option key={a.id} value={a.id}>{a.name} · {a.dept}</option>)}
+              </select>
+            </div>
+            <div className="abs-form-row">
+              <select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })}>
+                <option value="high">Ưu tiên cao</option><option value="medium">Trung bình</option><option value="low">Thấp</option>
+              </select>
+              <input type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} />
+            </div>
+            <button className="abs-btn" disabled={busy === 'create'} onClick={create}>Giao việc cho agent</button>
+          </div>
+        </section>
+  )
+
   return (
     <>
-      <section className="abs-card">
+      <section className="abs-card at-heading">
         <h2>Agent Todo — điều hành đội agent theo phòng ban</h2>
-        <p>Chỉ admin nghiên cứu. Việc gắn mục tiêu/KPI → agent xử lý trên dữ liệu ITG/CRM/kho thật → đề xuất + tờ trình → anh duyệt mới chốt. Không gửi khách, không giao dịch.</p>
+        {!desktop && <p>Chỉ admin nghiên cứu. Việc gắn mục tiêu/KPI → agent xử lý trên dữ liệu ITG/CRM/kho thật → đề xuất + tờ trình → anh duyệt mới chốt. Không gửi khách, không giao dịch.</p>}
         <div className="abs-chips">
           <button className={!filter ? 'abs-chipbtn active' : 'abs-chipbtn'} onClick={() => { setFilter(''); load('') }}>Tất cả</button>
           {(meta?.statuses || []).map(s => (
@@ -128,11 +171,15 @@ export default function AgentTodo() {
               onClick={() => { setFilter(s.key); load(s.key) }}>{s.label}{counts[s.key] ? ` (${counts[s.key]})` : ''}</button>
           ))}
         </div>
-        {counts.cho_duyet > 0 && !filter && (
+        {!desktop && counts.cho_duyet > 0 && !filter && (
           <p className="abs-muted"><b>{counts.cho_duyet} việc chờ anh duyệt</b> — việc mới nhất ở ngay đầu danh sách bên dưới.</p>
         )}
         <div className="abs-task-actions">
-          <button className="abs-btn" onClick={() => setShowForm(v => !v)}>{showForm ? 'Ẩn form giao việc' : '＋ Giao việc mới'}</button>
+          {desktop && <button className="abs-btn ghost" disabled={!!busy} onClick={() => load()}>{desktop && <RotateCcw size={15}/>}Làm mới</button>}
+          <button className="abs-btn" onClick={() => {
+            if (desktop && !showForm) setShowGov(false)
+            setShowForm(v => !v)
+          }}>{desktop && !showForm && <Plus size={15}/>}{showForm ? 'Ẩn form giao việc' : desktop ? 'Giao việc mới' : '＋ Giao việc mới'}</button>
           <button className="abs-btn ghost" onClick={() => setShowGov(v => !v)}>{showGov ? 'Ẩn bảng điều hành' : 'Bảng điều hành'}</button>
         </div>
       </section>
@@ -141,6 +188,10 @@ export default function AgentTodo() {
       {notice && <div className="abs-notice">{notice}</div>}
       {!meta && !error && <div className="abs-card">Đang tải Agent Todo…</div>}
 
+      {desktop && taskForm}
+      {desktop && meta && !showGov && !showForm && (
+        <AgentTaskBoard tasks={sortedTasks} agents={meta.agents || []} labels={STATUS_LABEL} />
+      )}
       {meta && showGov && (
         <div className="abs-gov">
           <section className="abs-card">
@@ -195,7 +246,7 @@ export default function AgentTodo() {
               <div className="abs-row" key={r.id}>
                 <span><b>{r.name}</b> {r.enabled ? '' : '(đang tắt)'}<br />
                   Mục tiêu: {r.goal_title}<br />
-                  {r.last_run_at ? `Quét cuối ${dt(r.last_run_at)} — ${r.last_result}` : 'Chưa quét lần nào'}</span>
+                  {r.last_run_at ? `Quét cuối ${showTime(r.last_run_at)} — ${r.last_result}` : 'Chưa quét lần nào'}</span>
                 <span className="abs-row-btns">
                   <button className="abs-btn ghost" disabled={busy === 'routine' + r.id}
                     onClick={() => gov('routine' + r.id, async () => {
@@ -220,7 +271,7 @@ export default function AgentTodo() {
               return (
                 <div className="abs-row" key={s.id}>
                   <span>{s.name}</span>
-                  <em>{e ? `${e.score}/100 · đạt ${e.passed}/${e.total} · v${e.version} · ${dt(e.created_at)}` : 'chưa eval'}</em>
+                  <em>{e ? `${e.score}/100 · đạt ${e.passed}/${e.total} · v${e.version} · ${showTime(e.created_at)}` : 'chưa eval'}</em>
                 </div>
               )
             })}
@@ -249,18 +300,20 @@ export default function AgentTodo() {
       {sortedTasks.map(t => {
         const d = detail[t.id] || {}
         return (
-          <section className="abs-card abs-task" key={t.id}>
+          <section className="abs-card abs-task" key={t.id} id={'agent-task-' + t.id} tabIndex={-1}>
             <div className="abs-task-head">
+              {desktop && <RoleMark id={t.agent_id}/>}
               <div>
                 <strong>#{t.id} {t.title}</strong>
                 <div className="abs-muted">{t.department || '—'} · {t.agent_name} · {PRIO_LABEL[t.priority] || t.priority}
-                  {t.due_date ? ` · Hạn ${dmy(t.due_date)}` : ''} · Tạo {dt(t.created_at)}
+                  {t.due_date ? ` · Hạn ${dmy(t.due_date)}` : ''} · Tạo {showTime(t.created_at)}
                   {t.source && t.source !== 'manual' ? ` · Nguồn ${t.source}` : ''}</div>
-                {t.goal_title && <div className="abs-goal">🎯 {t.goal_title}{t.kpi_note ? ` — ${t.kpi_note}` : ''}</div>}
-                {t.locked_by && <div className="abs-muted">🔒 Đang khóa nhận bởi {t.locked_by}{t.lock_expires_at ? ` tới ${dt(t.lock_expires_at)}` : ''}</div>}
+                {t.goal_title && <div className="abs-goal">{desktop ? <Target size={15}/> : '🎯'} {t.goal_title}{t.kpi_note ? ` — ${t.kpi_note}` : ''}</div>}
+                {t.locked_by && <div className="abs-muted">{desktop ? <LockKeyhole size={14}/> : '🔒'} Đang khóa nhận bởi {t.locked_by}{t.lock_expires_at ? ` tới ${showTime(t.lock_expires_at)}` : ''}</div>}
               </div>
               <span className={`abs-status st-${t.status}`}>{STATUS_LABEL[t.status] || t.status}</span>
             </div>
+            {desktop && <TaskStages task={t}/>}
             {t.status === 'blocked' && t.blocker && <div className="abs-blocker">⛔ Đang vướng: {t.blocker}</div>}
             {t.description && <p className="abs-desc">{t.description}</p>}
             {t.proposal && (
@@ -286,18 +339,18 @@ export default function AgentTodo() {
             {t.decision_note && <p className="abs-muted">Quyết định: {t.decision_note}{t.decided_by ? ` (${t.decided_by})` : ''}</p>}
             <div className="abs-task-actions">
               {(t.status === 'todo' || t.status === 'rejected') && (
-                <button className="abs-btn" disabled={!!busy} onClick={() => act(t, 'run')}>Chạy agent</button>
+                <button className="abs-btn" disabled={!!busy} onClick={() => act(t, 'run')}>{desktop && <Play size={15}/>}Chạy agent</button>
               )}
               {t.status === 'cho_duyet' && (
                 <>
-                  <button className="abs-btn" disabled={!!busy} onClick={() => act(t, 'approve')}>Duyệt</button>
-                  <button className="abs-btn ghost" disabled={!!busy} onClick={() => act(t, 'reject')}>Từ chối</button>
+                  <button className="abs-btn" disabled={!!busy} onClick={() => act(t, 'approve')}>{desktop && <BadgeCheck size={15}/>}Duyệt</button>
+                  <button className="abs-btn ghost" disabled={!!busy} onClick={() => act(t, 'reject')}>{desktop && <X size={15}/>}Từ chối</button>
                 </>
               )}
               {t.status === 'paused' && <button className="abs-btn" disabled={!!busy} onClick={() => act(t, 'resume')}>Tiếp tục</button>}
               {t.status === 'blocked' && <button className="abs-btn" disabled={!!busy} onClick={() => act(t, 'unblock')}>Gỡ vướng</button>}
               {['todo', 'doing', 'cho_duyet'].includes(t.status) && (
-                <button className="abs-btn ghost" disabled={!!busy} onClick={() => act(t, 'pause')}>Tạm dừng</button>
+                <button className="abs-btn ghost" disabled={!!busy} onClick={() => act(t, 'pause')}>{desktop && <Pause size={15}/>}Tạm dừng</button>
               )}
               {t.status !== 'done' && t.status !== 'blocked' && (
                 <button className="abs-btn ghost" disabled={!!busy} onClick={() => act(t, 'blocker')}>Báo vướng</button>
@@ -315,15 +368,16 @@ export default function AgentTodo() {
                   <option key={a.id} value={a.id}>{a.name} · {a.dept}</option>
                 ))}
               </select>
-              <button className="abs-btn ghost" onClick={() => toggleDetail(t.id)}>{openId === t.id ? 'Ẩn trao đổi/log' : 'Trao đổi / Log'}</button>
-              <button className="abs-btn ghost danger" disabled={!!busy} onClick={() => act(t, 'delete')}>Xoá</button>
+              <button className="abs-btn ghost" onClick={() => toggleDetail(t.id)}>{desktop && <History size={15}/>}{openId === t.id ? 'Ẩn trao đổi/log' : 'Trao đổi / Log'}</button>
+              <button className="abs-btn ghost danger" disabled={!!busy} onClick={() => act(t, 'delete')}>{desktop && <Trash2 size={15}/>}Xoá</button>
             </div>
             {openId === t.id && (
               <div className="abs-thread">
+                <div className="studio-discussion">
                 <strong>Trao đổi trong việc</strong>
                 {(d.comments || []).map(c => (
                   <div className={`abs-comment kind-${c.kind}`} key={c.id}>
-                    <span>{dt(c.created_at)}</span> <b>{c.author}</b>
+                    <span>{showTime(c.created_at)}</span> <b>{c.author}</b>
                     {c.kind === 'blocker' ? ' ⛔ vướng: ' : c.kind === 'resolution' ? ' ✅ gỡ vướng: ' : ': '}{c.body}
                   </div>
                 ))}
@@ -338,60 +392,23 @@ export default function AgentTodo() {
                   <>
                     <strong>Lịch sử agent chạy</strong>
                     {(d.runs || []).map(r => (
-                      <div className="abs-muted" key={r.id}>{dt(r.created_at)} · {agentName(r.agent_id)} · {r.model} · {r.duration_ms} ms · token {r.tokens_in}/{r.tokens_out} · {money(r.cost_vnd)} · {STATUS_LABEL[r.status] || r.status}</div>
+                      <div className="abs-muted" key={r.id}>{showTime(r.created_at)} · {agentName(r.agent_id)} · {r.model} · {r.duration_ms} ms · token {r.tokens_in}/{r.tokens_out} · {money(r.cost_vnd)} · {STATUS_LABEL[r.status] || r.status}</div>
                     ))}
                   </>
                 )}
-                <div className="abs-log">
+                </div>
+                {desktop ? <ActivityLog entries={d.logs || []}/> : <div className="abs-log">
                   {(d.logs || []).map(l => (
-                    <div key={l.id}><span>{dt(l.created_at)}</span> <b>{l.actor}</b> · {l.action}{l.detail ? ` — ${l.detail}` : ''}</div>
+                    <div key={l.id}><span>{showTime(l.created_at)}</span> <b>{l.actor}</b> · {l.action}{l.detail ? ` — ${l.detail}` : ''}</div>
                   ))}
                   {(d.logs || []).length === 0 && <div>Chưa có log.</div>}
-                </div>
+                </div>}
               </div>
             )}
           </section>
         )
       })}
-
-      {showForm && (
-        <section className="abs-card">
-          <h3>Giao việc mới</h3>
-          <div className="abs-form">
-            <input placeholder="Tiêu đề việc, VD: Kiểm tra khách chưa mua lại KD - Siêu thị" value={form.title}
-              onChange={e => setForm({ ...form, title: e.target.value })} />
-            <textarea rows={3} placeholder="Mô tả / dữ kiện: khách, sản phẩm, số lượng, hạn… Thiếu dữ kiện agent ghi [CẦN DỮ LIỆU], không tự bịa."
-              value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-            <div className="abs-form-row">
-              <select value={form.goal_id} onChange={e => setForm({ ...form, goal_id: e.target.value })}>
-                <option value="">— Mục tiêu / KPI —</option>
-                {(meta?.goals || []).map(g => <option key={g.id} value={g.id}>🎯 {g.title}</option>)}
-              </select>
-              <input placeholder="KPI của việc này, VD: liên hệ 5 khách trong 24 giờ" value={form.kpi_note}
-                onChange={e => setForm({ ...form, kpi_note: e.target.value })} />
-            </div>
-            <div className="abs-form-row">
-              <select value={form.department} onChange={e => pickDept(e.target.value)}>
-                <option value="">— Phòng ban —</option>
-                {(meta?.departments || []).map(d => (
-                  <option key={d.id} value={d.name}>{d.name} · {d.staff} NV{d.head_name ? ` · TP ${d.head_name}` : ''}</option>
-                ))}
-              </select>
-              <select value={form.agent_id} onChange={e => setForm({ ...form, agent_id: e.target.value })}>
-                <option value="">— Agent (tự theo phòng ban) —</option>
-                {(meta?.agents || []).map(a => <option key={a.id} value={a.id}>{a.name} · {a.dept}</option>)}
-              </select>
-            </div>
-            <div className="abs-form-row">
-              <select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })}>
-                <option value="high">Ưu tiên cao</option><option value="medium">Trung bình</option><option value="low">Thấp</option>
-              </select>
-              <input type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} />
-            </div>
-            <button className="abs-btn" disabled={busy === 'create'} onClick={create}>Giao việc cho agent</button>
-          </div>
-        </section>
-      )}
+      {!desktop && taskForm}
     </>
   )
 }

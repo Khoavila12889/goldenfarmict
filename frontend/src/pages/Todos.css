@@ -741,7 +741,33 @@ select.form-control:disabled {
 }
 
 .todo-approve-btn:hover {
-  background: #059669;
+  background: #0a5b35;
+}
+
+.todo-reject-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid #fca5a5;
+  border-radius: 6px;
+  background: #fff;
+  color: #dc2626;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.todo-reject-btn:hover {
+  background: #fef2f2;
+}
+
+.todo-pending-box {
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  border-radius: 8px;
+  padding: 10px 12px;
 }
 
 .form-control.is-error {
@@ -1733,4 +1759,95 @@ select.form-control:hover {
     background: #fff; border: 1px solid #e2e8f0; color: #1e293b;
   }
   .todos-header .btn-primary { background: #0a5b35; color: #fff; }
+}
+
+/* Mobile card overflow fix 2026-12-26: approval actions must wrap inside
+   the card instead of widening it and shifting the card list sideways. */
+@media (max-width: 767px) {
+  .todos-container,
+  .kanban-board,
+  .kanban-column,
+  .kanban-column .column-cards,
+  .todo-card,
+  .todo-card-top,
+  .todo-card-actions {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .kanban-column .column-cards {
+    width: 100%;
+    overflow-x: hidden;
+    align-items: stretch;
+  }
+
+  .todo-card {
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .todo-card-user-header,
+  .todo-card-title,
+  .todo-card-desc,
+  .subtasks-progress,
+  .subtasks-label,
+  .todo-card-footer,
+  .todo-due {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .todo-card-user-header span,
+  .todo-card-title,
+  .todo-card-desc {
+    overflow-wrap: anywhere;
+  }
+
+  .todo-card-top {
+    width: 100%;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .todo-card-top > .badge-priority {
+    flex: 0 1 auto;
+  }
+
+  .todo-card-actions {
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .todo-card-actions > * {
+    max-width: 100%;
+  }
+
+  .todo-card-actions .badge-scope {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .todo-card select.form-control {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+
+  .subtasks-label {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+
+  .todo-card-footer {
+    flex-wrap: wrap;
+  }
+
+  .todo-due {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    text-align: right;
+  }
 }

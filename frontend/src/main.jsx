@@ -47,6 +47,11 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 // Nếu bundle lỗi trước bước này, Capgo còn cơ hội rollback thay vì giữ
 // một bản trắng màn hình.
 try {
+  window.__GF_BOOTED = true
+  const splash = document.getElementById('gf-boot')
+  if (splash) splash.remove()
+} catch { /* noop */ }
+try {
   const confirmReady = () => { notifyAppReady() }
   if (typeof window.requestAnimationFrame === 'function') {
     window.requestAnimationFrame(() => window.requestAnimationFrame(confirmReady))

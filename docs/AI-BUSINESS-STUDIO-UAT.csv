@@ -1,0 +1,31 @@
+﻿Mã,Nhóm,Tình huống,Kỳ vọng,Mã tham chiếu ẩn danh,Thời điểm chốt,Kết quả nguồn,Kết quả Studio,Phút thủ công,Phút dùng Studio,Người đối chiếu,Trạng thái
+CEO-01,Điều hành,Ngày có đơn,"Ghi đúng kỳ, không chia cho 0 hay suy diễn ngày thiếu",,,,,,,,Chưa kiểm tra
+CEO-02,Điều hành,Ngày gián đoạn,"Ghi đúng kỳ, không chia cho 0 hay suy diễn ngày thiếu",,,,,,,,Chưa kiểm tra
+CEO-03,Điều hành,Kỳ trước bằng 0,"Ghi đúng kỳ, không chia cho 0 hay suy diễn ngày thiếu",,,,,,,,Chưa kiểm tra
+CEO-04,Điều hành,Ngày chưa chốt,"Ghi đúng kỳ, không chia cho 0 hay suy diễn ngày thiếu",,,,,,,,Chưa kiểm tra
+CEO-05,Điều hành,Thiếu dữ liệu ngày trước,"Ghi đúng kỳ, không chia cho 0 hay suy diễn ngày thiếu",,,,,,,,Chưa kiểm tra
+CRM-01,Chăm sóc,Việc quá hạn,"Đối chiếu trạng thái và hạn, không tự gửi",,,,,,,,Chưa kiểm tra
+CRM-02,Chăm sóc,Đúng ngày hẹn,"Đối chiếu trạng thái và hạn, không tự gửi",,,,,,,,Chưa kiểm tra
+CRM-03,Chăm sóc,Đã hoàn tất,"Đối chiếu trạng thái và hạn, không tự gửi",,,,,,,,Chưa kiểm tra
+CRM-04,Chăm sóc,Không có đơn cũ,"Đối chiếu trạng thái và hạn, không tự gửi",,,,,,,,Chưa kiểm tra
+CRM-05,Chăm sóc,Trùng khách,"Đối chiếu trạng thái và hạn, không tự gửi",,,,,,,,Chưa kiểm tra
+BUY-01,Mua lại,29 ngày,Đối chiếu mốc trên 30 ngày và ghi ngoại lệ chu kỳ,,,,,,,,Chưa kiểm tra
+BUY-02,Mua lại,30 ngày,Đối chiếu mốc trên 30 ngày và ghi ngoại lệ chu kỳ,,,,,,,,Chưa kiểm tra
+BUY-03,Mua lại,31 ngày,Đối chiếu mốc trên 30 ngày và ghi ngoại lệ chu kỳ,,,,,,,,Chưa kiểm tra
+BUY-04,Mua lại,Khách mùa vụ,Đối chiếu mốc trên 30 ngày và ghi ngoại lệ chu kỳ,,,,,,,,Chưa kiểm tra
+BUY-05,Mua lại,Khách mới,Đối chiếu mốc trên 30 ngày và ghi ngoại lệ chu kỳ,,,,,,,,Chưa kiểm tra
+ORD-01,Chưa xuất,Chưa xuất toàn bộ,"So khớp trạng thái xuất và chứng từ, ghi phần chưa xác định",,,,,,,,Chưa kiểm tra
+ORD-02,Chưa xuất,Xuất một phần,"So khớp trạng thái xuất và chứng từ, ghi phần chưa xác định",,,,,,,,Chưa kiểm tra
+ORD-03,Chưa xuất,Đã xuất,"So khớp trạng thái xuất và chứng từ, ghi phần chưa xác định",,,,,,,,Chưa kiểm tra
+ORD-04,Chưa xuất,Đơn hủy,"So khớp trạng thái xuất và chứng từ, ghi phần chưa xác định",,,,,,,,Chưa kiểm tra
+ORD-05,Chưa xuất,Đơn cũ giá trị lớn,"So khớp trạng thái xuất và chứng từ, ghi phần chưa xác định",,,,,,,,Chưa kiểm tra
+INV-01,Kho,Tồn bằng 0,"Đối chiếu mã, kho, đơn vị và giữ chỗ trước khi kết luận",,,,,,,,Chưa kiểm tra
+INV-02,Kho,Không bán 90 ngày,"Đối chiếu mã, kho, đơn vị và giữ chỗ trước khi kết luận",,,,,,,,Chưa kiểm tra
+INV-03,Kho,Nhiều kho,"Đối chiếu mã, kho, đơn vị và giữ chỗ trước khi kết luận",,,,,,,,Chưa kiểm tra
+INV-04,Kho,Sai đơn vị tính,"Đối chiếu mã, kho, đơn vị và giữ chỗ trước khi kết luận",,,,,,,,Chưa kiểm tra
+INV-05,Kho,Đã giữ hàng,"Đối chiếu mã, kho, đơn vị và giữ chỗ trước khi kết luận",,,,,,,,Chưa kiểm tra
+REV-01,Kế toán,Hàng mẫu,"Xác minh lý do, phân biệt thiếu dữ liệu với số 0",,,,,,,,Chưa kiểm tra
+REV-02,Kế toán,Khuyến mại,"Xác minh lý do, phân biệt thiếu dữ liệu với số 0",,,,,,,,Chưa kiểm tra
+REV-03,Kế toán,Thiếu giá,"Xác minh lý do, phân biệt thiếu dữ liệu với số 0",,,,,,,,Chưa kiểm tra
+REV-04,Kế toán,Đơn thường có giá,"Xác minh lý do, phân biệt thiếu dữ liệu với số 0",,,,,,,,Chưa kiểm tra
+REV-05,Kế toán,Không đọc được nguồn,"Xác minh lý do, phân biệt thiếu dữ liệu với số 0",,,,,,,,Chưa kiểm tra

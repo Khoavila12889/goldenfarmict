@@ -1,11 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react'
 import api, { apiErrorMessage } from '../services/api'
 import './AiBusinessStudio.css'
+import { Gauge, Pause, Play, RotateCcw, ShieldCheck, SlidersHorizontal, Sprout, Workflow } from 'lucide-react'
+import { LiveActivity, RoleMark, StudioIcon } from './StudioActivity'
+import VirtualOfficeBoard from './VirtualOfficeBoard'
+import StudioHandbook from './StudioHandbook'
+import StudioSecretary from './StudioSecretary'
+import StudioReview from './StudioReview'
+import { isDesktopPc } from '../components/DesktopGate'
 import AgentTodo from './AgentTodo'
 import FactCards from './FactCards'
 
 // AI Business Studio — CHỈ ADMIN (route StrictAdmin + API server khóa 403).
-// MVP: đọc KPI ITG/CRM, xem 11 agent/12 skill/6 workflow, test tình huống
+// MVP: đọc KPI ITG/CRM, xem 12 agent/12 skill/6 workflow, test tình huống
 // dạng nháp. Không gửi tin khách, không giao dịch, không đổi giá.
 const TABS = [
   { key: 'live', label: 'Live demo' },
@@ -96,7 +103,6 @@ const proposalFor = (sc, id) => sc.proposals?.[id] || PROPOSALS[sc.id]?.[id] || 
 // Số liệu thật kèm mỗi đề xuất (từ overview.evidence / simulate.evidence).
 function evidenceFor(id, ev) {
   if (!ev) return ''
-  const top = ev.top_customers?.[0]
   const map = {
     'business-analyst': `${num(ev.orders)} đơn · ${money(ev.revenue)} · cửa sổ ${dmy(ev.window_from)} → ${dmy(ev.latest_order_date)} · đơn 0 đ: ${num(ev.zero_revenue_orders)}`,
     'sales-manager': `CRM thật ${num(ev.crm_customers)} khách ITG thật · hồ sơ meta ${num(ev.crm_profiles)} · deal ${num(ev.crm_deals)} · activity ${num(ev.crm_activities)}/việc mở ${num(ev.crm_open_tasks)}`,
@@ -237,6 +243,7 @@ function ManualDetail({ kind, item, onClose, onSaved }) {
 }
 
 export default function AiBusinessStudio() {
+  const desktop = isDesktopPc()
   const [tab, setTab] = useState('live')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -245,11 +252,32 @@ export default function AiBusinessStudio() {
   const [custom, setCustom] = useState('')
   const [roles, setRoles] = useState([])
   const [depts, setDepts] = useState('')
+  const [hoverAgent, setHoverAgent] = useState(null)
+  const showApproval = () => timeline.current?.children[live.idx]?.scrollIntoView({ block: 'start' })
   const [live, setLive] = useState(null) // {res, steps, idx, status, decision, times}
   const [speed, setSpeed] = useState(1)
   const [liveScenario, setLiveScenario] = useState('')
   const [manualSel, setManualSel] = useState(null) // {kind, item}
   const autoRan = useRef(false)
+  const timeline = useRef(null)
+  const [alerts, setAlerts] = useState(null)
+  const [selectedAgent, setSelectedAgent] = useState(null)
+  const [seen, setSeen] = useState({})
+  function record(key) {
+    if (desktop) setSeen(prev => prev[key] ? prev : { ...prev, [key]: true })
+  }
+  function selectAgent(id) {
+    if (id === 'executive-secretary') { setTab('secretary'); return }
+    if (!live) return
+    const next = id === selectedAgent ? null : id
+    setSelectedAgent(next)
+    if (!next) return
+    const index = live.steps.findIndex(step => step.agentId === next)
+    if (index >= 0) record('desk')
+    timeline.current?.children[index]?.scrollIntoView({
+      block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    })
+  }
 
   async function load() {
     setError('')
@@ -271,25 +299,27 @@ export default function AiBusinessStudio() {
     } catch (e) { setError(apiErrorMessage(e)) } finally { setBusy('') }
   }
 
-  async function runLive(scenarioId) {
+  async function runLive(scenarioId, replay = false) {
     const sid = scenarioId ?? liveScenario ?? data?.scenarios?.[0]?.id
     setBusy('live'); setError('')
     try {
       const r = await api.post('/ai-business-studio/simulate',
         sid ? { scenario_id: sid } : { message: custom, channel: 'Nội bộ' })
       const agentsById = Object.fromEntries((data?.agents || []).map(a => [a.id, a]))
+      if (replay) record('replay')
+      setSelectedAgent(null)
       setLive({ res: r.data, steps: buildSteps(r.data, agentsById, r.data.evidence || data?.evidence), idx: 0, status: 'running', decision: '', times: [new Date()] })
     } catch (e) { setError(apiErrorMessage(e)) } finally { setBusy('') }
   }
   // Tự chạy demo đầu tiên khi mở trang để anh thấy agent hoạt động ngay.
   useEffect(() => {
-    if (data && !autoRan.current) {
+    if (tab === 'live' && data && !autoRan.current) {
       autoRan.current = true
       setLiveScenario(data.scenarios?.[0]?.id || '')
       runLive(data.scenarios?.[0]?.id)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data])
+  }, [data, tab])
   // Đồng hồ phát lại: mỗi bước một nhịp, tới cổng duyệt thì dừng chờ anh.
   useEffect(() => {
     if (!live || live.status !== 'running') return
@@ -307,6 +337,7 @@ export default function AiBusinessStudio() {
     return () => clearTimeout(t)
   }, [live, speed])
   function decide(ok) {
+    record('decision')
     setLive(prev => {
       if (!prev) return prev
       const next = prev.idx + 1
@@ -329,87 +360,99 @@ export default function AiBusinessStudio() {
 
   const kpi = data?.kpi || {}
   return (
-    <div className="abs-page">
+    <div className={desktop ? 'abs-page abs-desktop' : 'abs-page'}>
       <header className="abs-head">
         <div>
-          <h1>AI Business Studio</h1>
-          <p>11 agent · 12 skill · 6 workflow — dữ liệu ITG/CRM read-only</p>
+          <h1>{desktop && <Sprout size={21} aria-hidden/>}AI Business Studio</h1>
+          <p>{data?.agents?.length ?? '…'} agent · {data?.skills?.length ?? '…'} skill · {data?.workflows?.length ?? '…'} workflow — dữ liệu ITG/CRM read-only</p>
         </div>
-        <span className="abs-badge">Chỉ admin</span>
+        <span className="abs-badge">{desktop && <ShieldCheck size={15}/>}Chỉ admin</span>
       </header>
       <div className="abs-alert">MVP chỉ phân tích &amp; soạn nháp. Giá, chiết khấu, tồn kho, giao hàng, thanh toán, gửi tin khách đều chờ người duyệt.</div>
       <nav className="abs-tabs">
-        {TABS.map(t => (
-          <button key={t.key} className={tab === t.key ? 'active' : ''} onClick={() => setTab(t.key)}>{t.label}</button>
+        {(desktop ? [TABS[0], { key: 'secretary', label: alerts ? 'Thư ký · ' + alerts : 'Thư ký' }, { key: 'review', label: 'Điều hành' }, { key: 'handbook', label: 'Sổ tay kiểm thử' }, ...TABS.slice(1)] : TABS).map(t => (
+          <button key={t.key} className={tab === t.key ? 'active' : ''} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>{desktop && <StudioIcon name={t.key}/>}{t.label}</button>
         ))}
       </nav>
-      {error && <div className="abs-error">{error}</div>}
-      {!data && !error && <div className="abs-card">Đang tải…</div>}
+      {desktop && <StudioSecretary active={tab === 'secretary'} onCount={setAlerts} openTasks={() => setTab('agenttodo')} />}
+      {desktop && <div hidden={tab !== 'handbook'}><StudioHandbook openTab={setTab} /></div>}
+      {error && tab !== 'secretary' && tab !== 'handbook' && <div className="abs-error">{error}</div>}
+      {tab !== 'secretary' && tab !== 'handbook' && !data && !error && <div className="abs-card">Đang tải…</div>}
 
-      {tab === 'agenttodo' && <AgentTodo />}
+      {data && tab === 'review' && <StudioReview data={data} />}
+      {tab === 'agenttodo' && <AgentTodo desktop={desktop} />}
       {data && tab === 'live' && (
         <>
-          <section className="abs-card">
-            <h2>Việc thật cần xử lý — xem agent làm việc</h2>
-            <p>Mỗi mục là một việc thật từ ITG/CRM/kho: khách, đơn, dòng hàng, tồn kho cụ thể. Agent đề xuất từng bộ phận, dừng ở cổng duyệt. Chưa gửi khách, chưa giao dịch.</p>
-            <div className="abs-chips abs-scenarios">
-              {data.scenarios.map(sc => (
-                <button key={sc.id} className={liveScenario === sc.id ? 'abs-chipbtn active' : 'abs-chipbtn'}
-                  onClick={() => { setLiveScenario(sc.id); runLive(sc.id) }}>{sc.name}</button>
-              ))}
+          <div className={desktop ? 'live-stage' : undefined}>
+            {desktop && <VirtualOfficeBoard agents={data.agents} live={live} speed={speed} desktop
+              onApproval={showApproval} hoverAgent={hoverAgent} onHover={setHoverAgent} alerts={alerts} selected={selectedAgent} onSelect={selectAgent} onGrid={() => record('grid')} />}
+            <div className={desktop ? 'live-side' : undefined}>
+              <section className="abs-card live-commands">
+                {desktop ? <>
+                  <h2><SlidersHorizontal size={17}/>Điều khiển demo <small>Mô phỏng</small></h2>
+                  <label>Chọn tình huống
+                    <select value={liveScenario} disabled={busy === 'live'} onChange={e => {
+                      setLiveScenario(e.target.value)
+                      runLive(e.target.value)
+                    }}>
+                      {data.scenarios.map(sc => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
+                    </select>
+                  </label>
+                </> : <>
+                  <h2>Việc thật cần xử lý — xem agent làm việc</h2>
+                  <p>Mỗi mục là một việc thật từ ITG/CRM/kho: khách, đơn, dòng hàng, tồn kho cụ thể. Agent đề xuất từng bộ phận, dừng ở cổng duyệt. Chưa gửi khách, chưa giao dịch.</p>
+                  <div className="abs-chips abs-scenarios">
+                    {data.scenarios.map(sc => (
+                      <button key={sc.id} className={liveScenario === sc.id ? 'abs-chipbtn active' : 'abs-chipbtn'}
+                        onClick={() => { setLiveScenario(sc.id); runLive(sc.id) }}>{sc.name}</button>
+                    ))}
+                  </div>
+                </>}
+                <div className="abs-live-controls">
+                  <button className="abs-btn" disabled={busy === 'live'} onClick={() => runLive(undefined, !!live)}>
+                    {desktop && (live ? <RotateCcw size={15}/> : <Play size={15}/>)}
+                    {busy === 'live' ? 'Đang nạp…' : live ? desktop ? 'Chạy lại việc này' : '↻ Chạy lại việc này' : desktop ? 'Chạy' : '▶ Chạy'}
+                  </button>
+                  {live && live.status === 'running' && <button className="abs-btn ghost" onClick={() => { record('pause'); setLive({ ...live, status: 'paused' }) }}>{desktop && <Pause size={15}/>}Tạm dừng</button>}
+                  {live && live.status === 'paused' && <button className="abs-btn ghost" onClick={() => { record('resume'); setLive({ ...live, status: 'running' }) }}>{desktop && <Play size={15}/>}Tiếp tục</button>}
+                  <button className="abs-btn ghost" onClick={() => { record('speed'); setSpeed(speed === 1 ? 2 : 1) }}>{desktop && <Gauge size={15}/>}Tốc độ {speed}x</button>
+                </div>
+                {live && (
+                  <>
+                    <div className="abs-progress"><div style={{ width: `${Math.round(((live.idx + 1) / live.steps.length) * 100)}%` }} /></div>
+                    <p className="abs-live-status">
+                      {live.status === 'running' && `Đang chạy: ${live.steps[live.idx].title}…`}
+                      {live.status === 'paused' && 'Đã tạm dừng'}
+                      {live.status === 'approval' && '⏸ Dừng chờ anh duyệt — agent không tự gửi khách'}
+                      {live.status === 'done' && (live.decision === 'rejected' ? 'Anh đã từ chối nháp — dừng tại đây, không gửi khách' : '✓ Hoàn thành demo — bản nháp sẵn sàng, chưa gửi khách')}
+                    </p>
+                  </>
+                )}
+                {desktop && live?.status === 'approval' &&
+                  <button type="button" className="abs-btn ghost" onClick={showApproval}>Xem bước chờ duyệt ↓</button>}
+              </section>
+              {desktop && <LiveActivity hoverAgent={hoverAgent} live={live} jump={i => timeline.current?.children[i]?.scrollIntoView({ block:'center', behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })}
+                seen={seen} reset={() => setSeen({})} openGuide={() => setTab('handbook')} />}
             </div>
-            <div className="abs-live-controls">
-              <button className="abs-btn" disabled={busy === 'live'} onClick={() => runLive()}>
-                {busy === 'live' ? 'Đang nạp…' : live ? '↻ Chạy lại việc này' : '▶ Chạy'}
-              </button>
-              {live && live.status === 'running' && <button className="abs-btn ghost" onClick={() => setLive({ ...live, status: 'paused' })}>Tạm dừng</button>}
-              {live && live.status === 'paused' && <button className="abs-btn ghost" onClick={() => setLive({ ...live, status: 'running' })}>Tiếp tục</button>}
-              <button className="abs-btn ghost" onClick={() => setSpeed(speed === 1 ? 2 : 1)}>Tốc độ {speed}x</button>
-            </div>
-            {live && (
-              <>
-                <div className="abs-progress"><div style={{ width: `${Math.round(((live.idx + 1) / live.steps.length) * 100)}%` }} /></div>
-                <p className="abs-live-status">
-                  {live.status === 'running' && `Đang chạy: ${live.steps[live.idx].title}…`}
-                  {live.status === 'paused' && 'Đã tạm dừng'}
-                  {live.status === 'approval' && '⏸ Dừng chờ anh duyệt — agent không tự gửi khách'}
-                  {live.status === 'done' && (live.decision === 'rejected' ? 'Anh đã từ chối nháp — dừng tại đây, không gửi khách' : '✓ Hoàn thành demo — bản nháp sẵn sàng, chưa gửi khách')}
-                </p>
-              </>
-            )}
-          </section>
+            {!desktop && live && <VirtualOfficeBoard agents={data.agents} live={live} speed={speed} desktop={false} />}
+          </div>
 
           {live && (
-            <section className="abs-card">
-              <h2>Bảng agent</h2>
-              <div className="abs-agent-board">
-                {data.agents.map(a => {
-                  const chainIdx = live.steps.findIndex(st => st.agentId === a.id)
-                  const state = chainIdx === -1 ? 'idle' : chainIdx < live.idx ? 'done' : chainIdx === live.idx ? 'working' : 'queued'
-                  const label = { idle: 'Chờ việc', queued: 'Sắp nhận', working: 'Đang xử lý', done: 'Xong ✓' }[state]
-                  return (
-                    <div key={a.id} className={`abs-agent ${state}`}>
-                      <strong>{a.name}</strong><small>{a.dept}</small><span>{label}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
-          )}
-
-          {live && (
-            <section className="abs-card">
-              <h2>Dòng việc theo thời gian</h2>
-              <ol className="abs-timeline">
+            <section className="abs-card vo-timeline" data-paused={live.status !== 'running'}>
+              <h2>{desktop && <Workflow size={19}/>}Dòng việc theo thời gian</h2>
+              {selectedAgent && <button type="button" onClick={() => setSelectedAgent(null)}>
+                Bỏ chọn {data.agents.find(a => a.id === selectedAgent)?.name} ×
+              </button>}
+              <ol ref={timeline} className="abs-timeline">
                 {live.steps.map((st, i) => (
-                  <li key={i} className={i < live.idx ? 'done' : i === live.idx ? 'current' : 'waiting'}>
-                    <span className="abs-dot" />
+                  <li key={i} className={`${i < live.idx ? 'done' : i === live.idx ? 'current' : 'waiting'}${selectedAgent && st.agentId === selectedAgent ? ' vo-highlight' : ''}`}>
+                    {desktop ? <RoleMark id={st.agentId} kind={st.kind}/> : <span className="abs-dot" />}
                     <div>
                       <strong>{st.title}</strong>
                       {st.dept && <small> · {st.dept}</small>}
                       <span className="abs-time">{clock(live.times[i])}</span>
                       <p>{i <= live.idx ? st.desc : 'Chờ bàn giao…'}</p>
-                      {i <= live.idx && st.proposal && <p className="abs-proposal"><strong>Đề xuất của {st.dept || 'bộ phận'}:</strong> {st.proposal}{st.evidence && <><br /><small>📊 Số đối chiếu: {st.evidence}</small></>}</p>}
+                      {i <= live.idx && st.proposal && <p className="abs-proposal"><strong>Đề xuất của {st.dept || 'bộ phận'}:</strong> {st.proposal}{st.evidence && <><br /><small>Số đối chiếu: {st.evidence}</small></>}</p>}
                       {i <= live.idx && st.handoff && <em>{st.handoff}</em>}
                       {st.kind === 'approval' && i <= live.idx && <Dossier d={live.res.dossier} />}
                       {st.kind === 'approval' && live.status === 'approval' && (
@@ -423,6 +466,7 @@ export default function AiBusinessStudio() {
                   </li>
                 ))}
               </ol>
+              {!desktop && <>
               <h2>Log trực tiếp</h2>
               <div className="abs-log">
                 {live.steps.slice(0, live.idx + 1).map((st, i) => (
@@ -430,6 +474,7 @@ export default function AiBusinessStudio() {
                 ))}
                 {live.decision && <p><span>{clock(live.times[live.idx])}</span> {live.decision === 'approved' ? 'Anh duyệt nháp — demo kết thúc, chưa gửi khách' : 'Anh từ chối — dừng, không gửi khách'}</p>}
               </div>
+              </>}
             </section>
           )}
 
@@ -481,7 +526,7 @@ export default function AiBusinessStudio() {
               <article className="abs-card abs-clickable" key={a.id}
                 onClick={() => setManualSel({ kind: 'agent', item: a.manual || a })}>
                 <small>{a.dept} · manual v{a.manual_version || 1}{a.manual_edited ? ' · đã sửa' : ''}</small>
-                <h2>{a.name}</h2><p>{a.output}</p>
+                <h2>{desktop && <RoleMark id={a.id}/>}{a.name}</h2><p>{a.output}</p>
                 <div className="abs-chips">{a.skills.map(sid => {
                   const sk = (data.skills || []).find(x => x.id === sid)
                   return <button type="button" key={sid} className="abs-chipbtn"

@@ -147,7 +147,9 @@ def client_error(payload: dict = Body({})):
     def _clip(value, limit):
         return str(value or "")[:limit].replace("\n", " | ")
 
-    logging.warning(
+    # logging.warning root khong ra docker logs (khong handler/level):
+    # dung logger uvicorn.error de log client-error thay duoc khi check log.
+    logging.getLogger("uvicorn.error").warning(
         "[client-error] code=%s scope=%s version=%s user=%s path=%s message=%s stack=%s component=%s ua=%s",
         _clip(payload.get("code"), 32),
         _clip(payload.get("scope"), 64),
