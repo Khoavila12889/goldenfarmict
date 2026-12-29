@@ -33,23 +33,30 @@ function otsu(gray) {
 function largestComponent(mask, w, h) {
   const seen = new Uint8Array(w * h)
   const stack = new Int32Array(w * h)
-  let best = null
+  let best = null, bestScore = 0
   for (let start = 0; start < w * h; start++) {
     if (!mask[start] || seen[start]) continue
     let sp = 0
     stack[sp++] = start
     seen[start] = 1
+    let sx = 0, sy = 0, clipped = 0
     const pts = []
     while (sp > 0) {
       const p = stack[--sp]
       pts.push(p)
       const x = p % w, y = (p / w) | 0
+      sx += x
+      sy += y
+      if (!x || !y || x === w - 1 || y === h - 1) clipped++
       if (x > 0 && mask[p - 1] && !seen[p - 1]) { seen[p - 1] = 1; stack[sp++] = p - 1 }
       if (x < w - 1 && mask[p + 1] && !seen[p + 1]) { seen[p + 1] = 1; stack[sp++] = p + 1 }
       if (y > 0 && mask[p - w] && !seen[p - w]) { seen[p - w] = 1; stack[sp++] = p - w }
       if (y < h - 1 && mask[p + w] && !seen[p + w]) { seen[p + w] = 1; stack[sp++] = p + w }
     }
-    if (!best || pts.length > best.length) best = pts
+    if (clipped > 3 || pts.length < w * h * 0.03) continue
+    const distance = Math.hypot(sx / pts.length / w - 0.5, sy / pts.length / h - 0.5)
+    const score = pts.length / (1 + 6 * distance)
+    if (score > bestScore) { best = pts; bestScore = score }
   }
   return best
 }
@@ -252,10 +259,13 @@ function refineQuad(q, boundary, w, h) {
 }
 
 function orderQuad(quad) {
-  const bySum = quad.slice().sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]))
-  const byDiff = quad.slice().sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]))
-  // TL = tổng nhỏ nhất, BR = tổng lớn nhất, TR = hiệu (y-x) nhỏ nhất, BL = lớn nhất
-  return [bySum[0], byDiff[0], bySum[3], byDiff[3]]
+  // Preserve cyclic order even when a rotated corner has two extrema.
+  let start = 0
+  for (let i = 1; i < 4; i++) {
+    if (quad[i][0] + quad[i][1] < quad[start][0] + quad[start][1]) start = i
+  }
+  const [a,b,c,d] = quad.slice(start).concat(quad.slice(0, start))
+  return (b[0]-a[0])*(c[1]-a[1]) > (b[1]-a[1])*(c[0]-a[0]) ? [a,b,c,d] : [a,d,c,b]
 }
 
 function detectWithMask(gray, mask, w, h) {
@@ -282,6 +292,7 @@ function detectWithMask(gray, mask, w, h) {
   const res = pickPaperQuad(boundary, filled, count, w, h)
   if (!res) return null
   const q = refineQuad(orderQuad(res.q), boundary, w, h)
+  if (q.some(([x, y]) => x < 1 || y < 1 || x > w - 2 || y > h - 2)) return null
   // Bám cạnh: dọc mỗi cạnh, điểm ngay phía trong khung phải thuộc vùng
   // giấy — cạnh chéo kéo qua bàn phím/mặt bàn sẽ rớt kiểm này.
   const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4
@@ -299,9 +310,13 @@ function detectWithMask(gray, mask, w, h) {
       const y = Math.round(a[1] + dy * t + ny * inset)
       if (x < 0 || y < 0 || x >= w || y >= h) continue
       total++
-      if (filled[y * w + x]) hit++
+      const ox = Math.round(a[0] + dx * t - nx * inset)
+      const oy = Math.round(a[1] + dy * t - ny * inset)
+      if (ox < 0 || oy < 0 || ox >= w || oy >= h) continue
+      const inside = y * w + x, outside = oy * w + ox
+      if (filled[inside] && !filled[outside] && gray[inside] - gray[outside] >= 12) hit++
     }
-    if (total && hit / total < 0.45) return null
+    if (!total || hit / total < 0.55) return null
   }
   return q.map(([x, y]) => ({ x: x / w, y: y / h }))
 }
@@ -317,12 +332,24 @@ export function detectPaperQuad(imageData) {
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b)
     sat[i] = mx ? (mx - mn) / mx : 0
   }
-  const thr = Math.max(otsu(gray), 110)
-  for (const satMax of [0.26, 0.34, 0.45]) {
-    const mask = new Uint8Array(w * h)
+  // Try a brighter level when paper and table merge at the Otsu threshold.
+  const base = Math.max(otsu(gray) + 0.5, 90)
+  const mask = new Uint8Array(w * h)
+  for (const [thr, satMax] of [[base, 0.28], [Math.min(245, Math.max(175, base + 28)), 0.34], [base, 0.45]]) {
     for (let i = 0; i < w * h; i++) mask[i] = gray[i] > thr && sat[i] < satMax ? 1 : 0
     const q = detectWithMask(gray, mask, w, h)
     if (q) return q
   }
   return null
+}
+
+export function canAutoCapture(q) {
+  const area = q.reduce((sum, pt, i) => {
+    const next = q[(i + 1) % 4]
+    return sum + pt.x * next.y - next.x * pt.y
+  }, 0) / 2
+  return area >= 0.14 && q.every((pt, i) => {
+    const next = q[(i + 1) % 4]
+    return (next.x - pt.x) * (0.5 - pt.y) > (next.y - pt.y) * (0.5 - pt.x)
+  })
 }

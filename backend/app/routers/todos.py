@@ -144,24 +144,56 @@ def _needs_pending(user: dict, todo: dict) -> bool:
     return requires_department_approval(user, DEPARTMENT, todo.get("department"))
 
 
-def _store_pending(user: dict, todo: dict, payload: dict):
-    """Lưu yêu cầu chờ duyệt. Gửi sửa tiếp khi đang chờ: cập nhật payload,
-    giữ nguyên snapshot gốc để Không duyệt trả về đúng trạng thái ban đầu."""
+def _merge_pending_payload(existing_payload: dict, payload: dict, provided_keys=None) -> dict:
+    """Gộp một lần Submit vào yêu cầu chờ duyệt của cùng một project.
+
+    ``provided_keys`` là các trường người dùng vừa gửi giá trị đích tới:
+    trường khác bản gốc thì ghi vào payload, trường đã trả về đúng bản gốc
+    (không còn nằm trong ``payload`` diff) thì gỡ khỏi payload. Nhờ vậy
+    tick nhiều subtask + đổi trạng thái rồi Submit một lần, sửa tiếp khi
+    đang chờ duyệt, hoặc rút lại từng thay đổi đều không làm mất các
+    thay đổi còn lại trong cùng một yêu cầu duyệt gộp.
+    """
+    merged = dict(existing_payload or {})
+    keys = set(provided_keys) if provided_keys is not None else set(payload)
+    for key in keys:
+        if key in payload:
+            merged[key] = payload[key]
+        else:
+            merged.pop(key, None)
+    return merged
+
+
+def _store_pending(user: dict, todo: dict, payload: dict, provided_keys=None):
+    """Lưu yêu cầu chờ duyệt gộp. Gửi sửa tiếp khi đang chờ: cập nhật
+    payload, giữ nguyên snapshot gốc để Không duyệt trả về đúng trạng
+    thái ban đầu. Rút hết thay đổi về bản gốc thì huỷ yêu cầu chờ duyệt.
+
+    Trả về (pending_id, payload_gộp); pending_id None khi không còn
+    thay đổi nào chờ duyệt.
+    """
     _ensure_pending_table()
     existing = _pending_for(todo["id"])
     if existing:
-        merged = dict(existing.get("payload") or {})
-        merged.update(payload)
+        merged = _merge_pending_payload(existing.get("payload") or {}, payload, provided_keys)
+        if not merged:
+            execute(
+                "UPDATE todo_pending_changes SET status = 'cancelled', decided_by = :by, "
+                "decided_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = :id",
+                {"by": user["user_code"], "id": existing["id"]})
+            return None, {}
         execute(
             "UPDATE todo_pending_changes SET payload_json = :payload, "
             "requested_by = :by, requested_name = :name, updated_at = CURRENT_TIMESTAMP "
             "WHERE id = :id",
             {"payload": json.dumps(merged, ensure_ascii=False), "by": user["user_code"],
              "name": user["full_name"], "id": existing["id"]})
-        return existing["id"]
+        return existing["id"], merged
+    if not payload:
+        return None, {}
     snapshot = {f: todo.get(f) for f in _PENDING_FIELDS}
     snapshot["subtasks"] = [dict(x) for x in _subtasks_of(todo["id"])]
-    return insert("""
+    pending_id = insert("""
         INSERT INTO todo_pending_changes
             (todo_id, requested_by, requested_name, payload_json, snapshot_json)
         VALUES (:todo_id, :by, :name, :payload, :snapshot)
@@ -169,6 +201,7 @@ def _store_pending(user: dict, todo: dict, payload: dict):
     """, {"todo_id": todo["id"], "by": user["user_code"], "name": user["full_name"],
           "payload": json.dumps(payload, ensure_ascii=False),
           "snapshot": json.dumps(snapshot, ensure_ascii=False, default=str)})
+    return pending_id, dict(payload)
 
 
 def _apply_payload(todo_id: int, payload: dict):
@@ -727,12 +760,17 @@ def update_todo(
                         for x in _subtasks_of(todo_id)]
             if new_subs != old_subs:
                 payload["subtasks"] = new_subs
-        if not payload:
-            return {"status": "success", "pending": False, "message": "Không có thay đổi"}
-        _store_pending(user, dict(todo), payload)
-        events.publish("todo_updated", {"id": todo_id, "status": todo['status'], "pending_change": True})
-        return {"status": "success", "pending": True,
-                "message": "Đã gửi chờ trưởng phòng duyệt — duyệt mới áp dụng, không duyệt giữ nguyên như cũ"}
+        provided_keys = {k for k, v in raw.items() if v is not None}
+        if data.subtasks is not None:
+            provided_keys.add("subtasks")
+        _pending_id, merged = _store_pending(user, dict(todo), payload, provided_keys)
+        events.publish("todo_updated", {"id": todo_id, "status": todo['status'],
+                                        "pending_change": bool(merged)})
+        if not merged:
+            return {"status": "success", "pending": False,
+                    "message": "Không còn thay đổi chờ duyệt — công việc giữ nguyên như cũ"}
+        return {"status": "success", "pending": True, "change_count": len(merged),
+                "message": "Đã gửi toàn bộ thay đổi chờ trưởng phòng duyệt — duyệt mới áp dụng, không duyệt giữ nguyên như cũ"}
 
     is_dept_approved = 0 if approval_required else 1
     scope_or_department_changed = new_scope != todo['scope'] or (new_scope == DEPARTMENT and not same_dept(target_dept, todo['department']))
@@ -826,11 +864,14 @@ def update_todo_status(
     if data.status == "review":
         raise HTTPException(status_code=400, detail="Chờ duyệt không chọn trực tiếp — chuyển trạng thái sẽ tự vào Chờ duyệt")
     if _needs_pending(user, dict(todo)):
-        if data.status == todo["status"]:
-            return {"status": "success", "pending": False, "message": "Không có thay đổi"}
-        _store_pending(user, dict(todo), {"status": data.status})
-        events.publish("todo_updated", {"id": todo_id, "status": todo["status"], "pending_change": True})
-        return {"status": "success", "pending": True,
+        payload = {} if data.status == todo["status"] else {"status": data.status}
+        _pending_id, merged = _store_pending(user, dict(todo), payload, {"status"})
+        events.publish("todo_updated", {"id": todo_id, "status": todo["status"],
+                                        "pending_change": bool(merged)})
+        if not merged:
+            return {"status": "success", "pending": False,
+                    "message": "Không còn thay đổi chờ duyệt — công việc giữ nguyên như cũ"}
+        return {"status": "success", "pending": True, "change_count": len(merged),
                 "message": "Đã gửi chờ trưởng phòng duyệt — duyệt mới chuyển trạng thái, không duyệt giữ nguyên như cũ"}
 
     # Nhân viên bấm Hoàn thành ở phòng có duyệt -> việc vào ô Chờ duyệt,

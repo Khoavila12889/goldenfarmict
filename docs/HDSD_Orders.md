@@ -11,7 +11,7 @@ Màn hình **Trung tâm đơn hàng & CRM** gồm 5 tab tích hợp liền mạc
 
 | Tab | Chức năng chính | Đối tượng sử dụng |
 |---|---|---|
-| **1. Đơn hàng** | Theo dõi đơn *Hôm nay / Chưa duyệt / Tất cả*, lọc nhanh *Chờ xuất / Đã xuất*, tổng hợp giá trị trang, in **Phiếu XK tạm**, bấm tên KH mở thẳng **Hồ sơ 360°**. | Sales, Kho, Kế toán |
+| **1. Đơn hàng** | Mặc định *Hôm nay + Tất cả XK + dạng bảng*; lọc nhanh *Chờ xuất / Đã xuất*; **chọn Ngày hoặc Tháng để xem đơn cũ** kèm tổng kế toán cả kỳ; cột **Tiền hàng (trước thuế) · Thuế VAT · Tổng thanh toán (sau thuế)** + dòng *Cộng trang này*; in **Phiếu XK tạm**, bấm tên KH mở thẳng **Hồ sơ 360°**. | Sales, Kho, Kế toán |
 | **2. Báo cáo & Dự báo** | Doanh thu theo tháng & xu hướng ngày, **Dự báo doanh thu cả tháng (Run-rate)**, thanh tiến độ xuất kho, cơ cấu *Khách quay lại vs Khách mới*, Top KH & Ngành hàng/Thương hiệu, xuất CSV. | Quản lý, Ban GĐ |
 | **3. Khách hàng CRM** | Phân hạng **RFM** (*VIP, Thân thiết, Tiềm năng, Cần chăm sóc >30 ngày, Ngủ đông >60 ngày*), cảnh báo **Trễ chu kỳ đặt hàng** (`Smart Reorder`), lọc nhanh **`KH của tôi`**, tìm theo tên/mã KH/phụ trách/tag. | Sales, Quản lý |
 | **4. Cơ hội & Chỉ tiêu** | Bảng **Kanban 6 giai đoạn** (*Tiềm năng → Khảo sát → Báo giá → Thương lượng → Chốt đơn / Thất bại*) tính **Weighted Forecast**; **Bảng xếp hạng & Chỉ tiêu doanh số Sales** theo tháng. | Sales, Trưởng nhóm |
@@ -27,6 +27,7 @@ Màn hình **Trung tâm đơn hàng & CRM** gồm 5 tab tích hợp liền mạc
    - Bấm **`Tự động sinh nhắc việc`** (1 lần/tuần hoặc đầu tuần) để hệ thống tự quét khách **trễ chu kỳ đặt** hoặc **>30 ngày chưa mua** và tạo nhắc việc (tự chống trùng trong 7 ngày).
 2. Chuyển sang tab **Đơn hàng**:
    - Chọn **Hôm nay** + lọc **`Chờ xuất`** để phối hợp kho xử lý kịp tiến độ giao hàng; xuất **Phiếu XK tạm** khi cần.
+   - Xem đơn cũ: chọn **Ngày** (một ngày) hoặc **Tháng** (cả tháng) trên thanh lọc — danh sách và dải tổng *Tiền hàng / VAT / Tổng thanh toán / Đã xuất / Chờ xuất* chuyển theo kỳ đã chọn; bấm **Xoá lọc** hoặc tab **Hôm nay/Tất cả** để quay lại. Tab **Chưa duyệt** kết hợp được với Ngày/Tháng (đơn chưa duyệt trong kỳ).
 
 ### B. Quy trình Chăm sóc Khách hàng 360° (Trong ngày)
 1. Bấm vào tên bất kỳ khách hàng nào (từ bảng Đơn hàng, Top KH hoặc Khách hàng CRM) để mở **Drawer Hồ sơ Khách hàng 360°** (đóng nhanh bằng phím `Esc`):

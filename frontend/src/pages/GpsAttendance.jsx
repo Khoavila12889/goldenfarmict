@@ -599,7 +599,7 @@ function GpsAttendanceInner() {
       </button>
       {isAdmin && (
         <button type="button" className={`gps-tab ${activeTab === 'enroll' ? 'active' : ''}`} onClick={() => setActiveTab('enroll')}>
-          <Settings size={16} /><span>Cài đặt lấy mẫu</span>
+          <Settings size={16} /><span>Cài đặt xác thực</span>
         </button>
       )}
     </nav>

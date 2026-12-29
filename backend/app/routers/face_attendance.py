@@ -607,15 +607,15 @@ def self_enroll(
     ensure_face_tables()
     user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
     if not body.consent:
-        raise HTTPException(400, "Cần đồng ý tạo mẫu khuôn mặt của chính bạn trước khi gửi")
+        raise HTTPException(400, "Cần đồng ý cập nhật dữ liệu xác thực khuôn mặt của chính bạn trước khi gửi")
     has = _has_template(user["user_code"])
     if has is True:
-        raise HTTPException(409, "Bạn đã có mẫu khuôn mặt. Cần đổi mẫu thì liên hệ quản trị.")
+        raise HTTPException(409, "Bạn đã có dữ liệu xác thực. Cần cập nhật lại thì liên hệ quản trị.")
     if has is None:
-        raise HTTPException(502, "Chưa kiểm tra được mẫu hiện có. Thử lại sau ít phút.")
+        raise HTTPException(502, "Chưa kiểm tra được dữ liệu xác thực hiện có. Thử lại sau ít phút.")
     for img in body.images:
         if not isinstance(img, str) or len(img) < 1000 or len(img) > 700000:
-            raise HTTPException(400, "Khung mẫu không hợp lệ. Quay lại video tạo mẫu.")
+            raise HTTPException(400, "Khung xác thực không hợp lệ. Quay lại video xác thực.")
     name, dept = _emp_info(user["user_code"], user.get("user_dept") or "")
     try:
         row = fetchone_commit(
@@ -628,12 +628,12 @@ def self_enroll(
     except Exception:
         raise HTTPException(409, "Mẫu của bạn đang chờ admin duyệt. Admin duyệt xong mới chấm IN/OUT được.")
     return {"ok": True, "status": "pending", "request_id": (row or {}).get("id"),
-            "message": "Đã gửi mẫu. Chờ admin kiểm tra duyệt, duyệt xong mới chấm IN/OUT được."}
+            "message": "Đã gửi dữ liệu xác thực. Chờ admin kiểm tra duyệt, duyệt xong mới chấm IN/OUT được."}
 
 
 def _require_admin(user: dict) -> None:
     if user.get("user_role") != "admin":
-        raise HTTPException(403, "Chỉ admin mới kiểm tra duyệt mẫu khuôn mặt")
+        raise HTTPException(403, "Chỉ admin mới kiểm tra duyệt dữ liệu xác thực")
 
 
 @router.get("/admin/template-requests")
@@ -689,13 +689,13 @@ def admin_approve_template(
         {"id": request_id},
     )
     if not req:
-        raise HTTPException(404, "Không còn mẫu chờ duyệt này (có thể đã duyệt/không duyệt rồi)")
+        raise HTTPException(404, "Không còn dữ liệu chờ duyệt này (có thể đã duyệt/không duyệt rồi)")
     try:
         images = json.loads(req.get("images") or "[]")
     except Exception:
         images = []
     if len(images) != 5:
-        raise HTTPException(422, "Mẫu chờ duyệt thiếu khung hình, yêu cầu nhân viên tạo lại")
+        raise HTTPException(422, "Mẫu chờ duyệt thiếu khung hình, yêu cầu nhân viên cập nhật lại")
     try:
         result = _facecheck_call(
             "/api/internal/enroll",
@@ -703,21 +703,21 @@ def admin_approve_template(
              "consent": True, "replace": True, "images": images},
         )
     except HTTPException as exc:
-        # Khung mẫu không dùng được (không thấy khuôn mặt rõ): giữ
+        # Khung xác thực không dùng được (không thấy khuôn mặt rõ): giữ
         # 'pending' thì nhân viên kẹt vĩnh viễn, không gửi lại được.
-        # Chuyển không duyệt kèm lý do để nhân viên lấy lại mẫu ngay.
+        # Chuyển không duyệt kèm lý do để nhân viên cập nhật lại dữ liệu xác thực ngay.
         if exc.status_code in (400, 422):
-            note = ("Khung mẫu không thấy khuôn mặt rõ nên chưa duyệt được. "
-                    "Lấy lại mẫu: đủ sáng, mặt trọn trong khung oval, "
+            note = ("Khung xác thực không thấy khuôn mặt rõ nên chưa duyệt được. "
+                    "Cập nhật lại dữ liệu xác thực: đủ sáng, mặt trọn trong khung oval, "
                     "không bị che, quay đủ 5 góc theo hướng dẫn.")
             execute(
                 "UPDATE face_template_requests SET status = 'rejected', images = '', "
                 "note = :note, reviewed_by = :by, reviewed_at = now() WHERE id = :id",
                 {"note": note, "by": user["user_code"], "id": request_id},
             )
-            log.warning("Duyệt mẫu %s không được (%s), đã chuyển không duyệt để lấy lại",
+            log.warning("Duyệt dữ liệu %s không được (%s), đã chuyển không duyệt để lấy lại",
                         req["employee_code"], exc.detail)
-            raise HTTPException(422, f"Chưa duyệt được mẫu {req['employee_name']} "
+            raise HTTPException(422, f"Chưa duyệt được dữ liệu xác thực {req['employee_name']} "
                                      f"({req['employee_code']}): {note}")
         raise
     execute(
@@ -727,7 +727,7 @@ def admin_approve_template(
     )
     return {"ok": True, "status": "approved",
             "employee_code": req["employee_code"],
-            "message": f"Đã duyệt mẫu {req['employee_name']} ({req['employee_code']})",
+            "message": f"Đã duyệt dữ liệu xác thực {req['employee_name']} ({req['employee_code']})",
             "enroll": result}
 
 
@@ -749,7 +749,7 @@ def admin_reject_template(
         {"id": request_id},
     )
     if not req:
-        raise HTTPException(404, "Không còn mẫu chờ duyệt này (có thể đã duyệt/không duyệt rồi)")
+        raise HTTPException(404, "Không còn dữ liệu chờ duyệt này (có thể đã duyệt/không duyệt rồi)")
     execute(
         "UPDATE face_template_requests SET status = 'rejected', images = '', "
         "note = :note, reviewed_by = :by, reviewed_at = now() WHERE id = :id",
@@ -757,7 +757,7 @@ def admin_reject_template(
     )
     return {"ok": True, "status": "rejected",
             "employee_code": req["employee_code"],
-            "message": f"Đã không duyệt mẫu {req['employee_name']} ({req['employee_code']}), nhân viên tạo lại"}
+            "message": f"Đã không duyệt dữ liệu xác thực {req['employee_name']} ({req['employee_code']}), nhân viên cập nhật lại"}
 
 
 @router.get("/admin/templates")

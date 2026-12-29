@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import {
   CheckSquare, Plus, Search, Filter, Calendar, User, Tag,
   Clock, AlertCircle, CheckCircle2, MoreVertical, Trash2, Edit2,
@@ -99,8 +99,15 @@ export default function Todos() {
   const [todoAttachments, setTodoAttachments] = useState([])
   const [detailBusy, setDetailBusy] = useState(false)
   const [detailSubtasks, setDetailSubtasks] = useState([])
+  const [detailBaseSubtasks, setDetailBaseSubtasks] = useState([])
+  const [detailStatus, setDetailStatus] = useState('')
+  const [detailBaseStatus, setDetailBaseStatus] = useState('')
   const [detailNewSubtask, setDetailNewSubtask] = useState('')
   const [detailSubtaskBusy, setDetailSubtaskBusy] = useState(false)
+  // Multiple edit: trạng thái đổi trên thẻ được giữ nháp tại máy,
+  // chỉ gửi duyệt khi bấm Submit trên thẻ.
+  const [stagedCardStatus, setStagedCardStatus] = useState({})
+  const [formInitialSnapshot, setFormInitialSnapshot] = useState('')
   
   // Auxiliary data
   const [employees, setEmployees] = useState([])
@@ -138,18 +145,103 @@ export default function Todos() {
 
   const isAwaitingDecision = (todo) => isPendingApproval(todo) || todo.status === 'review' || !!todo.pending_change
 
+  const approvalRequiredFor = (department) => {
+    const entry = Object.entries(todoCapabilities.approval_by_department || {})
+      .find(([name]) => name.trim().toLowerCase() === String(department || '').trim().toLowerCase())
+    return entry ? entry[1] : false
+  }
+
+  // Nhân viên ở phòng bật duyệt: mọi thay đổi gom nháp, Submit mới gửi
+  // trưởng phòng duyệt một lần. Trưởng/phó phòng, admin, phòng tắt duyệt
+  // (RD/NCUD) và việc cá nhân áp dụng ngay như cũ.
+  const isManagerOfDept = (department) => {
+    if (userRole === 'admin') return true
+    if (userRole !== 'head' && userRole !== 'deputy') return false
+    const allowed = todoCapabilities.allowed_departments
+    if (!Array.isArray(allowed)) return true
+    return allowed.some(name => String(name).trim().toLowerCase() === String(department || '').trim().toLowerCase())
+  }
+  const needsApprovalBatch = (todo) => !!todo
+    && todo.scope === 'department'
+    && Number(todo.is_dept_approved) === 1
+    && approvalRequiredFor(todo.department)
+    && !isManagerOfDept(todo.department)
+
+  const pendingPayload = (todo) => todo?.pending_change?.payload || {}
+  // Giá trị đích người dùng đang hướng tới: bản chờ duyệt (nếu có) đè lên
+  // bản gốc, để sửa tiếp khi đang chờ không làm mất thay đổi đã gửi.
+  const intendedSubtasks = (todo) => {
+    const pending = pendingPayload(todo).subtasks
+    const source = Array.isArray(pending) ? pending : (todo?.subtasks || [])
+    return source.map(sub => ({ ...sub, is_completed: sub.is_completed ? 1 : 0 }))
+  }
+  const intendedStatus = (todo) => pendingPayload(todo).status
+    || (todo?.status === 'review' ? 'in_progress' : todo?.status || 'todo')
+
+  const normalizeSubtasks = (list) => (list || [])
+    .filter(sub => (sub.title || '').trim())
+    .map(sub => ({ title: (sub.title || '').trim(), is_completed: sub.is_completed ? 1 : 0 }))
+
+  const subtaskChangeCount = (base, draft) => {
+    const before = normalizeSubtasks(base)
+    const after = normalizeSubtasks(draft)
+    let count = Math.abs(before.length - after.length)
+    for (let i = 0; i < Math.min(before.length, after.length); i += 1) {
+      if (before[i].title !== after[i].title || before[i].is_completed !== after[i].is_completed) count += 1
+    }
+    return count
+  }
+
+  const detailChangeCount = () => (viewingTodo
+    ? subtaskChangeCount(detailBaseSubtasks, detailSubtasks)
+      + (detailStatus !== detailBaseStatus ? 1 : 0)
+    : 0)
+  const detailDraftDirty = () => detailChangeCount() > 0
+
+  const currentFormSnapshot = () => JSON.stringify({
+    title: formTitle, description: formDesc, scope: formScope, department: formDept,
+    assignee_code: String(formAssigneeCode || ''), priority: formPriority,
+    due_date: formDueDate, start_date: formStartDate, tags: formTags,
+    subtasks: normalizeSubtasks(formSubtasks),
+  })
+  const formIsDirty = () => !!editingTodo && !!formInitialSnapshot
+    && currentFormSnapshot() !== formInitialSnapshot
+
   const pendingSummary = (todo) => {
-    const payload = todo.pending_change?.payload || {}
+    const payload = pendingPayload(todo)
+    const snapshot = todo.pending_change?.snapshot || {}
     const labels = { title: 'Tiêu đề', description: 'Mô tả', scope: 'Phạm vi', department: 'Phòng ban',
       assignee_code: 'Người nhận', assignee_name: 'Người nhận', status: 'Trạng thái',
       priority: 'Ưu tiên', due_date: 'Hạn chót', start_date: 'Ngày bắt đầu', tags: 'Tags', subtasks: 'Việc nhỏ' }
     const statusLabels = { todo: 'Cần làm', in_progress: 'Đang xử lý', completed: 'Hoàn thành', cancelled: 'Hủy' }
-    return Object.entries(payload).map(([key, value]) => {
-      const shown = key === 'status' ? (statusLabels[value] || value)
-        : key === 'subtasks' ? `${(value || []).length} việc nhỏ`
-        : String(value ?? '')
-      return `${labels[key] || key}: ${shown}`
-    })
+    const lines = []
+    for (const [key, value] of Object.entries(payload)) {
+      if (key === 'subtasks') {
+        const before = Array.isArray(snapshot.subtasks) ? snapshot.subtasks.map(sub => ({ ...sub })) : null
+        if (!before) {
+          lines.push(`Việc nhỏ: ${(value || []).length} việc nhỏ`)
+          continue
+        }
+        for (const sub of value || []) {
+          const idx = before.findIndex(item => item.title === sub.title)
+          if (idx === -1) {
+            lines.push(`+ Thêm việc nhỏ: ${sub.title}`)
+          } else {
+            const old = before.splice(idx, 1)[0]
+            if (!!old.is_completed !== !!sub.is_completed) {
+              lines.push(sub.is_completed
+                ? `✓ Hoàn thành việc nhỏ: ${sub.title}`
+                : `↩ Bỏ hoàn thành việc nhỏ: ${sub.title}`)
+            }
+          }
+        }
+        for (const old of before) lines.push(`− Xoá việc nhỏ: ${old.title}`)
+        continue
+      }
+      const shown = key === 'status' ? (statusLabels[value] || value) : String(value ?? '')
+      lines.push(`${labels[key] || key}: ${shown}`)
+    }
+    return lines
   }
 
   const handleApproveTodo = async (todoId) => {
@@ -224,9 +316,11 @@ export default function Todos() {
       ])
       const capabilities = resTodos.data?.permissions || {}
       setTodoCapabilities(capabilities)
-      setTodos(resTodos.data?.data || [])
+      const nextTodos = resTodos.data?.data || []
+      setTodos(nextTodos)
       setStats(resStats.data?.data || { total: 0, todo: 0, in_progress: 0, completed: 0, overdue: 0 })
-    } catch (err) {} finally {
+      return nextTodos
+    } catch (err) { return [] } finally {
       setLoading(false)
     }
   }
@@ -274,24 +368,47 @@ export default function Todos() {
     setStartDateError('')
     setFormTags('')
     setFormSubtasks([])
+    setFormInitialSnapshot('')
     setShowModal(true)
   }
 
   const openEditModal = (todo) => {
+    // Đang chờ duyệt thì mở form trên bản chờ duyệt để sửa tiếp/gộp thêm,
+    // không quay về bản gốc làm mất thay đổi đã Submit trước đó.
+    const payload = pendingPayload(todo)
+    const pick = (key, fallback) => (payload[key] !== undefined ? payload[key] : fallback)
+    const intended = {
+      title: pick('title', todo.title) || '',
+      description: pick('description', todo.description) || '',
+      scope: pick('scope', todo.scope) || 'personal',
+      department: pick('department', todo.department) || '',
+      assignee_code: String(pick('assignee_code', todo.assignee_code) || ''),
+      priority: pick('priority', todo.priority) || 'medium',
+      due_date: pick('due_date', todo.due_date) || '',
+      start_date: pick('start_date', todo.start_date) || '',
+      tags: pick('tags', todo.tags) || '',
+      subtasks: normalizeSubtasks(intendedSubtasks(todo)),
+    }
     setEditingTodo(todo)
-    setFormTitle(todo.title)
-    setFormDesc(todo.description || '')
-    setFormScope(todo.scope)
-    setFormDept(todo.department || '')
-    setFormAssigneeCode(todo.assignee_code ? String(todo.assignee_code) : '')
-    setFormPriority(todo.priority)
-    setFormDueDate(todo.due_date || '')
+    setFormTitle(intended.title)
+    setFormDesc(intended.description)
+    setFormScope(intended.scope)
+    setFormDept(intended.department)
+    setFormAssigneeCode(intended.assignee_code)
+    setFormPriority(intended.priority)
+    setFormDueDate(intended.due_date)
     setDueDateError('')
-    setFormStartDate(todo.start_date || '')
+    setFormStartDate(intended.start_date)
     setStartDateError('')
-    setFormTags(todo.tags || '')
-    setFormSubtasks(todo.subtasks ? todo.subtasks.map(s => ({ ...s })) : [])
+    setFormTags(intended.tags)
+    setFormSubtasks(intended.subtasks.map(sub => ({ ...sub })))
+    setFormInitialSnapshot(JSON.stringify(intended))
     setShowModal(true)
+  }
+
+  const closeEditModal = () => {
+    if (formIsDirty() && !window.confirm('Có thay đổi chưa gửi. Đóng và bỏ các thay đổi này?')) return
+    setShowModal(false)
   }
 
   const handleScopeChange = (val) => {
@@ -339,13 +456,45 @@ export default function Todos() {
     }
   }
 
-  const handleStatusChange = async (todoId, newStatus) => {
+  const handleStatusChange = async (todo, newStatus) => {
+    // Phòng bật duyệt: đổi trạng thái trên thẻ chỉ là nháp, hiện nút
+    // Gửi duyệt ngay trên thẻ — Submit mới gửi trưởng phòng.
+    if (needsApprovalBatch(todo)) {
+      setStagedCardStatus(prev => {
+        const next = { ...prev }
+        if (newStatus === intendedStatus(todo)) delete next[todo.id]
+        else next[todo.id] = newStatus
+        return next
+      })
+      return
+    }
     try {
-      const res = await updateTodoStatus(todoId, newStatus)
+      const res = await updateTodoStatus(todo.id, newStatus)
       if (res?.data?.pending) alert(res.data.message)
       fetchData()
     } catch (err) {
       alert(err.response?.data?.detail || 'Không thể cập nhật trạng thái công việc')
+    }
+  }
+
+  const cancelCardStatus = (todoId) => {
+    setStagedCardStatus(prev => {
+      const next = { ...prev }
+      delete next[todoId]
+      return next
+    })
+  }
+
+  const submitCardStatus = async (todo) => {
+    const newStatus = stagedCardStatus[todo.id]
+    if (!newStatus) return
+    try {
+      const res = await updateTodoStatus(todo.id, newStatus)
+      cancelCardStatus(todo.id)
+      if (res?.data?.message) alert(res.data.message)
+      fetchData()
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Không thể gửi trạng thái chờ duyệt')
     }
   }
 
@@ -435,37 +584,10 @@ export default function Todos() {
     setFormSubtasks(prev => prev.map((sub, i) => i === index ? { ...sub, title: newTitle } : sub))
   }
 
-  const persistDetailSubtasks = async (next, prev) => {
-    if (!viewingTodo) return
-    setDetailSubtaskBusy(true)
-    try {
-      const payload = next
-        .filter(s => (s.title || '').trim())
-        .map(s => ({ title: (s.title || '').trim(), is_completed: s.is_completed ? 1 : 0 }))
-      const res = await updateTodo(viewingTodo.id, { subtasks: payload })
-      if (res?.data?.pending) {
-        alert(res.data.message)
-        setDetailSubtasks(prev)
-        fetchData()
-        return
-      }
-      const done = next.filter(s => s.is_completed).length
-      setViewingTodo(p => p ? {
-        ...p,
-        subtasks: next,
-        subtask_count: next.length,
-        subtask_done: done,
-        progress_pct: next.length ? Math.round(done / next.length * 100) : (p.status === 'completed' ? 100 : 0)
-      } : p)
-      fetchData()
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Không thể cập nhật subtask')
-      setDetailSubtasks(prev)
-    } finally {
-      setDetailSubtaskBusy(false)
-    }
-  }
-
+  // Multiple edit trong chi tiết project: tick/thêm/xoá việc nhỏ và đổi
+  // trạng thái chỉ sửa bản nháp tại máy. Nút Submit hiện khi có thay đổi;
+  // bấm Submit mới gửi toàn bộ thay đổi một lần (gửi duyệt nếu phòng bật
+  // duyệt, lưu ngay nếu không).
   const handleDetailAddSubtask = () => {
     if (!detailNewSubtask.trim() || detailSubtaskBusy) return
     const lines = detailNewSubtask
@@ -474,22 +596,60 @@ export default function Todos() {
       .filter(Boolean)
     if (lines.length === 0) return
     const newItems = lines.map(title => ({ title, is_completed: 0 }))
-    const next = [...detailSubtasks, ...newItems]
-    setDetailSubtasks(next)
+    setDetailSubtasks(prev => [...prev, ...newItems])
     setDetailNewSubtask('')
-    persistDetailSubtasks(next, detailSubtasks)
   }
 
   const handleDetailToggleSubtask = (idx) => {
-    const next = detailSubtasks.map((s, i) => i === idx ? { ...s, is_completed: s.is_completed ? 0 : 1 } : s)
-    setDetailSubtasks(next)
-    persistDetailSubtasks(next, detailSubtasks)
+    setDetailSubtasks(prev => prev.map((sub, i) => (
+      i === idx ? { ...sub, is_completed: sub.is_completed ? 0 : 1 } : sub
+    )))
   }
 
   const handleDetailRemoveSubtask = (idx) => {
-    const next = detailSubtasks.filter((_, i) => i !== idx)
-    setDetailSubtasks(next)
-    persistDetailSubtasks(next, detailSubtasks)
+    setDetailSubtasks(prev => prev.filter((_, i) => i !== idx))
+  }
+
+  const cancelDetailDraft = () => {
+    setDetailSubtasks(detailBaseSubtasks.map(sub => ({ ...sub })))
+    setDetailStatus(detailBaseStatus)
+    setDetailNewSubtask('')
+  }
+
+  const submitDetailDraft = async () => {
+    if (!viewingTodo || detailSubtaskBusy || !detailDraftDirty()) return
+    setDetailSubtaskBusy(true)
+    try {
+      const payload = { subtasks: normalizeSubtasks(detailSubtasks) }
+      if (viewingTodo.permissions?.can_change_status) payload.status = detailStatus
+      const res = await updateTodo(viewingTodo.id, payload)
+      if (res?.data && 'pending' in res.data && res.data.message) alert(res.data.message)
+      const nextTodos = await fetchData()
+      const updated = (nextTodos || []).find(todo => todo.id === viewingTodo.id)
+      if (updated) {
+        const subs = intendedSubtasks(updated)
+        const status = intendedStatus(updated)
+        setViewingTodo(updated)
+        setDetailSubtasks(subs.map(sub => ({ ...sub })))
+        setDetailBaseSubtasks(subs.map(sub => ({ ...sub })))
+        setDetailStatus(status)
+        setDetailBaseStatus(status)
+      } else {
+        setDetailBaseSubtasks(detailSubtasks.map(sub => ({ ...sub })))
+        setDetailBaseStatus(detailStatus)
+      }
+      setDetailNewSubtask('')
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Không thể gửi thay đổi')
+    } finally {
+      setDetailSubtaskBusy(false)
+    }
+  }
+
+  const closeTodoDetail = () => {
+    if (detailDraftDirty()
+      && !window.confirm('Có thay đổi chưa gửi. Đóng và bỏ các thay đổi này?')) return
+    setViewingTodo(null)
   }
 
   const openTodoDetail = async (todo) => {
@@ -497,7 +657,11 @@ export default function Todos() {
     setTodoComments([])
     setTodoAttachments([])
     setCommentText('')
-    setDetailSubtasks((todo.subtasks || []).map(s => ({ ...s })))
+    const subs = intendedSubtasks(todo)
+    setDetailSubtasks(subs.map(sub => ({ ...sub })))
+    setDetailBaseSubtasks(subs.map(sub => ({ ...sub })))
+    setDetailStatus(intendedStatus(todo))
+    setDetailBaseStatus(intendedStatus(todo))
     setDetailNewSubtask('')
     setDetailSubtaskBusy(false)
     setDetailBusy(true)
@@ -652,11 +816,6 @@ export default function Todos() {
     }
   }
 
-  const approvalRequiredFor = (department) => {
-    const entry = Object.entries(todoCapabilities.approval_by_department || {})
-      .find(([name]) => name.trim().toLowerCase() === String(department || '').trim().toLowerCase())
-    return entry ? entry[1] : false
-  }
   const formRequiresApproval = formScope === 'department' && approvalRequiredFor(formDept)
   const showReviewColumn = false // An cot Cho duyet theo yeu cau 2026-12-10
   const columns = useMemo(() => {
@@ -977,9 +1136,9 @@ export default function Todos() {
 
                           <div style={{ marginTop: '4px' }} onClick={(e) => e.stopPropagation()}>
                             <select
-                              value={todo.status === 'review' ? 'in_progress' : todo.status}
+                              value={stagedCardStatus[todo.id] ?? intendedStatus(todo)}
                               onChange={(e) => {
-                                if (todo.permissions?.can_change_status) handleStatusChange(todo.id, e.target.value)
+                                if (todo.permissions?.can_change_status) handleStatusChange(todo, e.target.value)
                               }}
                               className={`form-control status-${todo.status}`}
                               disabled={!todo.permissions?.can_change_status || todo.status === 'review'}
@@ -990,6 +1149,22 @@ export default function Todos() {
                               <option value="completed">Hoàn thành</option>
                               <option value="cancelled">Hủy</option>
                             </select>
+                            {pendingPayload(todo).status && !stagedCardStatus[todo.id] && (
+                              <div className="todo-pending-status-note">
+                                Trạng thái chờ duyệt: {{ todo: 'Cần làm', in_progress: 'Đang xử lý', completed: 'Hoàn thành', cancelled: 'Hủy' }[pendingPayload(todo).status] || pendingPayload(todo).status}
+                              </div>
+                            )}
+                            {stagedCardStatus[todo.id] && (
+                              <div className="todo-card-submit-bar">
+                                <span>Chưa gửi duyệt</span>
+                                <button type="button" className="todo-card-submit-btn" onClick={() => submitCardStatus(todo)}>
+                                  Gửi duyệt (Submit)
+                                </button>
+                                <button type="button" className="todo-card-cancel-btn" onClick={() => cancelCardStatus(todo.id)}>
+                                  Huỷ
+                                </button>
+                              </div>
+                            )}
                           </div>
 
                           <div className="todo-card-footer">
@@ -1020,9 +1195,9 @@ export default function Todos() {
       )}
 
       {viewingTodo && (
-        <div className="todo-modal-overlay" onClick={() => setViewingTodo(null)}>
+        <div className="todo-modal-overlay" onClick={closeTodoDetail}>
           <div className="todo-detail-modal-content" onClick={(e) => e.stopPropagation()}>
-            <button className="modal-close-btn" style={{ position: 'absolute', top: '15px', right: '15px', zIndex: 10 }} onClick={() => setViewingTodo(null)}>
+            <button className="modal-close-btn" style={{ position: 'absolute', top: '15px', right: '15px', zIndex: 10 }} onClick={closeTodoDetail}>
               <X size={24} />
             </button>
             <div className="todo-detail-layout">
@@ -1071,6 +1246,28 @@ export default function Todos() {
                   </div>
                 )}
 
+                {viewingTodo.permissions?.can_change_status && (
+                  <div className="todo-detail-status-row">
+                    <label htmlFor="todo-detail-status">Trạng thái</label>
+                    <select
+                      id="todo-detail-status"
+                      className="form-control"
+                      value={detailStatus}
+                      onChange={(e) => setDetailStatus(e.target.value)}
+                      disabled={detailSubtaskBusy || viewingTodo.status === 'review'}
+                      title={viewingTodo.status === 'review' ? 'Đang chờ trưởng phòng duyệt hoàn thành' : ''}
+                    >
+                      <option value="todo">Cần làm</option>
+                      <option value="in_progress">Đang xử lý</option>
+                      <option value="completed">Hoàn thành</option>
+                      <option value="cancelled">Hủy</option>
+                    </select>
+                    {pendingPayload(viewingTodo).status && detailStatus === detailBaseStatus && (
+                      <span className="todo-pending-status-note">Đang chờ trưởng phòng duyệt</span>
+                    )}
+                  </div>
+                )}
+
                 <div className="todo-detail-section">
                   <h3><ListTodo size={16}/> Mô tả công việc</h3>
                   <div className="todo-desc-text">{viewingTodo.description || 'Không có mô tả chi tiết.'}</div>
@@ -1083,6 +1280,14 @@ export default function Todos() {
                       {detailSubtasks.filter(s => s.is_completed).length}/{detailSubtasks.length}
                     </span>
                   </div>
+
+                  {viewingTodo.permissions?.can_edit && (
+                    <p className="todo-multi-edit-hint">
+                      {needsApprovalBatch(viewingTodo)
+                        ? 'Tick nhiều việc nhỏ, đổi trạng thái thoải mái — bấm Gửi duyệt (Submit) mới gửi toàn bộ cho trưởng phòng duyệt một lần.'
+                        : 'Tick nhiều việc nhỏ, đổi trạng thái thoải mái — bấm Lưu thay đổi để áp dụng toàn bộ một lần.'}
+                    </p>
+                  )}
 
                   {viewingTodo.permissions?.can_manage_subtasks && (
                     <div className="subtask-add-row" style={{ marginBottom: 10 }}>
@@ -1197,6 +1402,26 @@ export default function Todos() {
                     {todoAttachments.length === 0 && <div className="empty-state" style={{ padding: '1rem' }}>Chưa có file hay liên kết nào đính kèm.</div>}
                   </div>
                 </div>
+                {detailDraftDirty() && (
+                  <div className="todo-submit-bar">
+                    <span className="todo-submit-bar-text">
+                      <strong>{detailChangeCount()} thay đổi chưa gửi</strong>
+                      <small>
+                        {needsApprovalBatch(viewingTodo)
+                          ? 'Chỉnh sửa tiếp thoải mái, Submit mới gửi trưởng phòng duyệt.'
+                          : 'Bấm lưu để áp dụng toàn bộ thay đổi.'}
+                      </small>
+                    </span>
+                    <button type="button" className="scope-btn" onClick={cancelDetailDraft} disabled={detailSubtaskBusy}>
+                      Huỷ thay đổi
+                    </button>
+                    <button type="button" className="btn-primary" onClick={submitDetailDraft} disabled={detailSubtaskBusy}>
+                      {detailSubtaskBusy
+                        ? 'Đang gửi...'
+                        : needsApprovalBatch(viewingTodo) ? 'Gửi duyệt (Submit)' : 'Lưu thay đổi'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="todo-detail-right">
@@ -1241,11 +1466,11 @@ export default function Todos() {
       )}
 
       {showModal && (
-        <div className="todo-modal-overlay" onClick={() => setShowModal(false)}>
+        <div className="todo-modal-overlay" onClick={closeEditModal}>
           <div className="todo-modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="todo-modal-header">
               <h2>{editingTodo ? 'Chỉnh sửa Công việc' : 'Tạo mới Công việc'}</h2>
-              <button className="modal-close-btn" onClick={() => setShowModal(false)}>
+              <button className="modal-close-btn" onClick={closeEditModal}>
                 <X size={20} />
               </button>
             </div>
@@ -1477,9 +1702,18 @@ export default function Todos() {
               </div>
 
               <div className="todo-modal-footer">
-                <button type="button" className="scope-btn" onClick={() => setShowModal(false)}>Đóng</button>
+                {formIsDirty() && (
+                  <span className="todo-dirty-note">
+                    {needsApprovalBatch(editingTodo)
+                      ? 'Có thay đổi chưa gửi — Submit gửi toàn bộ cho trưởng phòng duyệt'
+                      : 'Có thay đổi chưa lưu'}
+                  </span>
+                )}
+                <button type="button" className="scope-btn" onClick={closeEditModal}>Đóng</button>
                 <button type="submit" className="btn-primary">
-                  {editingTodo ? 'Lưu thay đổi' : 'Tạo mới'}
+                  {editingTodo
+                    ? (needsApprovalBatch(editingTodo) ? 'Gửi duyệt (Submit)' : 'Lưu thay đổi')
+                    : 'Tạo mới'}
                 </button>
               </div>
             </form>

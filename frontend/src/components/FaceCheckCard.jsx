@@ -34,7 +34,7 @@ function fmtDate(iso) {
   }
 }
 
-// Lấy mẫu chuẩn như app ngân hàng: quay video 5 giây theo hướng dẫn
+// Cập nhật dữ liệu chuẩn như app ngân hàng: quay video 5 giây theo hướng dẫn
 // từng góc, máy tự trích 5 khung hình làm mẫu, xem trước rồi mới lưu.
 const ENROLL_STEPS = [
   'Nhìn thẳng vào khung',
@@ -49,7 +49,7 @@ const ENROLL_STEPS = [
 // diện 1:N, tự xác định IN/OUT, ghi bản ghi mặt+toạ độ và đồng bộ
 // phiên GPS. Nhân viên chỉ thấy popup thành công (IN/OUT, vị trí văn
 // phòng, ngày, giờ); chi tiết điểm/toạ độ/khoảng cách chỉ admin xem
-// trong tab Cài đặt lấy mẫu của module.
+// trong tab Cài đặt xác thực của module.
 export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, onDone, showToast, view = 'check', belowViewport = null, autoCreate = false }) {
   const videoRef = useRef(null)
   const viewportRef = useRef(null)
@@ -194,7 +194,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
       has = fresh.has
     } catch (_) { /* giữ trạng thái đang có */ }
     if (st === 'pending' && !isAdmin) {
-      setStatus('Mẫu của bạn đang chờ admin kiểm tra duyệt. Admin duyệt xong mới chấm IN/OUT được.')
+      setStatus('Dữ liệu của bạn đang chờ admin kiểm tra duyệt. Admin duyệt xong mới chấm IN/OUT được.')
       setStatusErr(true)
       return
     }
@@ -286,7 +286,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
       const res = await adminGetFaceTemplates()
       setTemplates(Array.isArray(res?.data?.templates) ? res.data.templates : [])
     } catch (err) {
-      showToast?.(err?.response?.data?.detail || 'Không tải được danh sách mẫu', 'error')
+      showToast?.(err?.response?.data?.detail || 'Không tải được danh sách dữ liệu xác thực', 'error')
     }
   }
 
@@ -313,13 +313,13 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
       const res = approve
         ? await adminApproveFaceTemplateRequest(req.id)
         : await adminRejectFaceTemplateRequest(req.id, { note: (reviewNotes[req.id] || '').trim() })
-      showToast?.(res?.data?.message || (approve ? 'Đã duyệt mẫu' : 'Đã không duyệt mẫu'))
+      showToast?.(res?.data?.message || (approve ? 'Đã duyệt dữ liệu xác thực' : 'Đã không duyệt dữ liệu xác thực'))
       setStatus(res?.data?.message || '')
       setStatusErr(false)
       loadTemplateRequests()
       loadTemplates()
     } catch (err) {
-      const msg = err?.response?.data?.detail || 'Không xử lý được mẫu chờ duyệt'
+      const msg = err?.response?.data?.detail || 'Không xử lý được dữ liệu chờ duyệt'
       setStatus(msg)
       setStatusErr(true)
       showToast?.(msg, 'error')
@@ -367,7 +367,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
           canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
           frames.push(canvas.toDataURL('image/jpeg', 0.85).split(',')[1])
           setEnrollCount(i + 1)
-          setStatus(`Đang trích khung mẫu ${i + 1}/5 từ video...`)
+          setStatus(`Đang trích khung xác thực ${i + 1}/5 từ video...`)
           setStatusErr(false)
         }
         cleanup()
@@ -384,7 +384,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
   const recordEnrollVideo = async () => {
     if (!cameraOn && !(await startCamera())) return
     if (!streamRef.current || typeof MediaRecorder === 'undefined') {
-      setStatus('Thiết bị không hỗ trợ quay video. Dùng Chọn video có sẵn hoặc Lấy 5 mẫu từ camera.')
+      setStatus('Thiết bị không hỗ trợ quay video. Dùng Chọn video có sẵn hoặc Lấy 5 khung từ camera.')
       setStatusErr(true)
       return
     }
@@ -412,10 +412,10 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
       setEnrollStep(-1)
       const frames = await extractFrames(new Blob(chunks, { type: recorder.mimeType || 'video/webm' }))
       setEnrollImages(frames)
-      setStatus('Đã trích đủ 5 khung mẫu. Kiểm tra ảnh xem trước, đúng người thì bấm Lưu 5 mẫu.')
+      setStatus('Đã trích đủ 5 khung xác thực. Kiểm tra ảnh xem trước, đúng người thì bấm Lưu dữ liệu xác thực.')
       setStatusErr(false)
     } catch (err) {
-      setStatus(err?.message || 'Không quay/trích được video mẫu. Thử lại.')
+      setStatus(err?.message || 'Không quay/trích được video xác thực. Thử lại.')
       setStatusErr(true)
     } finally {
       setRecording(false)
@@ -432,7 +432,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
     try {
       const frames = await extractFrames(file)
       setEnrollImages(frames)
-      setStatus('Đã trích đủ 5 khung mẫu từ video. Kiểm tra ảnh xem trước, đúng người thì bấm Lưu 5 mẫu.')
+      setStatus('Đã trích đủ 5 khung xác thực từ video. Kiểm tra ảnh xem trước, đúng người thì bấm Lưu dữ liệu xác thực.')
       setStatusErr(false)
     } catch (err) {
       setStatus(err?.message || 'Không trích được khung từ video này.')
@@ -447,11 +447,11 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
     const code = enrollForm.code.trim()
     const name = enrollForm.name.trim()
     if (!code || !name) {
-      showToast?.('Nhập mã nhân viên và tên để lấy mẫu', 'error')
+      showToast?.('Nhập mã nhân viên và tên để cập nhật dữ liệu xác thực', 'error')
       return
     }
     if (!enrollForm.consent) {
-      showToast?.('Chỉ lấy mẫu sau khi nhân viên đã đồng ý', 'error')
+      showToast?.('Chỉ cập nhật dữ liệu xác thực sau khi nhân viên đã đồng ý', 'error')
       return
     }
     if (enrollImages.length !== 5 && !cameraOn && !(await startCamera())) return
@@ -466,22 +466,22 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
         for (let i = 0; i < 5; i += 1) {
           await new Promise((r) => setTimeout(r, i === 0 ? 700 : 450))
           const img = captureFrame()
-          if (!img) throw new Error('Chưa lấy được khung hình mẫu')
+          if (!img) throw new Error('Chưa lấy được khung hình xác thực')
           images.push(img)
           setEnrollCount(i + 1)
-          setStatus(`Đang lấy mẫu ${i + 1}/5 — giữ mặt trong khung, đổi góc nhẹ...`)
+          setStatus(`Đang lấy khung ${i + 1}/5 — giữ mặt trong khung, đổi góc nhẹ...`)
           setStatusErr(false)
         }
       }
       const res = await adminEnrollFace({
         code, name, consent: true, replace: enrollForm.replace, images,
       })
-      setStatus(res?.data?.message || `Đã lưu 5 mẫu cho ${name}`)
+      setStatus(res?.data?.message || `Đã cập nhật dữ liệu xác thực cho ${name}`)
       setEnrollImages([])
-      showToast?.(`Đã lưu 5 mẫu khuôn mặt: ${name} (${code})`)
+      showToast?.(`Đã cập nhật dữ liệu xác thực khuôn mặt: ${name} (${code})`)
       loadTemplates()
     } catch (err) {
-      const msg = err?.response?.data?.detail || err?.message || 'Không lấy được mẫu'
+      const msg = err?.response?.data?.detail || err?.message || 'Không cập nhật được dữ liệu xác thực'
       setStatus(msg)
       setStatusErr(true)
       showToast?.(msg, 'error')
@@ -494,7 +494,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
 
   const handleSelfEnroll = async () => {
     if (!enrollForm.consent) {
-      showToast?.('Tích đồng ý tạo mẫu khuôn mặt của chính bạn trước khi lưu', 'error')
+      showToast?.('Tích đồng ý cập nhật dữ liệu xác thực khuôn mặt của chính bạn trước khi gửi', 'error')
       return
     }
     if (enrollImages.length !== 5 && !cameraOn && !(await startCamera())) return
@@ -507,10 +507,10 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
         for (let i = 0; i < 5; i += 1) {
           await new Promise((r) => setTimeout(r, i === 0 ? 700 : 450))
           const img = captureFrame()
-          if (!img) throw new Error('Chưa lấy được khung hình mẫu')
+          if (!img) throw new Error('Chưa lấy được khung hình xác thực')
           images.push(img)
           setEnrollCount(i + 1)
-          setStatus(`Đang lấy mẫu ${i + 1}/5 — giữ mặt trong khung, đổi góc nhẹ...`)
+          setStatus(`Đang lấy khung ${i + 1}/5 — giữ mặt trong khung, đổi góc nhẹ...`)
           setStatusErr(false)
         }
       }
@@ -519,11 +519,11 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
       setSelfEnrollOpen(false)
       setShowCreatePopup(false)
       setEnrollImages([])
-      setStatus('Đã gửi mẫu. Chờ admin kiểm tra duyệt, duyệt xong mới chấm IN/OUT được.')
+      setStatus('Đã gửi dữ liệu xác thực. Chờ admin kiểm tra duyệt, duyệt xong mới chấm IN/OUT được.')
       setStatusErr(false)
-      showToast?.('Đã gửi mẫu, chờ admin duyệt')
+      showToast?.('Đã gửi dữ liệu xác thực, chờ admin duyệt')
     } catch (err) {
-      const msg = err?.response?.data?.detail || err?.message || 'Không tạo được mẫu'
+      const msg = err?.response?.data?.detail || err?.message || 'Không gửi được dữ liệu xác thực'
       setStatus(msg)
       setStatusErr(true)
       showToast?.(msg, 'error')
@@ -535,14 +535,14 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
 
   // Hướng dẫn tạo mẫu hiển thị NGAY TRÊN khung camera (overlay):
   // trước khi quay là điều kiện chuẩn, đang quay là bước góc mặt hiện
-  // tại + chấm tiến trình, đủ 5 khung là nhắc kiểm tra/gửi mẫu.
+  // tại + chấm tiến trình, đủ 5 khung là nhắc kiểm tra/gửi dữ liệu.
   const creatingTemplate = selfEnrollOpen || showEnroll
   const guideOverlayText = recording && enrollStep >= 0
     ? `Bước ${enrollStep + 1}/5 · ${ENROLL_STEPS[enrollStep]}`
     : busy === 'record'
-      ? 'Đang trích 5 khung mẫu...'
+      ? 'Đang trích 5 khung xác thực...'
       : enrollImages.length === 5
-        ? 'Đã đủ 5 khung — kiểm tra ảnh, tích đồng ý rồi gửi mẫu'
+        ? 'Đã đủ 5 khung — kiểm tra ảnh, tích đồng ý rồi gửi dữ liệu'
         : 'Đủ sáng · bỏ khẩu trang/kính râm · mặt trong khung oval, cách camera 30–50cm'
 
   return (
@@ -551,7 +551,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
         <span className="face-card-title">
           <span className="face-title-icon"><ScanFace size={20} /></span>
           <span className="face-title-text">
-            <strong>{showEnroll ? 'Cài đặt lấy mẫu' : 'Chấm công khuôn mặt'}</strong>
+            <strong>{showEnroll ? 'Cài đặt xác thực' : 'Chấm công khuôn mặt'}</strong>
             <small>Nhận diện khuôn mặt · tự xác định IN / OUT</small>
           </span>
         </span>
@@ -628,7 +628,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
           aria-expanded={selfEnrollOpen}
           onClick={() => {
             if (templateStatus === 'pending') {
-              setStatus('Mẫu của bạn đang chờ admin kiểm tra duyệt. Admin duyệt xong mới chấm IN/OUT được.')
+              setStatus('Dữ liệu của bạn đang chờ admin kiểm tra duyệt. Admin duyệt xong mới chấm IN/OUT được.')
               setStatusErr(true)
               return
             }
@@ -638,21 +638,21 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
         >
           <Video size={18} />
           {templateStatus === 'pending'
-            ? 'Mẫu đang chờ admin duyệt'
+            ? 'Dữ liệu đang chờ admin duyệt'
             : templateStatus === 'rejected'
-              ? 'Lấy lại mẫu khuôn mặt'
-              : 'Lấy mẫu khuôn mặt'}
+              ? 'Cập nhật lại dữ liệu xác thực'
+              : 'Cập nhật dữ liệu xác thực'}
         </button>
       )}
 
       {!selfEnrollOpen && templateStatus === 'pending' && !status && (
-        <div className="face-status is-ok" role="status">Mẫu đang chờ admin kiểm tra duyệt. Admin duyệt xong mới chấm IN/OUT được.</div>
+        <div className="face-status is-ok" role="status">Dữ liệu đang chờ admin kiểm tra duyệt. Admin duyệt xong mới chấm IN/OUT được.</div>
       )}
       {!selfEnrollOpen && status && <div className={`face-status ${statusErr ? 'is-error' : 'is-ok'}`} role="status" aria-live="polite">{status}</div>}
 
       {selfEnrollOpen && !showEnroll && (
         <div className="face-enroll face-self-enroll">
-          <div className="face-enroll-title">Tạo mẫu khuôn mặt — làm theo hướng dẫn trên khung hình</div>
+          <div className="face-enroll-title">Cập nhật dữ liệu xác thực — làm theo hướng dẫn trên khung hình</div>
           {status && <div className={`face-status ${statusErr ? 'is-error' : 'is-ok'}`} role="status" aria-live="polite">{status}</div>}
           <label className="face-enroll-check">
             <input
@@ -660,9 +660,9 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
               checked={enrollForm.consent}
               onChange={(e) => setEnrollForm((f) => ({ ...f, consent: e.target.checked }))}
             />
-            Tôi đồng ý tạo mẫu khuôn mặt của chính tôi để chấm công
+            Tôi đồng ý cập nhật dữ liệu xác thực khuôn mặt của chính tôi để chấm công
           </label>
-          <div className="face-guide" aria-label="Hướng dẫn quay video tạo mẫu">
+          <div className="face-guide" aria-label="Hướng dẫn quay video xác thực">
             <div className="face-guide-actions">
               <label className={`face-upload-btn ${busy ? 'is-disabled' : ''}`}>
                 <Upload size={15} /> Chọn video có sẵn
@@ -672,10 +672,10 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
             </div>
             {enrollImages.length === 5 && (
               <>
-                <div className="face-preview" aria-label="5 khung mẫu đã trích">
+                <div className="face-preview" aria-label="5 khung xác thực đã trích">
                   {enrollImages.map((img, i) => (
                     <figure key={i}>
-                      <img src={`data:image/jpeg;base64,${img}`} alt={`Khung mẫu ${i + 1}: ${ENROLL_STEPS[i]}`} />
+                      <img src={`data:image/jpeg;base64,${img}`} alt={`Khung xác thực ${i + 1}: ${ENROLL_STEPS[i]}`} />
                       <figcaption>{i + 1}. {ENROLL_STEPS[i]}</figcaption>
                     </figure>
                   ))}
@@ -694,7 +694,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
               {recording ? `Đang quay ${enrollStep + 1}/5...` : busy === 'record' ? `Đang trích ${enrollCount}/5...` : 'Quay video 5 giây'}
             </button>
             <button type="button" className="face-enroll-btn" disabled={Boolean(busy)} onClick={handleSelfEnroll}>
-              {busy === 'enroll' ? `Đang gửi ${enrollCount}/5...` : enrollImages.length === 5 ? 'Gửi mẫu chờ duyệt' : 'Lấy 5 mẫu từ camera'}
+              {busy === 'enroll' ? `Đang gửi ${enrollCount}/5...` : enrollImages.length === 5 ? 'Gửi dữ liệu chờ duyệt' : 'Lấy 5 khung từ camera'}
             </button>
             <button type="button" className="face-later-btn" disabled={Boolean(busy)} onClick={() => setSelfEnrollOpen(false)}>
               Để sau
@@ -711,19 +711,19 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
 
       {isAdmin && showEnroll && (
         <div className="face-enroll">
-          <div className="face-enroll-title">Mẫu chờ admin duyệt ({templateRequests.length})</div>
+          <div className="face-enroll-title">Dữ liệu chờ admin duyệt ({templateRequests.length})</div>
           {templateRequests.length === 0 ? (
-            <div className="face-template-row">Không có mẫu nào đang chờ duyệt.</div>
+            <div className="face-template-row">Không có dữ liệu nào đang chờ duyệt.</div>
           ) : templateRequests.map((r) => (
             <div key={r.id} className="face-request-card">
               <div className="face-request-head">
                 <strong>{r.employee_code} · {r.employee_name}</strong>
                 <span>{r.department || ''} · gửi {fmtDate(r.created_at)} {fmtTime(r.created_at)}</span>
               </div>
-              <div className="face-preview" aria-label={`5 khung mẫu chờ duyệt của ${r.employee_name}`}>
+              <div className="face-preview" aria-label={`5 khung xác thực chờ duyệt của ${r.employee_name}`}>
                 {(r.images || []).map((img, i) => (
                   <figure key={i}>
-                    <img src={`data:image/jpeg;base64,${img}`} alt={`Khung mẫu ${i + 1}: ${ENROLL_STEPS[i] || ''}`} />
+                    <img src={`data:image/jpeg;base64,${img}`} alt={`Khung xác thực ${i + 1}: ${ENROLL_STEPS[i] || ''}`} />
                     <figcaption>{i + 1}. {ENROLL_STEPS[i] || ''}</figcaption>
                   </figure>
                 ))}
@@ -736,7 +736,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
               />
               <div className="face-request-actions">
                 <button type="button" className="face-approve-btn" disabled={Boolean(busy)} onClick={() => handleReview(r, true)}>
-                  {busy === `review-${r.id}` ? 'Đang xử lý...' : 'Duyệt mẫu'}
+                  {busy === `review-${r.id}` ? 'Đang xử lý...' : 'Duyệt dữ liệu'}
                 </button>
                 <button type="button" className="face-reject-btn" disabled={Boolean(busy)} onClick={() => handleReview(r, false)}>
                   Không duyệt
@@ -744,7 +744,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
               </div>
             </div>
           ))}
-          <div className="face-enroll-title">Cài đặt — Lấy mẫu khuôn mặt</div>
+          <div className="face-enroll-title">Cài đặt — Cập nhật dữ liệu xác thực</div>
           <div className="face-enroll-grid">
             <input
               value={enrollForm.code}
@@ -764,7 +764,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
               checked={enrollForm.consent}
               onChange={(e) => setEnrollForm((f) => ({ ...f, consent: e.target.checked }))}
             />
-            Nhân viên đã đồng ý lấy mẫu khuôn mặt
+            Nhân viên đã đồng ý cập nhật dữ liệu xác thực khuôn mặt
           </label>
           <label className="face-enroll-check">
             <input
@@ -772,10 +772,10 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
               checked={enrollForm.replace}
               onChange={(e) => setEnrollForm((f) => ({ ...f, replace: e.target.checked }))}
             />
-            Thay mẫu hiện có của đúng mã này
+            Thay dữ liệu xác thực hiện có của đúng mã này
           </label>
-          <div className="face-guide" aria-label="Hướng dẫn quay video lấy mẫu">
-            <div className="face-guide-title">Quay video lấy mẫu chuẩn như app ngân hàng</div>
+          <div className="face-guide" aria-label="Hướng dẫn quay video xác thực">
+            <div className="face-guide-title">Quay video xác thực chuẩn như app ngân hàng</div>
             <ol className="face-guide-steps">
               {ENROLL_STEPS.map((s, i) => (
                 <li key={s} className={enrollStep === i ? 'is-active' : enrollStep > i || enrollImages.length === 5 ? 'is-done' : ''}>
@@ -786,12 +786,12 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
             </ol>
             <p className="face-guide-note">
               Đủ sáng, bỏ khẩu trang/kính râm, mặt nằm trong khung oval, cách camera 30–50cm.
-              Bấm quay, làm theo từng bước mỗi giây; máy tự trích 5 khung mẫu, không lưu video.
+              Bấm quay, làm theo từng bước mỗi giây; máy tự trích 5 khung xác thực, không lưu video.
             </p>
             <div className="face-guide-actions">
               <button type="button" className="face-video-btn" disabled={Boolean(busy)} onClick={recordEnrollVideo}>
                 <Video size={17} />
-                {recording ? `Đang quay bước ${enrollStep + 1}/5...` : busy === 'record' ? `Đang trích khung ${enrollCount}/5...` : 'Quay video lấy mẫu (5 giây)'}
+                {recording ? `Đang quay bước ${enrollStep + 1}/5...` : busy === 'record' ? `Đang trích khung ${enrollCount}/5...` : 'Quay video xác thực (5 giây)'}
               </button>
               <label className={`face-upload-btn ${busy ? 'is-disabled' : ''}`}>
                 <Upload size={15} /> Chọn video có sẵn
@@ -806,10 +806,10 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
             </div>
             {enrollImages.length === 5 && (
               <>
-                <div className="face-preview" aria-label="5 khung mẫu đã trích">
+                <div className="face-preview" aria-label="5 khung xác thực đã trích">
                   {enrollImages.map((img, i) => (
                     <figure key={i}>
-                      <img src={`data:image/jpeg;base64,${img}`} alt={`Khung mẫu ${i + 1}: ${ENROLL_STEPS[i]}`} />
+                      <img src={`data:image/jpeg;base64,${img}`} alt={`Khung xác thực ${i + 1}: ${ENROLL_STEPS[i]}`} />
                       <figcaption>{i + 1}. {ENROLL_STEPS[i]}</figcaption>
                     </figure>
                   ))}
@@ -822,10 +822,10 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
           </div>
           <button type="button" className="face-enroll-btn" disabled={Boolean(busy)} onClick={handleEnroll}>
             {busy === 'enroll'
-              ? `Đang lưu mẫu ${enrollCount}/5...`
+              ? `Đang lưu dữ liệu ${enrollCount}/5...`
               : enrollImages.length === 5
-                ? 'Lưu 5 mẫu đã trích'
-                : 'Lấy 5 mẫu từ camera (không quay video)'}
+                ? 'Lưu dữ liệu xác thực đã trích'
+                : 'Lấy 5 khung từ camera (không quay video)'}
           </button>
           {templates.length > 0 && (
             <div className="face-templates">
@@ -862,20 +862,20 @@ export default function FaceCheckCard({ userLocation, refreshLocation, isAdmin, 
 
       {showCreatePopup && !selfEnrollOpen && (
         <div className="face-success-overlay" role="presentation">
-          <div className="face-create-popup" role="alertdialog" aria-modal="true" aria-label="Tạo mẫu khuôn mặt để chấm công">
+          <div className="face-create-popup" role="alertdialog" aria-modal="true" aria-label="Cập nhật dữ liệu xác thực để chấm công">
             <span className="face-create-icon" aria-hidden="true"><ScanFace size={34} /></span>
-            <h2>Tạo mẫu khuôn mặt</h2>
+            <h2>Cập nhật dữ liệu xác thực</h2>
             <p>{templateStatus === 'rejected'
-              ? `Mẫu trước chưa được admin duyệt${rejectNote ? `: ${rejectNote}` : ''}. Tạo lại mẫu mới, chỉ mất khoảng 1 phút:`
-              : 'Bạn chưa có mẫu khuôn mặt nên chưa chấm công IN/OUT được. Tạo mẫu chỉ mất khoảng 1 phút:'}</p>
+              ? `Dữ liệu trước chưa được admin duyệt${rejectNote ? `: ${rejectNote}` : ''}. Cập nhật lại dữ liệu mới, chỉ mất khoảng 1 phút:`
+              : 'Bạn chưa có dữ liệu xác thực nên chưa chấm công IN/OUT được. Cập nhật chỉ mất khoảng 1 phút:'}</p>
             <ol className="face-create-steps">
               <li><span>1</span> Nhìn vào khung hình, đủ sáng, bỏ khẩu trang/kính râm</li>
               <li><span>2</span> Quay video 5 giây theo hướng dẫn từng góc mặt</li>
-              <li><span>3</span> Gửi mẫu, admin kiểm tra duyệt xong thì bấm Chấm công IN/OUT</li>
+              <li><span>3</span> Gửi dữ liệu, admin kiểm tra duyệt xong thì bấm Chấm công IN/OUT</li>
             </ol>
             <button type="button" className="face-success-close" autoFocus
               onClick={() => { setShowCreatePopup(false); setSelfEnrollOpen(true) }}>
-              Tạo mẫu ngay
+              Cập nhật ngay
             </button>
             <button type="button" className="face-create-later" onClick={() => setShowCreatePopup(false)}>
               Để sau

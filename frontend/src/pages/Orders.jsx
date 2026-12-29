@@ -1363,7 +1363,10 @@ export default function Orders() {
   const [exportFilter, setExportFilter] = useState('all') // all | exported | pending
   const [query, setQuery] = useState('')
   const [serverQuery, setServerQuery] = useState('')
-  const [viewMode, setViewMode] = useState(() => localStorage.getItem('orders-view-mode') || 'cards')
+  const [viewMode, setViewMode] = useState(() => localStorage.getItem('orders-view-mode-v2') || 'table')
+  const [dateFilter, setDateFilter] = useState('')
+  const [monthFilter, setMonthFilter] = useState('')
+  const [periodSummary, setPeriodSummary] = useState(null)
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -1378,7 +1381,11 @@ export default function Orders() {
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true)
     try {
-      const response = await getOrders({ status, q: serverQuery, page, page_size: 20 })
+      const response = await getOrders({
+        status, q: serverQuery, page, page_size: 20,
+        ...(dateFilter ? { date: dateFilter } : {}),
+        ...(monthFilter ? { month: monthFilter } : {}),
+      })
       const rows = response.data.orders || []
       if (known.current.size) {
         const fresh = rows.filter(row => !known.current.has(row.so_ct)).map(row => row.so_ct)
@@ -1387,20 +1394,22 @@ export default function Orders() {
       rows.forEach(row => known.current.add(row.so_ct))
       setOrders(rows)
       setTotal(response.data.total || 0)
+      setPeriodSummary(response.data.summary || null)
       setError('')
     } catch (err) {
       setError(apiErrorMessage(err))
     } finally {
       setLoading(false)
     }
-  }, [status, serverQuery, page])
+  }, [status, serverQuery, page, dateFilter, monthFilter])
 
   useEffect(() => { if (workspaceTab === 'orders') void load() }, [load, workspaceTab])
   useEffect(() => {
-    if (workspaceTab !== 'orders') return undefined
+    // Đơn cũ theo ngày/tháng là dữ liệu tĩnh, không tự làm mới 30 giây.
+    if (workspaceTab !== 'orders' || dateFilter || monthFilter) return undefined
     const timer = setInterval(() => void load(true), 30000)
     return () => clearInterval(timer)
-  }, [load, workspaceTab])
+  }, [load, workspaceTab, dateFilter, monthFilter])
 
   useEffect(() => {
     if (!selected) return undefined
@@ -1438,16 +1447,49 @@ export default function Orders() {
   }, [orders, query, exportFilter])
 
   const pageSummary = useMemo(() => {
-    const rev = visibleOrders.reduce((s, o) => { const t = resolveTotals(o); return s + (t.coThue ? t.sau : t.truoc) }, 0)
+    const sums = visibleOrders.reduce((acc, o) => {
+      const t = resolveTotals(o)
+      acc.truoc += t.truoc; acc.thue += t.thue; acc.sau += t.sau
+      return acc
+    }, { truoc: 0, thue: 0, sau: 0 })
     const exp = visibleOrders.filter(o => o.da_xuat).length
     const pend = visibleOrders.length - exp
     const pct = visibleOrders.length ? Math.round((exp / visibleOrders.length) * 100) : 0
-    return { rev, exp, pend, pct }
+    return { ...sums, rev: sums.sau, exp, pend, pct }
   }, [visibleOrders])
+
+  const todayIso = new Date().toLocaleDateString('en-CA')
+  const periodLabel = dateFilter
+    ? `ngày ${dateFilter.split('-').reverse().join('/')}`
+    : monthFilter ? fmtMonth(monthFilter).toLowerCase() : ''
+  const usePeriodTotals = Boolean(periodSummary) && exportFilter === 'all'
+  const stripTotals = usePeriodTotals
+    ? {
+        truoc: periodSummary.truoc, thue: periodSummary.thue, sau: periodSummary.sau,
+        exp: periodSummary.exported, pend: Math.max(0, total - periodSummary.exported),
+        pct: total ? Math.round((periodSummary.exported / total) * 100) : 0,
+      }
+    : pageSummary
+  const pickDate = value => {
+    setDateFilter(value)
+    if (value) { setMonthFilter(''); if (status === 'today') setStatus('all') }
+    setPage(1); known.current.clear()
+  }
+  const pickMonth = value => {
+    setMonthFilter(value)
+    if (value) { setDateFilter(''); if (status === 'today') setStatus('all') }
+    setPage(1); known.current.clear()
+  }
+  const clearPeriod = () => { setDateFilter(''); setMonthFilter(''); setPage(1); known.current.clear() }
+  const pickStatus = key => {
+    setStatus(key)
+    if (key !== 'open') { setDateFilter(''); setMonthFilter('') }
+    setPage(1); known.current.clear()
+  }
 
   const changeView = mode => {
     setViewMode(mode)
-    localStorage.setItem('orders-view-mode', mode)
+    localStorage.setItem('orders-view-mode-v2', mode)
   }
 
   const copyOrderCode = async (event, code) => {
@@ -1482,6 +1524,11 @@ export default function Orders() {
             <div className="order-meta">
               <span className="order-created-at" title="Thời gian tạo đơn"><CalendarDays size={14} aria-hidden="true" />{orderCreatedAt(order)}</span>
               <span className="order-card-total"><Banknote size={14} aria-hidden="true" /><b>{t.coThue ? `${money(t.sau)} đ` : `${money(t.truoc)} đ`}</b></span>
+            </div>
+            <div className="order-tax-line">
+              <span>Tiền hàng <b>{money(t.truoc)} đ</b></span>
+              <span>VAT <b>{t.thue ? `${money(t.thue)} đ` : '—'}</b></span>
+              <span>Tổng <b>{money(t.sau)} đ</b></span>
             </div>
             <div className="order-footer">
               <span className={`status status-${String(order.status)}`}>{orderStatusText(order)}</span>
@@ -1546,7 +1593,7 @@ export default function Orders() {
           <div className="orders-toolbar">
             <div className="orders-tabs">
               {[['today', 'Hôm nay'], ['open', 'Chưa duyệt'], ['all', 'Tất cả']].map(([key, label]) => (
-                <button type="button" key={key} className={status === key ? 'active' : ''} aria-pressed={status === key} onClick={() => { setStatus(key); setPage(1); known.current.clear() }}>{label}</button>
+                <button type="button" key={key} className={status === key ? 'active' : ''} aria-pressed={status === key} onClick={() => pickStatus(key)}>{label}</button>
               ))}
             </div>
             <div className="crm-export-pills" role="group" aria-label="Lọc trạng thái xuất kho">
@@ -1555,6 +1602,13 @@ export default function Orders() {
                   {label}
                 </button>
               ))}
+            </div>
+            <div className="orders-period" role="group" aria-label="Lọc đơn cũ theo ngày hoặc tháng">
+              <label><span>Ngày</span><input type="date" value={dateFilter} max={todayIso} onChange={e => pickDate(e.target.value)} aria-label="Chọn ngày xem đơn cũ" /></label>
+              <label><span>Tháng</span><input type="month" value={monthFilter} max={todayIso.slice(0, 7)} onChange={e => pickMonth(e.target.value)} aria-label="Chọn tháng xem đơn cũ" /></label>
+              {(dateFilter || monthFilter) && (
+                <button type="button" className="orders-period-clear" onClick={clearPeriod}><X size={14} aria-hidden="true" /> Xoá lọc</button>
+              )}
             </div>
             <div className="orders-tools">
               <form className="orders-search" onSubmit={event => { event.preventDefault(); setPage(1); setServerQuery(query.trim()) }}>
@@ -1570,28 +1624,40 @@ export default function Orders() {
           </div>
 
           {/* Inline Fulfillment Summary Strip */}
-          {!loading && visibleOrders.length > 0 && (
-            <div className="crm-orders-strip">
-              <span>Hiển thị <strong>{visibleOrders.length}</strong> đơn</span>
-              <span>Giá trị: <strong>{money(pageSummary.rev)} đ</strong></span>
-              <span>Đã xuất kho: <strong className="ok">{pageSummary.exp}</strong> ({pageSummary.pct}%)</span>
-              <span>Chờ xuất: <strong className="warn">{pageSummary.pend}</strong></span>
+          {!loading && (visibleOrders.length > 0 || periodSummary) && (
+            <div className="crm-orders-strip orders-accounting-strip">
+              <span>{periodLabel
+                ? <>Đơn <strong>{periodLabel}</strong>: <strong>{money(total)}</strong> đơn</>
+                : <>Hiển thị <strong>{visibleOrders.length}</strong> đơn</>}</span>
+              <span>Tiền hàng: <strong>{money(stripTotals.truoc)} đ</strong></span>
+              <span>VAT: <strong>{money(stripTotals.thue)} đ</strong></span>
+              <span>Tổng thanh toán: <strong className="ok">{money(stripTotals.sau)} đ</strong></span>
+              <span>Đã xuất kho: <strong className="ok">{stripTotals.exp}</strong> ({stripTotals.pct}%)</span>
+              <span>Chờ xuất: <strong className="warn">{stripTotals.pend}</strong></span>
             </div>
           )}
 
           {error && <div className="orders-error">{error}</div>}
           {loading ? <div className="orders-empty">Đang tải đơn hàng…</div> : !visibleOrders.length ? <div className="orders-empty"><Package size={40} aria-hidden="true" />Không có đơn phù hợp</div> : viewMode === 'cards' ? renderCards() : <>
-            <div className="orders-table-view"><table><thead><tr><th>Số CT</th><th>Khách hàng</th><th>Giờ tạo</th><th>Trạng thái</th><th>Xuất kho</th><th className="money-col">Tổng tiền</th><th>Thao tác</th></tr></thead><tbody>
+            <div className="orders-table-view orders-main-table"><table><thead><tr><th>Số CT</th><th>Khách hàng</th><th>Giờ tạo</th><th>Trạng thái</th><th>Xuất kho</th><th className="money-col">Tiền hàng<small>trước thuế</small></th><th className="money-col">Thuế VAT</th><th className="money-col">Tổng thanh toán<small>sau thuế</small></th><th>Thao tác</th></tr></thead><tbody>
               {visibleOrders.map(order => { const t = resolveTotals(order); return <tr key={order.so_ct} className={newIds.has(order.so_ct) ? 'is-new' : ''}>
                 <td><span className="order-number">{order.so_ct}</span>{newIds.has(order.so_ct) && <span className="new-badge">MỚI</span>}</td>
                 <td><strong className="oa-cust-link" onClick={() => order.ma_kh && setSelectedCustomer(order.ma_kh)}>{order.ten_kh}</strong><small>{order.ma_kh}</small></td>
                 <td><strong className="created-time">{orderCreatedAt(order)}</strong><small>Ngày CT: {date(order.ngay_ct)}</small></td>
                 <td><span className={`status status-${String(order.status)}`}>{orderStatusText(order)}</span></td>
                 <td><span className={`warehouse-state ${order.da_xuat ? 'is-exported' : 'is-pending'}`}>{order.da_xuat ? 'Đã xuất' : 'Chờ xuất'}</span></td>
-                <td className="money-col"><strong>{money(t.coThue ? t.sau : t.truoc)} đ</strong></td>
+                <td className={`money-col ${t.truoc ? '' : 'money-zero'}`}>{money(t.truoc)} đ</td>
+                <td className={`money-col vat-col ${t.thue ? '' : 'money-zero'}`}>{t.thue ? `${money(t.thue)} đ` : '—'}</td>
+                <td className={`money-col total-col ${t.sau ? '' : 'money-zero'}`}><strong>{money(t.sau)} đ</strong></td>
                 <td><div className="table-actions"><button type="button" onClick={event => copyOrderCode(event, order.so_ct)} title="Sao chép">{copiedCode === order.so_ct ? <Check size={14} /> : <Copy size={14} />}</button><button type="button" className="primary" onClick={() => openDetail(order.so_ct)}><Eye size={14} /> Chi tiết</button></div></td>
               </tr> })}
-            </tbody></table></div>
+            </tbody><tfoot><tr>
+              <td colSpan={5}>Cộng trang này ({visibleOrders.length} đơn)</td>
+              <td className="money-col">{money(pageSummary.truoc)} đ</td>
+              <td className="money-col vat-col">{pageSummary.thue ? `${money(pageSummary.thue)} đ` : '—'}</td>
+              <td className="money-col total-col"><strong>{money(pageSummary.sau)} đ</strong></td>
+              <td />
+            </tr></tfoot></table></div>
             {renderCards('orders-mobile-fallback')}
           </>}
           <div className="orders-pagination"><button type="button" disabled={page <= 1} onClick={() => setPage(p => p - 1)} aria-label="Trang trước">← Trang trước</button><span aria-live="polite">{page} / {maxPage}</span><button type="button" disabled={page >= maxPage} onClick={() => setPage(p => p + 1)} aria-label="Trang sau">Trang sau →</button></div>

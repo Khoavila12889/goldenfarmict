@@ -1851,3 +1851,131 @@ select.form-control:hover {
     text-align: right;
   }
 }
+
+/* Multiple edit + Submit gộp duyệt (2026-12-29): thay đổi trong một
+   project gom nháp, nút Submit tự hiện khi có thay đổi chưa gửi. */
+.todo-multi-edit-hint {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--todo-text-secondary);
+}
+.todo-detail-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.todo-detail-status-row label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--todo-text-primary);
+}
+.todo-detail-status-row select.form-control {
+  width: auto;
+  min-width: 170px;
+  padding: 7px 10px;
+}
+.todo-pending-status-note {
+  display: block;
+  margin-top: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #b45309;
+}
+.todo-detail-status-row .todo-pending-status-note { margin-top: 0; }
+.todo-submit-bar {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+  background: #fffbeb;
+  box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12);
+  z-index: 5;
+}
+.todo-submit-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: #92400e;
+}
+.todo-submit-bar-text strong { font-size: 0.88rem; }
+.todo-submit-bar-text small { font-size: 0.74rem; line-height: 1.35; }
+.todo-submit-bar .btn-primary {
+  flex: none;
+  background: #0a5b35;
+  box-shadow: none;
+}
+.todo-submit-bar .btn-primary:hover { background: #084729; }
+.todo-submit-bar .scope-btn { flex: none; }
+.todo-card-submit-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+  padding: 7px 8px;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  background: #fffbeb;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #92400e;
+}
+.todo-card-submit-bar span { flex: 1 1 auto; }
+.todo-card-submit-btn {
+  border: none;
+  border-radius: 6px;
+  padding: 5px 9px;
+  background: #0a5b35;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.todo-card-cancel-btn {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: #fff;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.todo-dirty-note {
+  margin-right: auto;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #b45309;
+  text-align: left;
+}
+@media (max-width: 767px) {
+  .todo-submit-bar {
+    flex-wrap: wrap;
+    padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 8px) + 8px);
+  }
+  .todo-submit-bar-text { flex-basis: 100%; }
+  .todo-submit-bar .scope-btn,
+  .todo-submit-bar .btn-primary {
+    flex: 1 1 0;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .todo-detail-status-row select.form-control {
+    flex: 1 1 170px;
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .todo-card-submit-btn,
+  .todo-card-cancel-btn { min-height: 36px; }
+  .todo-dirty-note { flex-basis: 100%; margin: 0 0 6px; }
+}

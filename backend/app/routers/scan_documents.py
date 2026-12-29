@@ -16,9 +16,11 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 import numpy as np
 from PIL import Image, ImageOps
+from PyPDF2 import PdfWriter
+from PyPDF2.generic import DictionaryObject, NameObject, NumberObject, DecodedStreamObject
 
 from ..core.auth import verify_session
-from ..core.db import execute, fetchall, fetchone, insert
+from ..core.db import execute, fetchall, fetchone, fetchone_commit
 from .auth import _get_effective_permissions
 from ..services import pdf_pages
 
@@ -342,17 +344,16 @@ def _warp_paper(img, quad):
         A.append([0, 0, 0, -x, -y, -1, x*v, y*v, v])
     _, _, vt = np.linalg.svd(np.array(A))
     Hm = vt[-1].reshape(3, 3)
-    src = np.asarray(img).astype(np.float32)
-    sh, sw = src.shape[:2]
-    xs, ys = np.meshgrid(np.arange(w_out, dtype=np.float32), np.arange(h_out, dtype=np.float32))
-    den = Hm[2, 0]*xs + Hm[2, 1]*ys + Hm[2, 2]
-    sx = (Hm[0, 0]*xs + Hm[0, 1]*ys + Hm[0, 2]) / den
-    sy = (Hm[1, 0]*xs + Hm[1, 1]*ys + Hm[1, 2]) / den
-    x0 = np.clip(np.floor(sx).astype(int), 0, sw - 2); y0 = np.clip(np.floor(sy).astype(int), 0, sh - 2)
-    fx = np.clip(sx - x0, 0, 1)[..., None]; fy = np.clip(sy - y0, 0, 1)[..., None]
-    out = (src[y0, x0] * (1-fx) * (1-fy) + src[y0, x0+1] * fx * (1-fy)
-           + src[y0+1, x0] * (1-fx) * fy + src[y0+1, x0+1] * fx * fy)
-    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+    # Pillow samples pixel centers at (0.5, 0.5). Convert both coordinate
+    # systems and let Pillow resample without full-frame NumPy grids.
+    shift = np.array([[1, 0, .5], [0, 1, .5], [0, 0, 1]])
+    matrix = shift @ Hm @ np.linalg.inv(shift)
+    if abs(matrix[2, 2]) < 1e-12:
+        raise ValueError("Invalid perspective")
+    coeffs = (matrix / matrix[2, 2]).ravel()[:8].tolist()
+    return img.transform((w_out, h_out), Image.Transform.PERSPECTIVE,
+                         coeffs, Image.Resampling.BILINEAR, fillcolor="white")
+
 
 def _autocrop_paper(img):
     q = _detect_paper_quad(img)
@@ -400,7 +401,6 @@ BASE_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "storage", "scan-
 SCAN_PAGES_BASE = os.path.join(BASE_DIR, "pages")  # cache trang anh WebP de xem trong app
 MAX_PAGES = 30
 MAX_PAGE_BYTES = 15 * 1024 * 1024
-A4 = (1240, 1754)  # 150 dpi
 _ready = False
 
 
@@ -491,34 +491,84 @@ def list_scans(user: dict = Depends(_require_user)):
     return {"data": [_row_out(r) for r in rows]}
 
 
+def _add_scan_jpeg(writer, jpeg, width, height):
+    """Embed an RGB JPEG as an image XObject, scaling on paper, not in RAM."""
+    pw, ph = (210, 297) if width <= height else (297, 210)
+    pw, ph = pw * 72 / 25.4, ph * 72 / 25.4
+    # Keep A4 exact despite camera pixel rounding. For other aspect ratios
+    # fit the paper to the image so no pixels are cropped or padded.
+    if abs(min(width, height) - max(width, height) * 210 / 297) > 1:
+        scale = min(pw / width, ph / height)
+        pw, ph = width * scale, height * scale
+    writer.add_blank_page(width=pw, height=ph)
+    page = writer.pages[-1]
+    image = DecodedStreamObject()
+    image.set_data(jpeg)
+    image.update({
+        NameObject("/Type"): NameObject("/XObject"),
+        NameObject("/Subtype"): NameObject("/Image"),
+        NameObject("/Filter"): NameObject("/DCTDecode"),
+        NameObject("/ColorSpace"): NameObject("/DeviceRGB"),
+        NameObject("/BitsPerComponent"): NumberObject(8),
+        NameObject("/Width"): NumberObject(width),
+        NameObject("/Height"): NumberObject(height),
+    })
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/XObject"): DictionaryObject({NameObject("/Scan"): writer._add_object(image)})
+    })
+    placement = DecodedStreamObject()
+    placement.set_data(
+        f"q {pw:.5f} 0 0 {ph:.5f} 0 0 cm /Scan Do Q".encode("ascii")
+    )
+    page[NameObject("/Contents")] = writer._add_object(placement)
+
+
 @router.post("")
-async def create_scan(title: str = Form(""), files: List[UploadFile] = File(...),
-                      autocrop: List[str] = Form([]),
-                      corners: List[str] = Form([]),
-                      user: dict = Depends(_require_user)):
+def create_scan(title: str = Form(""), files: List[UploadFile] = File(...),
+                autocrop: List[str] = Form([]),
+                corners: List[str] = Form([]),
+                user: dict = Depends(_require_user)):
     _ensure_table()
     if not files or len(files) > MAX_PAGES:
         raise HTTPException(status_code=400, detail=f"Cần 1–{MAX_PAGES} trang scan")
-    pages = []
+    writer = PdfWriter()
     cropped = 0
     for idx, f in enumerate(files):
-        data = await f.read()
+        data = f.file.read(MAX_PAGE_BYTES + 1)
         if not data or len(data) > MAX_PAGE_BYTES:
             raise HTTPException(status_code=400, detail="Ảnh trang quá lớn (tối đa 15MB/trang)")
         try:
             img = Image.open(io.BytesIO(data))
-            img = ImageOps.exif_transpose(img).convert("RGB")
+            # Only pass through plain camera JPEGs. Keep EXIF, metadata and
+            # non-RGB files on the normal decode/normalize path.
+            direct = (img.format == "JPEG" and img.mode == "RGB"
+                      and max(img.size) <= 2200 and len(data) <= 2 * 1024 * 1024
+                      and all((tag == "APP0" and block.startswith(b"JFIF\0"))
+                              or (tag == "APP2" and block.startswith(b"ICC_PROFILE\0"))
+                              for tag, block in img.applist)
+                      and data.endswith(b"\xff\xd9")
+                      and idx < len(autocrop) and autocrop[idx] == "0"
+                      and not (idx < len(corners) and corners[idx]))
+            if direct:
+                img.load()  # reject corrupt images before storing
+            else:
+                img = ImageOps.exif_transpose(img).convert("RGB")
         except Exception:
             raise HTTPException(status_code=400, detail="Có trang không phải ảnh hợp lệ")
+        if direct:
+            _add_scan_jpeg(writer, data, *img.size)
+            continue
         # Góc tay user kéo sau chụp: warp đúng 4 góc đó. Không có góc tay
         # thì tự cắt mép + nắn thẳng (mặc định bật, tắt từng trang được).
         manual_q = _parse_corners(corners[idx], img) if idx < len(corners) else None
+        if idx < len(corners) and corners[idx] and manual_q is None:
+            raise HTTPException(422, f"Khung trang {idx + 1} không hợp lệ. Hãy chỉnh lại 4 góc.")
         if manual_q is not None:
             try:
                 img = _warp_paper(img, manual_q)
                 cropped += 1
-            except Exception:
-                pass
+            except (ValueError, np.linalg.LinAlgError, OSError) as exc:
+                raise HTTPException(422, f"Không nắn được trang {idx + 1}. Hãy chỉnh lại 4 góc.") from exc
         else:
             want_crop = autocrop[idx] != "0" if idx < len(autocrop) else True
             if want_crop:
@@ -527,28 +577,27 @@ async def create_scan(title: str = Form(""), files: List[UploadFile] = File(...)
                     cropped += 1 if did else 0
                 except Exception:
                     pass  # lỗi nhận diện -> giữ nguyên trang, không hỏng cả file
-        # Trang A4 trắng đúng hướng tài liệu, ảnh vừa khít giữ tỉ lệ, chừa lề nhỏ.
-        size = (A4[1], A4[0]) if img.width > img.height else A4
-        page = Image.new("RGB", size, "white")
-        fitted = ImageOps.contain(img, (size[0] - 48, size[1] - 48), Image.LANCZOS)
-        page.paste(fitted, ((size[0] - fitted.width) // 2, (size[1] - fitted.height) // 2))
-        pages.append(page)
+        img.thumbnail((1754, 1754), Image.Resampling.LANCZOS)
+        encoded = io.BytesIO()
+        img.save(encoded, "JPEG", quality=88)
+        _add_scan_jpeg(writer, encoded.getvalue(), *img.size)
     title = _safe_title(title)
     user_dir = os.path.join(BASE_DIR, re.sub(r"[^A-Za-z0-9_-]", "_", user["user_code"]))
     os.makedirs(user_dir, exist_ok=True)
     stored = f"{uuid.uuid4().hex}.pdf"
     path = os.path.join(user_dir, stored)
-    pages[0].save(path, "PDF", save_all=True, append_images=pages[1:], resolution=150.0)
-    size = os.path.getsize(path)
-    new_id = insert(
+    with open(path, "xb") as pdf:
+        writer.write(pdf)
+        size = pdf.tell()
+    row = fetchone_commit(
         """INSERT INTO scan_documents (user_code, title, file_name, page_count, size_bytes)
-           VALUES (:code, :title, :file_name, :pages, :size) RETURNING id""",
+           VALUES (:code, :title, :file_name, :pages, :size)
+           RETURNING id, title, file_name, page_count, size_bytes, created_at""",
         {"code": user["user_code"], "title": title, "file_name": stored,
-         "pages": len(pages), "size": size})
-    row = fetchone("SELECT * FROM scan_documents WHERE id = :id", {"id": new_id})
-    msg = f"Đã lưu PDF {len(pages)} trang"
+         "pages": len(files), "size": size})
+    msg = f"Đã lưu PDF {len(files)} trang"
     if cropped:
-        msg += f" · cắt/nắn mép giấy {cropped}/{len(pages)} trang"
+        msg += f" · cắt/nắn mép giấy {cropped}/{len(files)} trang"
     return {"data": _row_out(row), "message": msg, "cropped_pages": cropped}
 
 

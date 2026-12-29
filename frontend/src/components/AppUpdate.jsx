@@ -66,7 +66,7 @@ export default function AppUpdateButton() {
         }),
       })
       const data = await resp.json().catch(() => ({}))
-      if (!data?.version || !data?.url || data.version === APP_VERSION) return
+      if (!data?.version || !data?.url || data.version.localeCompare(APP_VERSION, 'en', { numeric: true }) <= 0) return
       try {
         if (localStorage.getItem(PENDING_KEY) === data.version) return
       } catch { /* noop */ }

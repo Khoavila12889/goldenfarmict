@@ -1,12 +1,19 @@
-# Scan tài liệu lưu PDF
+# Scan tài liệu A4
 
-## Cách scan
-1. Mở **Scan tài liệu** trên Dashboard.
-2. Bấm **Chụp trang** để mở camera scan trong app: **line xanh tự bám khung giấy realtime**, ngoài khung mờ đi. Giữ yên khoảng 1 giây app **tự chụp** (nút **Auto BẬT/TẮT**), hoặc bấm nút chụp tròn để chụp tay. Chụp xong đổi trang giấy tiếp theo, bấm **Xong** khi đủ trang. Không mở được camera trong app thì app chuyển sang camera của máy. **Chọn ảnh** để chọn nhiều ảnh có sẵn.
-3. Mỗi trang mặc định bật **Tự cắt mép** (nhãn trên ảnh): khi lưu, app tự nhận diện mép giấy, cắt bỏ mặt bàn/nền thừa và nắn thẳng trang. Trang nào không muốn cắt thì bấm biểu tượng cắt để tắt. Ngoài ra có thể **xoay**, bật/tắt **tăng nét**, đổi thứ tự lên/xuống hoặc xoá trang chụp lỗi.
-4. Nhập **Tên tài liệu**, bấm **Lưu PDF**. Tối đa 30 trang cho một file. PDF tự tải về máy (thư mục Download) và đồng thời lưu trên server; thông báo cho biết đã tự cắt mép được mấy trang. Giấy không nhận diện rõ mép thì trang được giữ nguyên, không bị cắt oan.
+1. Chọn **Bắt đầu Scans**. Giữ điện thoại song song với mặt giấy. Xoay điện thoại ngang nếu cần chụp trang ngang.
+2. Căn giấy vào khung A4. Bấm **Chụp** để mở ảnh gốc. Kéo từng góc hoặc cả cạnh theo mép giấy. **Đặt lại** đưa khung về vị trí lúc chụp.
+3. Bấm **Nắn A4** để xem trang đã nắn phẳng. Chọn **Chỉnh lại** nếu cần. Bấm **Lưu PDF** để lưu vào module Scan. Nếu bỏ qua bước xem trước, ứng dụng vẫn nắn theo khung khi lưu.
+
+## Lưu nhanh và nhiều trang
+
+- **Lưu nhanh** ở màn camera chụp và lưu ngay vùng trong viền A4 cùng các trang nháp. Chỉ dùng khi giấy đã thẳng và nằm gọn trong viền.
+- **Chụp tiếp** ở màn chỉnh góc thêm trang vào cùng PDF. **Xếp trang** cho phép đặt tên, xoay, tăng nét và sắp xếp thứ tự trước khi lưu, tối đa 30 trang.
+- Khi đang gửi, bạn có thể bấm **Xem** hoặc bắt đầu lượt scan tiếp theo. Nếu gửi lỗi, bấm **Thử lại**. Giữ ứng dụng mở cho đến khi lưu xong.
+
+## Ảnh có sẵn
+
+Bấm **Chọn ảnh** để thêm ảnh từ máy. Chạm vào ảnh nháp để chỉnh góc, xem trước hoặc giữ nguyên. Khi không mở được camera, kiểm tra quyền và bấm **Thử lại**. Nếu có nút **Dùng camera của máy**, bạn có thể chụp bằng camera hệ thống rồi chỉnh khung sau.
 
 ## PDF đã lưu
-- Mục **PDF đã lưu của tôi** chỉ hiện tài liệu của chính bạn.
-- Bấm biểu tượng mắt để xem PDF ngay trong app (từng trang ảnh, vuốt cuộn, chụm để phóng to), biểu tượng tải xuống để tải lại về máy (thư mục Download), thùng rác để xoá.
-- PDF được ghép khổ A4 đúng hướng tài liệu (ngang/dọc) và lưu trên server GoldenFarmICT.
+
+Chạm tên tệp để xem trong ứng dụng. Bấm **Tải PDF về máy** khi cần một bản sao trên thiết bị. Ứng dụng không tự tải sau mỗi lần chụp. Thư mục tải tùy theo trình duyệt, thường là Downloads.

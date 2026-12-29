@@ -39,19 +39,19 @@
 > song, hai nguồn luôn cùng trạng thái). Bấm nhầm hai lần liên tiếp sẽ thành VÀO rồi RA —
 > kiểm tra popup sau mỗi lần bấm.
 
-## IV. LẤY MẪU KHUÔN MẶT (QUẢN TRỊ)
+## IV. CẬP NHẬT DỮ LIỆU XÁC THỰC (QUẢN TRỊ)
 
-1. Admin mở **Chấm công GPS** → tab **Cài đặt lấy mẫu** ở hàng tabs phía dưới khung hình.
-2. Nhập mã nhân viên + tên, tick **Nhân viên đã đồng ý lấy mẫu khuôn mặt**
-   (bắt buộc), tick **Thay mẫu hiện có** nếu đăng ký lại.
-3. Lấy mẫu chuẩn như app ngân hàng: nhân viên đủ sáng, bỏ khẩu trang/kính
-   râm, mặt trong khung oval cách camera 30–50cm. Bấm **Quay video lấy mẫu
+1. Admin mở **Chấm công GPS** → tab **Cài đặt xác thực** ở hàng tabs phía dưới khung hình.
+2. Nhập mã nhân viên + tên, tick **Nhân viên đã đồng ý cập nhật dữ liệu xác thực khuôn mặt**
+   (bắt buộc), tick **Thay dữ liệu xác thực hiện có** nếu đăng ký lại.
+3. Cập nhật dữ liệu chuẩn như app ngân hàng: nhân viên đủ sáng, bỏ khẩu trang/kính
+   râm, mặt trong khung oval cách camera 30–50cm. Bấm **Quay video xác thực
    (5 giây)** và làm theo từng bước mỗi giây: nhìn thẳng → quay trái nhẹ →
-   quay phải nhẹ → ngẩng nhẹ → cúi nhẹ. Máy tự trích 5 khung mẫu (không lưu
-   video), hiện ảnh xem trước; đúng người thì bấm **Lưu 5 mẫu đã trích**,
+   quay phải nhẹ → ngẩng nhẹ → cúi nhẹ. Máy tự trích 5 khung xác thực (không lưu
+   video), hiện ảnh xem trước; đúng người thì bấm **Lưu dữ liệu xác thực đã trích**,
    chưa đạt bấm **Quay lại từ đầu**. Có thể **Chọn video có sẵn** để trích
-   5 khung, hoặc **Lấy 5 mẫu từ camera** nếu không quay video.
-4. Mẫu đăng ký bằng mã nhân viên thật: khuôn mặt phải khớp tài khoản đang
+   5 khung, hoặc **Lấy 5 khung từ camera** nếu không quay video.
+4. Dữ liệu xác thực đăng ký bằng mã nhân viên thật: khuôn mặt phải khớp tài khoản đang
    đăng nhập mới ghi chấm công; không khớp máy báo rõ và không ghi.
 
 ## V. LỖI THƯỜNG GẶP
@@ -60,7 +60,7 @@
 |---|---|
 | Chưa có toạ độ GPS | Bật GPS + quyền Vị trí cho app, chờ hiện toạ độ rồi bấm lại |
 | Không mở được camera | Cấp quyền Camera cho app, mở lại trang |
-| Không nhận ra khuôn mặt / chưa đủ chắc chắn | Đủ sáng, nhìn thẳng khung, bỏ khẩu trang/kính râm, bấm lại; vẫn lỗi thì admin lấy lại 5 mẫu |
+| Không nhận ra khuôn mặt / chưa đủ chắc chắn | Đủ sáng, nhìn thẳng khung, bỏ khẩu trang/kính râm, bấm lại; vẫn lỗi thì admin cập nhật lại dữ liệu xác thực |
 | Khuôn mặt không khớp tài khoản đăng nhập | Đăng nhập đúng tài khoản của mình rồi chấm lại |
 | Ngoài bán kính văn phòng | Vẫn chấm được: phiên GPS mở tại toạ độ nơi quét mặt (hiện trường) |
 | Chưa cấu hình máy nhận diện / không kết nối được | Báo IT (lỗi cấu hình/kết nối máy nhận diện, không phải lỗi điện thoại) |
@@ -69,11 +69,11 @@
 
 Nhân viên chỉ thấy popup thành công IN/OUT (vị trí văn phòng, ngày, giờ).
 Chi tiết từng lượt chấm (điểm khớp, toạ độ, khoảng cách, lý do đồng bộ GPS)
-chỉ admin xem trong **Chấm công GPS → Cài đặt lấy mẫu → Chi tiết chấm
+chỉ admin xem trong **Chấm công GPS → Cài đặt xác thực → Chi tiết chấm
 khuôn mặt — chỉ admin**.
 
 - Trên khung hình chỉ hiện icon định vị GPS có hiệu ứng sóng (không chữ GPS sẵn sàng, không nút tắt camera, không dòng chú thích dưới nút chấm).
 
-- User chưa có mẫu: mở app hiện popup nhắc tạo mẫu (như tour Phiếu lương, chờ tour lương xong, Để sau chỉ tắt lần mở đó); hoặc bấm nút **Lấy mẫu khuôn mặt** ngay dưới nút **Chấm công IN/OUT** để mở phần lấy mẫu (quay video 5 giây theo mũi tên hướng hiện trực tiếp trên khung camera, không box xanh), tích đồng ý của chính mình rồi gửi mẫu chờ admin duyệt. Mẫu đã được admin duyệt thì nút lấy mẫu tự ẩn; đang chờ duyệt nút hiện **Mẫu đang chờ admin duyệt**; đổi mẫu liên hệ quản trị.
+- User chưa có dữ liệu xác thực: mở app hiện popup **Cập nhật dữ liệu xác thực** (như tour Phiếu lương, chờ tour lương xong, Để sau chỉ tắt lần mở đó); hoặc bấm nút **Cập nhật dữ liệu xác thực** ngay dưới nút **Chấm công IN/OUT** để mở phần cập nhật dữ liệu xác thực (quay video 5 giây theo mũi tên hướng hiện trực tiếp trên khung camera, không box xanh), tích đồng ý của chính mình rồi gửi dữ liệu chờ admin duyệt. Dữ liệu đã được admin duyệt thì nút cập nhật tự ẩn; đang chờ duyệt nút hiện **Dữ liệu đang chờ admin duyệt**; cập nhật lại liên hệ quản trị.
 
-Khi mở phần lấy mẫu trên điện thoại, khung nút **Quay video 5 giây / Lấy 5 mẫu từ camera (hoặc Gửi mẫu chờ duyệt) / Để sau** bám cố định phía trên thanh điều hướng đáy, cuộn trang vẫn bấm được, không bị che nút.
+Khi mở phần cập nhật dữ liệu xác thực trên điện thoại, khung nút **Quay video 5 giây / Lấy 5 khung từ camera (hoặc Gửi dữ liệu chờ duyệt) / Để sau** bám cố định phía trên thanh điều hướng đáy, cuộn trang vẫn bấm được, không bị che nút.

@@ -321,13 +321,83 @@ async def list_orders(
     q: str = Query("", max_length=100),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=5, le=50),
+    date: str = Query("", pattern=r"^(\d{4}-\d{2}-\d{2})?$"),
+    month: str = Query("", pattern=r"^(\d{4}-\d{2})?$"),
     x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
     x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
     x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ):
     _auth(x_user_code, x_user_role, x_user_dept, x_user_token)
-    return await _sales_get("/orders", {"status": status, "q": q, "page": page, "page_size": page_size})
+    if not date and not month:
+        return await _sales_get("/orders", {"status": status, "q": q, "page": page, "page_size": page_size})
+    # Lọc đơn cũ theo ngày/tháng: đọc cache analytics (đã đồng bộ từ ERP,
+    # đủ lịch sử theo order_date/order_month) + tổng kế toán cả kỳ.
+    try:
+        if date:
+            _date.fromisoformat(date)
+        if month:
+            _y, _m = month.split("-")
+            _date(int(_y), int(_m), 1)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Ngày/tháng lọc không hợp lệ")
+    _ensure_analytics_table()
+    now_vn = _datetime.now(_ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    cur_month = now_vn.strftime("%Y-%m")
+    if (date and date[:7] >= cur_month) or (month and month >= cur_month):
+        await _sync_orders_cache()
+    where = []
+    params = {}
+    if date:
+        where.append("order_date = :d")
+        params["d"] = date
+    if month:
+        where.append("order_month = :m")
+        params["m"] = month
+    if status == "open":
+        where.append("(status = '1' OR status_text = 'Chưa duyệt')")
+    if q.strip():
+        where.append("(so_ct ILIKE :q OR ten_kh ILIKE :q OR ma_kh ILIKE :q)")
+        params["q"] = f"%{q.strip()}%"
+    where_sql = " AND ".join(where)
+    summary = fetchone(f"""
+        SELECT COUNT(*) AS total,
+               COALESCE(SUM(tong_tien_truoc_thue), 0) AS truoc,
+               COALESCE(SUM(tong_thue), 0) AS thue,
+               COALESCE(SUM(tong_tien_sau_thue), 0) AS sau,
+               COALESCE(SUM(CASE WHEN da_xuat THEN 1 ELSE 0 END), 0) AS exported
+        FROM orders_analytics_cache WHERE {where_sql}
+    """, params) or {}
+    rows = fetchall(f"""
+        SELECT so_ct, ngay_ct, order_date::text AS order_date, gio_tao,
+               ma_kh, ten_kh, status, status_text, da_xuat, tong_so_luong,
+               tong_tien_truoc_thue, tong_thue, tong_tien_sau_thue
+        FROM orders_analytics_cache WHERE {where_sql}
+        ORDER BY order_date DESC NULLS LAST, gio_tao DESC, so_ct DESC
+        LIMIT :lim OFFSET :off
+    """, {**params, "lim": page_size, "off": (page - 1) * page_size})
+    orders = []
+    for r in rows:
+        row = dict(r)
+        for key in ("tong_so_luong", "tong_tien_truoc_thue", "tong_thue", "tong_tien_sau_thue"):
+            row[key] = float(row.get(key) or 0)
+        row["da_xuat"] = bool(row.get("da_xuat"))
+        row["thue_yn"] = 1 if row["tong_thue"] > 0 else 0
+        orders.append(row)
+    return {
+        "success": True,
+        "orders": orders,
+        "total": int(summary.get("total") or 0),
+        "page": page,
+        "page_size": page_size,
+        "period": {"date": date, "month": month},
+        "summary": {
+            "truoc": float(summary.get("truoc") or 0),
+            "thue": float(summary.get("thue") or 0),
+            "sau": float(summary.get("sau") or 0),
+            "exported": int(summary.get("exported") or 0),
+        },
+    }
 
 
 @router.post("/analytics/sync")

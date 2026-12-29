@@ -82,9 +82,9 @@ Bạn có **2 cách** cập nhật trạng thái nhanh:
 - ⚠️ **Không có lựa chọn "Chờ duyệt" trong danh sách** — trạng thái Chờ duyệt do hệ thống tự chuyển khi có thay đổi cần trưởng phòng duyệt (xem mục V).
 
 **Cách 2: Cập nhật danh sách Subtask**
-- Mở giao diện **Chỉnh sửa (Edit)** công việc (icon ✏️).
-- Tích chọn ☑ vào ô vuông bên cạnh công việc nhỏ đã làm xong.
-- Thanh tiến độ Subtask ngoài thẻ Kanban sẽ tự động tính toán % hoàn thành tương ứng.
+- Bấm vào thẻ để mở chi tiết công việc (hoặc icon ✏️ để chỉnh sửa).
+- Tích chọn ☑ **nhiều** ô vuông bên cạnh các việc nhỏ đã làm xong, đổi trạng thái nếu cần — nút **Gửi duyệt (Submit)** / **Lưu thay đổi** tự hiện khi có thay đổi.
+- Bấm Submit một lần để gửi toàn bộ thay đổi (phòng bật duyệt: trưởng phòng duyệt xong thanh tiến độ Subtask ngoài thẻ Kanban mới cập nhật % hoàn thành).
 
 ### Bước 4: Chỉnh sửa hoặc Xóa công việc
 
@@ -111,12 +111,15 @@ Tùy vào vai trò (Role) của bạn trong hệ thống, quyền hạn thao tá
 
 Áp dụng cho phòng ban có bật duyệt công việc (ví dụ Kỹ Thuật). Phòng tắt duyệt (ví dụ Nghiên cứu ứng dụng/RD) và công việc cá nhân: sửa/chuyển trạng thái áp dụng ngay như cũ.
 
-### 1. Khi nào công việc tự vào "Chờ duyệt"?
+### 1. Sửa nhiều thay đổi rồi Submit gửi duyệt một lần (multiple edit)
 
-Nhân viên **chỉnh sửa, thay đổi, cập nhật bất cứ điều gì** trên công việc phòng ban — sửa nội dung, việc nhỏ (subtask), hạn, người phụ trách… **kể cả chuyển trạng thái** trong danh sách (Cần làm / Đang xử lý / Hoàn thành / Hủy) — hệ thống **tự đưa công việc vào ô Chờ duyệt**, thay đổi **chưa áp dụng ngay**.
+Nhân viên mở một công việc (project) và **chỉnh sửa thoải mái nhiều thứ cùng lúc**: tick hoàn thành **nhiều việc nhỏ (subtask)**, thêm/xoá việc nhỏ, đổi trạng thái (Cần làm / Đang xử lý / Hoàn thành / Hủy), sửa nội dung, hạn, người phụ trách… Các thay đổi này trước hết chỉ là **bản nháp trên máy của bạn**, chưa gửi đi.
 
+- Ngay khi có thay đổi, thanh **"N thay đổi chưa gửi"** tự hiện với nút **Gửi duyệt (Submit)** và **Huỷ thay đổi**. Chỉnh sửa chán chê rồi bấm **Gửi duyệt (Submit)** một lần là **toàn bộ thay đổi của project đó** được gửi cho trưởng phòng duyệt, công việc vào **Chờ duyệt**, thay đổi **chưa áp dụng ngay**.
+- Đổi trạng thái ngay trên thẻ Kanban cũng vậy: chọn trạng thái mới xong bấm **Gửi duyệt (Submit)** trên thẻ mới gửi.
 - Danh sách trạng thái **không còn lựa chọn "Chờ duyệt"** để chọn tay.
-- Đang chờ duyệt mà sửa tiếp: yêu cầu duyệt được cập nhật theo nội dung mới nhất, bản gốc trước khi sửa vẫn được giữ nguyên để đối chiếu/hoàn tác.
+- Đang chờ duyệt mà sửa tiếp: mở công việc sẽ thấy bản đang chờ duyệt để sửa/gộp thêm rồi Submit lại, yêu cầu duyệt cập nhật theo nội dung mới nhất, bản gốc trước khi sửa vẫn được giữ nguyên để đối chiếu/hoàn tác. Rút hết thay đổi về như cũ rồi Submit thì yêu cầu chờ duyệt tự huỷ.
+- Đóng cửa sổ khi còn thay đổi chưa gửi: hệ thống hỏi xác nhận trước khi bỏ nháp.
 
 ### 2. Trưởng phòng duyệt thế nào?
 

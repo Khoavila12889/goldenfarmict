@@ -78,12 +78,13 @@ Bạn có **2 cách** cập nhật trạng thái nhanh:
 
 **Cách 1: Menu chuyển nhanh trên thẻ (Khuyên dùng)**
 - Tại mỗi thẻ công việc trên bảng Kanban, bạn sẽ thấy một ô chọn trạng thái ở phía dưới.
-- Bấm vào ô và chọn trạng thái mới: **Cần làm → Đang xử lý → Chờ duyệt → Hoàn thành**.
+- Bấm vào ô và chọn trạng thái mới: **Cần làm → Đang xử lý → Hoàn thành** (hoặc **Hủy**).
+- ⚠️ **Không có lựa chọn "Chờ duyệt" trong danh sách** — trạng thái Chờ duyệt do hệ thống tự chuyển khi có thay đổi cần trưởng phòng duyệt (xem mục V).
 
 **Cách 2: Cập nhật danh sách Subtask**
-- Mở giao diện **Chỉnh sửa (Edit)** công việc (icon ✏️).
-- Tích chọn ☑ vào ô vuông bên cạnh công việc nhỏ đã làm xong.
-- Thanh tiến độ Subtask ngoài thẻ Kanban sẽ tự động tính toán % hoàn thành tương ứng.
+- Bấm vào thẻ để mở chi tiết công việc (hoặc icon ✏️ để chỉnh sửa).
+- Tích chọn ☑ **nhiều** ô vuông bên cạnh các việc nhỏ đã làm xong, đổi trạng thái nếu cần — nút **Gửi duyệt (Submit)** / **Lưu thay đổi** tự hiện khi có thay đổi.
+- Bấm Submit một lần để gửi toàn bộ thay đổi (phòng bật duyệt: trưởng phòng duyệt xong thanh tiến độ Subtask ngoài thẻ Kanban mới cập nhật % hoàn thành).
 
 ### Bước 4: Chỉnh sửa hoặc Xóa công việc
 
@@ -103,3 +104,35 @@ Tùy vào vai trò (Role) của bạn trong hệ thống, quyền hạn thao tá
 | **Quản trị viên (Admin)** | Có toàn quyền xem, chỉnh sửa, chuyển trạng thái và xóa **tất cả** công việc |
 | **Trưởng phòng (Head)** | Có toàn quyền quản lý công việc thuộc phòng ban mình phụ trách và công việc do mình tạo ra/được giao |
 | **Nhân viên (User)** | **Được phép:** Tạo mới công việc, chỉnh sửa/chuyển trạng thái công việc do mình tạo hoặc được giao, **xóa công việc do chính mình tạo**<br>**Hạn chế:** Các công việc không thuộc quyền hạn sẽ có biểu tượng cảnh báo ⚠️ *Chỉ xem*, nút chỉnh sửa/xóa và ô chuyển trạng thái sẽ bị ẩn hoặc vô hiệu hóa |
+
+---
+
+## V. QUY TRÌNH CHỜ DUYỆT — DUYỆT / KHÔNG DUYỆT (phòng ban bật duyệt)
+
+Áp dụng cho phòng ban có bật duyệt công việc (ví dụ Kỹ Thuật). Phòng tắt duyệt (ví dụ Nghiên cứu ứng dụng/RD) và công việc cá nhân: sửa/chuyển trạng thái áp dụng ngay như cũ.
+
+### 1. Sửa nhiều thay đổi rồi Submit gửi duyệt một lần (multiple edit)
+
+Nhân viên mở một công việc (project) và **chỉnh sửa thoải mái nhiều thứ cùng lúc**: tick hoàn thành **nhiều việc nhỏ (subtask)**, thêm/xoá việc nhỏ, đổi trạng thái (Cần làm / Đang xử lý / Hoàn thành / Hủy), sửa nội dung, hạn, người phụ trách… Các thay đổi này trước hết chỉ là **bản nháp trên máy của bạn**, chưa gửi đi.
+
+- Ngay khi có thay đổi, thanh **"N thay đổi chưa gửi"** tự hiện với nút **Gửi duyệt (Submit)** và **Huỷ thay đổi**. Chỉnh sửa chán chê rồi bấm **Gửi duyệt (Submit)** một lần là **toàn bộ thay đổi của project đó** được gửi cho trưởng phòng duyệt, công việc vào **Chờ duyệt**, thay đổi **chưa áp dụng ngay**.
+- Đổi trạng thái ngay trên thẻ Kanban cũng vậy: chọn trạng thái mới xong bấm **Gửi duyệt (Submit)** trên thẻ mới gửi.
+- Danh sách trạng thái **không còn lựa chọn "Chờ duyệt"** để chọn tay.
+- Đang chờ duyệt mà sửa tiếp: mở công việc sẽ thấy bản đang chờ duyệt để sửa/gộp thêm rồi Submit lại, yêu cầu duyệt cập nhật theo nội dung mới nhất, bản gốc trước khi sửa vẫn được giữ nguyên để đối chiếu/hoàn tác. Rút hết thay đổi về như cũ rồi Submit thì yêu cầu chờ duyệt tự huỷ.
+- Đóng cửa sổ khi còn thay đổi chưa gửi: hệ thống hỏi xác nhận trước khi bỏ nháp.
+
+### 2. Trưởng phòng duyệt thế nào?
+
+Trên thẻ công việc và trong chi tiết công việc đang Chờ duyệt sẽ hiện nhãn **Chờ duyệt**, tóm tắt thay đổi và **2 nút: Duyệt / Không duyệt** (chỉ trưởng/phó phòng và quản trị viên thấy).
+
+| Nút | Kết quả |
+|-----|---------|
+| **Duyệt** | Yêu cầu cập nhật hoặc chuyển trạng thái được **hoàn tất/áp dụng** |
+| **Không duyệt** | Mọi chỉnh sửa, cập nhật hoặc chuyển trạng thái **bị trả về như cũ**, công việc giữ nguyên trạng thái ban đầu |
+
+### 3. Các trường hợp khác
+
+- **Việc phòng ban mới tạo** (chưa duyệt): Duyệt → việc hiện cho cả phòng; Không duyệt → việc bị hủy bỏ.
+- **Việc cũ đang Chờ duyệt hoàn thành**: Duyệt → Hoàn thành; Không duyệt → trả về Đang xử lý.
+- **Trưởng/phó phòng và quản trị viên** sửa công việc: áp dụng ngay, không qua chờ duyệt.
+- Nhân viên **không tự duyệt được** thay đổi của chính mình.

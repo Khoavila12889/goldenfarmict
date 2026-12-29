@@ -36,14 +36,14 @@ export default function FaceTemplatePrompt({ tourActive }) {
   if (!show) return null
   return (
     <div className="face-prompt-overlay" role="presentation">
-      <div className="face-prompt" role="alertdialog" aria-modal="true" aria-label="Tạo mẫu khuôn mặt để chấm công">
+      <div className="face-prompt" role="alertdialog" aria-modal="true" aria-label="Cập nhật dữ liệu xác thực để chấm công">
         <span className="face-prompt-icon" aria-hidden="true"><ScanFace size={34} /></span>
-        <h2>Tạo mẫu khuôn mặt</h2>
-        <p>Bạn chưa có mẫu khuôn mặt nên chưa chấm công IN/OUT được. Tạo mẫu chỉ mất khoảng 1 phút:</p>
+        <h2>Cập nhật dữ liệu xác thực</h2>
+        <p>Bạn chưa có dữ liệu xác thực nên chưa chấm công IN/OUT được. Cập nhật chỉ mất khoảng 1 phút:</p>
         <ol className="face-prompt-steps">
           <li><span>1</span> Vào <strong>Chấm công GPS</strong>, nhìn vào khung hình</li>
           <li><span>2</span> <Video size={15} aria-hidden="true" /> Quay video 5 giây theo hướng dẫn từng góc mặt</li>
-          <li><span>3</span> <CheckCircle2 size={15} aria-hidden="true" /> Lưu mẫu, sau đó bấm <strong>Chấm công IN/OUT</strong></li>
+          <li><span>3</span> <CheckCircle2 size={15} aria-hidden="true" /> Gửi dữ liệu, admin duyệt xong thì bấm <strong>Chấm công IN/OUT</strong></li>
         </ol>
         <button
           type="button"
@@ -51,7 +51,7 @@ export default function FaceTemplatePrompt({ tourActive }) {
           autoFocus
           onClick={() => { setShow(false); navigate('/cham-cong-gps?face=create') }}
         >
-          Tạo mẫu ngay
+          Cập nhật ngay
         </button>
         <button type="button" className="face-prompt-later" onClick={() => setShow(false)}>
           Để sau

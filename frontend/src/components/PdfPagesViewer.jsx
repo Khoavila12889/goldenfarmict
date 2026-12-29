@@ -68,14 +68,21 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
       })
   }, [fetchPagesStatus])
 
+  // Keep local scan pages and zoom stable when the upload returns a PDF ID.
+  const source = file?.localFiles ? file.localFiles : file
   useEffect(() => {
-    if (!isOpen || !file) return
+    if (!isOpen || !source) return
     setPages(null); setConverting(false); setError(null)
     setZoom(1); setLoadedCount(0)
     attemptRef.current = 0
-    pollStatus(file)
+    if (Array.isArray(source)) {
+      const urls = source.map(image => URL.createObjectURL(image))
+      setPages(urls)
+      return () => urls.forEach(url => URL.revokeObjectURL(url))
+    }
+    pollStatus(source)
     return clearTimer
-  }, [isOpen, file, pollStatus])
+  }, [isOpen, source, pollStatus])
 
   // ESC đóng viewer + khóa scroll nền
   useEffect(() => {
@@ -178,9 +185,9 @@ export default function PdfPagesViewer({ file, isOpen, onClose }) {
                 <span className="ppv-sep" />
               </>
             )}
-            <button type="button" onClick={openOriginal} className="ppv-icon-btn" title="Mở / tải PDF gốc">
+            {file.url && <button type="button" onClick={openOriginal} className="ppv-icon-btn" title="Mở / tải PDF gốc">
               <Download size={18} />
-            </button>
+            </button>}
             <button onClick={onClose} className="ppv-icon-btn ppv-close" title="Đóng">
               <X size={20} />
             </button>
