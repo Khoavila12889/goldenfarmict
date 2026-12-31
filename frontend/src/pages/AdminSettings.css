@@ -264,3 +264,18 @@
 @media (min-width:1024px) {
   .admin-settings-page:has(.attendance-settings) { max-width:1600px; }
 }
+
+@media (max-width:767px), (min-width:768px) {
+  .attendance-settings .gps-table { font-variant-numeric:tabular-nums; }
+  .attendance-settings .gps-table th:first-child { width:14%; }
+  .attendance-settings .gps-table :is(th,td):is(:nth-child(7),:nth-child(8)) { text-align:right; }
+  .attendance-settings .face-review-frames img { object-fit:contain; aspect-ratio:3/4; }
+  .attendance-settings :is(.face-review-head span,.gps-kpi span) { color:#475569; }
+}
+@media (max-width:767px) {
+  .attendance-settings .settings-panel { padding:0; border:0; box-shadow:none; background:transparent; }
+  .attendance-settings :is(button,select,input,summary,.face-status-name) { min-height:44px; min-width:44px; }
+  .attendance-settings .face-status-name { display:inline-flex; align-items:center; }
+  .attendance-settings .gps-kpi { padding:9px; }
+  .attendance-settings .face-review-card { padding:10px; }
+}

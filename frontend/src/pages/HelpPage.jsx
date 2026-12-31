@@ -22,7 +22,7 @@ const GUIDES = [
     desc: 'Quản lý công việc & Task Kanban — tạo, phân công, theo dõi tiến độ', content: todosMd },
   { key: 'Chat', icon: MessageSquare, color: '#0891b2', bg: '#cffafe',
     desc: 'Chat nội bộ — nhắn tin realtime 1-1 & nhóm với đồng nghiệp', content: chatMd },
-  { key: 'Chấm công Face + GPS', icon: ScanFace, color: '#0a5b35', bg: '#e2f3e8',
+  { key: 'Chấm công GPS', icon: ScanFace, color: '#0a5b35', bg: '#e2f3e8',
     desc: 'Chấm công một nút — nhận diện khuôn mặt, lấy toạ độ, tự xác định VÀO/RA', content: faceGpsMd },
   { key: 'Scan tài liệu', icon: ScanLine, color: '#0a5b35', bg: '#e2f3e8',
     desc: 'Scan tài liệu — chụp nhiều trang, ghép và lưu PDF trên server', content: scanDocMd },

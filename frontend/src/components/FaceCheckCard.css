@@ -1105,6 +1105,8 @@
   .gf-camera .face-guide-overlay.is-recording .face-guide-overlay-text { font-size:12px; }
   .gf-camera .face-guide-overlay svg { flex:none; color:white; }
   .face-card :is(button:disabled,.face-upload-btn.is-disabled) { opacity:1; cursor:wait; }
+  .face-card .face-preview img { object-fit:contain; }
+  .gf-camera .face-live-chip.is-overlay { display:inline-flex; top:6px; right:6px; padding:4px 8px; color:#0a5b35; background:white; }
   .gf-camera .face-oval { height: 70%; width: auto; aspect-ratio: 3 / 4; }
   .gf-camera .face-guide-overlay { top: auto; bottom: 2%; gap: 5px; padding: 6px 8px; box-sizing: border-box; }
   .gf-camera.is-scanning .face-guide-overlay { top: 2%; bottom: auto; }

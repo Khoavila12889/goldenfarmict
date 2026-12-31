@@ -10,7 +10,7 @@ import FaceCamera, { faceCameraOptions, ENROLL_STEPS } from './FaceCamera'
 function fmtTime(iso) {
   if (!iso) return '--:--:--'
   try {
-    return new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+    return new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
   } catch {
     return '--:--:--'
   }
@@ -454,7 +454,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
     try {
       const frames = await extractFrames(file)
       setEnrollImages(frames)
-      setStatus('Đã trích đủ 5 khung nét nhất từ video. Kiểm tra ảnh xem trước, đúng người thì bấm Lưu dữ liệu xác thực.')
+      setStatus('Đã trích đủ 5 khung nét nhất từ video. Kiểm tra ảnh xem trước, đúng người thì bấm Gửi dữ liệu chờ duyệt.')
       setStatusErr(false)
     } catch (err) {
       setStatus(err?.message || 'Không trích được khung từ video này.')
@@ -647,11 +647,10 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
                 : <LogOut size={40} strokeWidth={2.2} />}
               <span className="face-success-badge"><Check size={15} strokeWidth={3.2} /></span>
             </span>
-            <span className={`face-success-chip is-${success.action.toLowerCase()}`}>{success.action}</span>
             <div className="face-success-rows">
               <div><span>Vị trí</span><strong>{success.officeName}</strong></div>
               <div><span>Ngày</span><strong>{fmtDate(success.eventAt)}</strong></div>
-              <div><span>Giờ {success.action}</span><strong>{fmtTime(success.eventAt)}</strong></div>
+              <div><span>Giờ</span><strong>{fmtTime(success.eventAt)}</strong></div>
             </div>
             <button type="button" className="face-success-close" autoFocus onClick={closeSuccess}>
               Đóng

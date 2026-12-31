@@ -112,7 +112,7 @@ function fmtRelative(iso) {
     if (hrs < 24) return `${hrs} giờ trước`
     const days = Math.floor(hrs / 24)
     if (days < 7) return `${days} ngày trước`
-    return new Date(iso).toLocaleDateString('vi-VN')
+    return new Date(iso).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
   } catch {
     return ''
   }
@@ -175,7 +175,7 @@ function GpsAttendanceInner() {
   const [locLoading, setLocLoading] = useState(true)
   const [locError, setLocError] = useState('')
 
-  // Remote check-in modal
+  // Hộp thoại chấm vào từ xa
   const [showRemoteModal, setShowRemoteModal] = useState(false)
   const [remoteNote, setRemoteNote] = useState('')
   const [remoteType, setRemoteType] = useState('outlet')
@@ -363,7 +363,7 @@ function GpsAttendanceInner() {
 
   const handleOfficeCheckIn = async () => {
     if (!selectedOffice) {
-      showToast('Vui lòng chọn văn phòng trước khi check-in', 'error')
+      showToast('Vui lòng chọn văn phòng trước khi chấm vào', 'error')
       return
     }
     setActionLoading(true)
@@ -391,10 +391,10 @@ function GpsAttendanceInner() {
         longitude: pos.longitude,
         accuracy: pos.accuracy,
       })
-      showToast(`Check-in thành công tại ${selectedOffice.name}!`)
+      showToast(`Chấm vào thành công tại ${selectedOffice.name}!`)
       await loadState()
     } catch (err) {
-      showToast(err?.response?.data?.detail || 'Lỗi check-in', 'error')
+      showToast(err?.response?.data?.detail || 'Lỗi chấm vào', 'error')
     } finally {
       setActionLoading(false)
     }
@@ -423,10 +423,10 @@ function GpsAttendanceInner() {
       })
       setShowRemoteModal(false)
       setRemoteNote('')
-      showToast('Đã check-in từ xa thành công!')
+      showToast('Đã chấm vào từ xa thành công!')
       await loadState()
     } catch (err) {
-      showToast(err?.response?.data?.detail || 'Lỗi check-in từ xa', 'error')
+      showToast(err?.response?.data?.detail || 'Lỗi chấm vào từ xa', 'error')
     } finally {
       setActionLoading(false)
     }
@@ -439,7 +439,7 @@ function GpsAttendanceInner() {
       : null
     if (
       !window.confirm(
-        `Bạn đã làm việc được ${fmtDuration(mins)}. Xác nhận Check-out khỏi "${
+        `Bạn đã làm việc được ${fmtDuration(mins)}. Xác nhận Chấm ra khỏi "${
           activeRecord?.office_name || activeRecord?.note || 'phiên hiện tại'
         }"?`
       )
@@ -455,10 +455,10 @@ function GpsAttendanceInner() {
         longitude: pos?.longitude ?? null,
         accuracy: pos?.accuracy ?? null,
       })
-      showToast('Check-out thành công!')
+      showToast('Chấm ra thành công!')
       await loadState()
     } catch (err) {
-      showToast(err?.response?.data?.detail || 'Lỗi check-out', 'error')
+      showToast(err?.response?.data?.detail || 'Lỗi chấm ra', 'error')
     } finally {
       setActionLoading(false)
     }
@@ -469,14 +469,14 @@ function GpsAttendanceInner() {
       if (!geofenceOn) {
         await startGeofenceMonitor(() => loadState())
         setGeofenceOn(true)
-        showToast('Đã bật tự động Check-in / Check-out theo Geofencing!')
+        showToast('Đã bật tự động chấm vào và ra theo vùng GPS!')
       } else {
         stopGeofenceMonitor()
         setGeofenceOn(false)
-        showToast('Đã tắt tự động Geofencing.')
+        showToast('Đã tắt tự động chấm công theo vùng GPS.')
       }
     } catch (err) {
-      showToast(err.message || 'Không thể bật Geofencing (kiểm tra quyền GPS)', 'error')
+      showToast(err.message || 'Không thể bật vùng GPS (kiểm tra quyền GPS)', 'error')
     }
   }
 
@@ -502,7 +502,7 @@ function GpsAttendanceInner() {
     try {
       const res = await triggerOnePing('manual')
       setLastPingAt(res?.recorded_at || new Date().toISOString())
-      showToast('Đã gửi tọa độ GPS hiện tại lên hệ thống & Firebase!')
+      showToast('Đã gửi tọa độ GPS hiện tại lên hệ thống!')
     } catch (err) {
       showToast(err.message || 'Lỗi gửi tọa độ GPS', 'error')
     } finally {
@@ -558,7 +558,7 @@ function GpsAttendanceInner() {
         target_department: '',
         send_push: true,
       })
-      showToast('Đã gửi thông báo & đồng bộ Firebase!')
+      showToast('Đã gửi thông báo!')
       await loadNotifications()
     } catch (err) {
       showToast(err?.response?.data?.detail || 'Không thể gửi thông báo', 'error')
@@ -724,13 +724,13 @@ function GpsAttendanceInner() {
             {/* Tổng quan phiên hôm nay */}
             <div className="gps-summary-grid">
               <div className="gps-summary-box">
-                <span className="gps-summary-lbl">Check In</span>
+                <span className="gps-summary-lbl">Chấm vào</span>
                 <strong className="gps-summary-val">
                   {fmtTime(activeRecord?.check_in || lastCompletedToday?.check_in)}
                 </strong>
               </div>
               <div className="gps-summary-box">
-                <span className="gps-summary-lbl">Check Out</span>
+                <span className="gps-summary-lbl">Chấm ra</span>
                 <strong className="gps-summary-val">
                   {fmtTime(lastCompletedToday?.check_out)}
                 </strong>
@@ -752,7 +752,7 @@ function GpsAttendanceInner() {
                   ? `Đang làm việc tại: ${activeRecord?.office_name || activeRecord?.note || 'phiên hiện tại'}`
                   : attendanceStatus === 'COMPLETED_TODAY'
                   ? 'Đã hoàn thành phiên làm việc hôm nay'
-                  : 'Chưa check-in hôm nay'}
+                  : 'Chưa chấm vào hôm nay'}
               </span>
             </div>
 
@@ -761,10 +761,10 @@ function GpsAttendanceInner() {
             {/* Chỉ báo tính năng tự động */}
             <div className="gps-mini-flags">
               <span className={`gps-flag ${geofenceOn ? 'on' : ''}`}>
-                <ShieldCheck size={13} /> Auto Geofence: {geofenceOn ? 'BẬT' : 'TẮT'}
+                <ShieldCheck size={13} /> Tự động theo vùng: {geofenceOn ? 'BẬT' : 'TẮT'}
               </span>
               <span className={`gps-flag ${intervalOn ? 'on' : ''}`}>
-                <Radio size={13} /> GPS Ping 15p: {intervalOn ? 'BẬT' : 'TẮT'}
+                <Radio size={13} /> Gửi vị trí mỗi 15 phút: {intervalOn ? 'BẬT' : 'TẮT'}
               </span>
             </div>
           </div>
@@ -821,17 +821,17 @@ function GpsAttendanceInner() {
                       <span className={`gps-type-badge ${it.location_type}`}>
                         {LOCATION_TYPE_LABELS[it.location_type] || it.location_type}
                       </span>
-                      {it.is_auto && <span className="gps-auto-badge">Auto</span>}
+                      {it.is_auto && <span className="gps-auto-badge">Tự động</span>}
                       {!it.check_out && <span className="gps-open-badge">Đang mở</span>}
                     </div>
                   </div>
                   <div className="gps-history-times">
                     <div>
-                      <span>Check In</span>
+                      <span>Chấm vào</span>
                       <strong>{fmtTime(it.check_in)}</strong>
                     </div>
                     <div>
-                      <span>Check Out</span>
+                      <span>Chấm ra</span>
                       <strong>{fmtTime(it.check_out)}</strong>
                     </div>
                     <div>
@@ -973,19 +973,15 @@ function GpsAttendanceInner() {
                 Mã NV: <strong>{stateData?.user?.employee_code}</strong>
                 {stateData?.user?.department ? ` · ${stateData.user.department}` : ''}
               </p>
-              <span className="gps-fb-pill">
-                Firebase Firestore:{' '}
-                {stateData?.firebase_configured ? 'Đã kết nối cấu hình' : 'Đang lưu cục bộ (chưa nạp key)'}
-              </span>
             </div>
           </div>
 
           <div className="gps-settings-list">
             <div className="gps-setting-item">
               <div>
-                <strong>Tự động chấm công Geofencing (Vào / Ra văn phòng)</strong>
+                <strong>Tự động chấm công theo vùng GPS (Vào / Ra văn phòng)</strong>
                 <p>
-                  Tự động check-in khi vào bán kính văn phòng được gán và tự động check-out khi rời
+                  Tự động chấm vào khi vào bán kính văn phòng được gán và tự động chấm ra khi rời
                   khỏi khu vực.
                 </p>
               </div>
@@ -1003,7 +999,7 @@ function GpsAttendanceInner() {
               <div>
                 <strong>Theo dõi vị trí định kỳ (15 phút / lần)</strong>
                 <p>
-                  Tự động gửi tọa độ GPS lên hệ thống & Firebase (`gps_pings`) mỗi 15 phút để đối
+                  Tự động gửi tọa độ GPS lên hệ thống mỗi 15 phút để đối
                   chiếu hiện diện.
                   {lastPingAt ? ` Lần cuối: ${fmtRelative(lastPingAt)}.` : ''}
                 </p>
@@ -1090,7 +1086,7 @@ function GpsAttendanceInner() {
                   className="gps-primary-btn is-checkin"
                   disabled={actionLoading}
                 >
-                  {actionLoading ? 'Đang gửi...' : 'Xác nhận Check-in'}
+                  {actionLoading ? 'Đang gửi...' : 'Xác nhận chấm vào'}
                 </button>
               </div>
             </form>

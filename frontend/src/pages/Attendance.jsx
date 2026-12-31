@@ -497,7 +497,7 @@ export default function Attendance() {
           <p>
             Nguồn: <strong>{SOURCE_META[source].label}</strong> — tách riêng, không trộn nguồn khác.
             {source === 'gps'
-              ? ' Dữ liệu từ app chấm công GPS (phiên + ping).'
+              ? ' Dữ liệu từ app chấm công GPS (phiên và vị trí).'
               : ' Chấm vào, chấm ra và vị trí nhân viên gửi trong nhóm.'}
           </p>
         </div>
@@ -893,7 +893,7 @@ export default function Attendance() {
                 <span><strong>{stats.checkins}</strong> chấm vào</span>
                 <span><strong>{stats.checkouts}</strong> chấm ra</span>
                 {source === 'gps'
-                  ? <span><strong>{stats.pings || 0}</strong> ping GPS</span>
+                  ? <span><strong>{stats.pings || 0}</strong> lần gửi vị trí</span>
                   : <span><strong>{stats.vitris}</strong> vị trí</span>}
                 <span><strong>{stats.events}</strong> sự kiện</span>
               </div>
@@ -918,7 +918,7 @@ export default function Attendance() {
                       <th>Ngày</th><th>Nguồn</th><th>Nhân viên</th>
                       <th>Giờ</th>
                       <th>Số tin</th><th>Địa điểm</th>
-                      {source === 'gps' && <th>Ping GPS</th>}
+                      {source === 'gps' && <th>Vị trí GPS</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -938,7 +938,7 @@ export default function Attendance() {
                         </td>
                         {source === 'gps' && (
                           <td className="at-nowrap">
-                            {r.ping_count || 0} ping
+                            {r.ping_count || 0} lần gửi
                             {r.last_ping_at && <div className="at-sub">cuối {fmtTime(r.last_ping_at)}</div>}
                           </td>
                         )}
@@ -964,7 +964,7 @@ export default function Attendance() {
                       <span className={`at-src-chip ${srcCls(r.src)}`}>{srcLabel(r.src)}</span>
                       <span>{r.events} tin ghi nhận: {eventBreakdown(r)}</span>
                       {source === 'gps' && (
-                        <span>{r.ping_count || 0} ping{r.last_ping_at ? ` · cuối ${fmtTime(r.last_ping_at)}` : ''}</span>
+                        <span>{r.ping_count || 0} lần gửi{r.last_ping_at ? ` · cuối ${fmtTime(r.last_ping_at)}` : ''}</span>
                       )}
                       <span>
                         <MapPin size={13} /> {renderPlace(r)}

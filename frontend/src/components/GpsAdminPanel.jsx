@@ -143,7 +143,7 @@ export default function GpsAdminPanel() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div className="at-gps-tabs">
         <button
           type="button"
           className={`at-btn ${subTab === 'offices' ? 'at-btn-primary' : ''}`}
@@ -304,7 +304,7 @@ export default function GpsAdminPanel() {
             <div className="at-empty">Chưa có bản ghi vị trí GPS nào.</div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
-              <table className="at-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <table className="at-table at-gps-log">
                 <thead>
                   <tr>
                     <th>Thời gian</th>

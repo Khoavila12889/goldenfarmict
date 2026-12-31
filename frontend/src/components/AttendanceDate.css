@@ -1,14 +1,14 @@
 @media (max-width:767px), (min-width:768px) {
   button.attendance-date, .attendance-calendar :is(button,select) {
-    background:white; color:#0a5b35; border:1px solid #ccded4; border-radius:8px;
-    min-height:42px; padding:4px 10px; font:inherit; cursor:pointer;
+    background:white; color:#0a5b35; border:1px solid #e2e8f0; border-radius:8px;
+    min-height:44px; padding:4px 10px; font:inherit; cursor:pointer;
   }
-  dialog.attendance-calendar { margin:auto; padding:12px; border:0; border-radius:16px; width:min(340px,90vw); box-sizing:border-box; color:#0a5b35; }
+  dialog.attendance-calendar { margin:auto; padding:12px; border:0; border-radius:16px; width:min(356px,100%); max-width:100%; padding-inline:clamp(0px, (100% - 308px) / 2, 6px); box-sizing:border-box; color:#0a5b35; }
   .attendance-calendar::backdrop { background:#08281c77; }
   .attendance-calendar :is(header,footer) { display:flex; align-items:center; justify-content:space-between; }
   .attendance-calendar select { width:100%; margin:8px auto; }
-  .attendance-calendar section { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; gap:2px; margin:8px auto; }
-  .attendance-calendar button { padding:2px 4px; min-width:0; }
+  .attendance-calendar section { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; gap:0; margin:8px auto; }
+  .attendance-calendar button { padding:2px 4px; min-width:44px; }
   .attendance-calendar header button { width:44px; font-size:22px; }
   .attendance-calendar button:is(:hover,[aria-pressed=true]) { background:#0a5b35; color:white; }
 }

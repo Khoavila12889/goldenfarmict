@@ -1,4 +1,4 @@
-# Chấm công Face + GPS (IN/OUT)
+# Chấm công GPS (IN/OUT)
 
 ## I. NGUYÊN TẮC
 
@@ -12,12 +12,12 @@
 
 ## II. QUY TRÌNH CHẤM VÀO (IN)
 
-1. Mở app GoldenFarm → **Chấm công GPS**, tab **Khuôn mặt** (khung hình ở trên cùng, tabs module phía dưới khung). Camera tự mở.
+1. Mở app GoldenFarm → **Chấm công GPS**, tab **Khuôn mặt** (khung hình ở trên cùng, các thẻ chức năng phía dưới khung). Camera tự mở.
 2. Nhìn thẳng vào khung oval, đủ sáng, không che mặt.
 3. Bấm **Chấm công IN/OUT** một lần.
-4. Máy lấy toạ độ mới nhất + chụp mặt cùng lúc, nhận diện và hiện popup
-   icon IN màu xanh kèm vị trí văn phòng, ngày và giờ IN.
-   Bấm **Đóng** để tắt popup.
+4. Máy lấy toạ độ mới nhất + chụp mặt cùng lúc, nhận diện và hiện thông báo
+   biểu tượng vào màu xanh kèm vị trí, ngày và giờ.
+   Bấm **Đóng** để tắt thông báo.
 5. Quét mặt ở đâu, phiên GPS được mở song song tại đúng toạ độ nơi quét:
    trong bán kính điểm chấm công thì ghi điểm đó, ngoài bán kính vẫn mở
    phiên GPS tại nơi quét (hiện trường).
@@ -26,13 +26,13 @@
 
 1. Cuối ca, mở lại **Chấm công GPS**, nhìn vào khung mặt.
 2. Bấm đúng nút **Chấm công IN/OUT** như lúc vào.
-3. Máy tự hiểu đây là lượt OUT (phiên GPS đang mở), hiện popup
-   icon OUT màu cam kèm vị trí văn phòng, ngày và giờ OUT,
+3. Máy tự hiểu đây là lượt OUT (phiên GPS đang mở), hiện thông báo
+   biểu tượng ra màu cam kèm vị trí, ngày và giờ,
    đồng thời đóng phiên GPS.
 
 > Tự xác định VÀO/RA theo phiên GPS đang mở (quét mặt = chấm GPS song
 > song, hai nguồn luôn cùng trạng thái). Bấm nhầm hai lần liên tiếp sẽ thành VÀO rồi RA —
-> kiểm tra popup sau mỗi lần bấm.
+> kiểm tra thông báo sau mỗi lần bấm.
 
 ## IV. Cập nhật dữ liệu xác thực
 

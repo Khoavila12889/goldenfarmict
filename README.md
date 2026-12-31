@@ -2206,3 +2206,9 @@ Quy trình người dùng: `docs/HDSD_FaceGps.md` (cũng hiện trong app tại
 - Quản trị viên vào **Cài đặt → Chấm công** (`/admin/settings?tab=cham-cong`) để duyệt hoặc nhập lý do không duyệt, tra theo tên, mã NV, ID, trạng thái và xem chi tiết xác thực. Backend khóa dòng yêu cầu trước khi gọi FaceCheck và chỉ xử lý khi còn chờ duyệt. Chấm công đối chiếu đúng mã đăng nhập cả với quản trị viên.
 - Bộ chọn ngày và tháng tiếng Việt, ngày hiển thị dd/mm/yyyy, giờ HH:mm. Giá trị API giữ nguyên định dạng ISO. Xem [hướng dẫn](docs/HDSD_FaceGps.md).
 - Đã triển khai local, giữ asset cũ. SHA-256 của gói OTA `e939b6ac8c74ffdd163829d5bb23d1cf86e1be909e0bbfa17d6e6cebe623ddeb`. Gói web vệ tinh nằm tại `backups/ota326-20261231-222056/gf-web-326.tgz` trên máy local. Chưa triển khai lên VPS mail vì SSH từ chối xác thực.
+
+### OTA 1.0.327 (31/12/2026) — Chấm công GPS
+
+- Trên điện thoại, vuốt ngang thanh thẻ để chuyển mục. Bảng công, phân ca và ngày lễ cuộn trong vùng bảng. Ô ngày tối thiểu 44×44px.
+- Sau khi chấm, biểu tượng vào hoặc ra đi kèm vị trí, ngày và giờ. Ảnh xem trước và ảnh chờ duyệt hiển thị trọn khung.
+- Đã triển khai frontend local. SHA-256 OTA `1fa6707f7eaea72eb273c7a08456127c152c84ea46be62bab269e7ed39f594da`. Gói vệ tinh `backups/ota327-20261231-223351/gf-web-327.tgz` chờ triển khai.

@@ -37,7 +37,7 @@ const fmtDay = day => {
 const fmtHM = iso => iso
   ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
   : '—'
-const statusLabel = value => value?.replace('Check-in', 'chấm vào').replace('Check-out', 'chấm ra')
+const statusLabel = value => value?.replace('Check-in', 'chấm vào').replace('Check-out', 'chấm ra').replace('Có OT', 'Có tăng ca')
 const statusCls = s => ({
   'Đủ công': 'at-wk-ok', 'Đi trễ': 'at-wk-warn', 'Về sớm': 'at-wk-warn',
   'Thiếu Check-out': 'at-wk-bad', 'Thiếu Check-in': 'at-wk-bad',
@@ -157,7 +157,7 @@ export function WorkBoard({ source, department, senderKey, dateFrom, dateTo, que
           <span><strong>{stats.rows}</strong> dòng công</span>
           <span><strong>{stats.employees}</strong> nhân viên</span>
           <span>Tổng công <strong>{stats.total_units}</strong></span>
-          <span>OT <strong>{Math.round(stats.ot_minutes / 60 * 10) / 10}g</strong></span>
+          <span>Tăng ca <strong>{Math.round(stats.ot_minutes / 60 * 10) / 10}g</strong></span>
           <span>Đi trễ <strong>{stats.late_count}</strong></span>
           <span>Về sớm <strong>{stats.early_count}</strong></span>
           <span>Thiếu chấm ra <strong>{stats.missing_checkout}</strong></span>
@@ -165,14 +165,14 @@ export function WorkBoard({ source, department, senderKey, dateFrom, dateTo, que
         </div>
       )}
       {loading ? <div className="at-empty">Đang tải bảng công...</div> : rows.length === 0 ? (
-        <div className="at-empty">Chưa có dòng công nào trong khoảng lọc. Gán ca tại tab Phân ca để hệ thống tính công/trễ/OT.</div>
+        <div className="at-empty">Chưa có dòng công nào trong khoảng lọc. Gán ca tại tab Phân ca để hệ thống tính công/trễ/tăng ca.</div>
       ) : (
         <div className="at-table-wrap at-wk-wrap">
           <table className="at-table at-wk-table">
             <thead>
               <tr>
                 <th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Giờ vào</th>
-                <th>Giờ ra</th><th>Trễ/Sớm</th><th>Giờ làm</th><th>OT</th>
+                <th>Giờ ra</th><th>Trễ/Sớm</th><th>Giờ làm</th><th>Tăng ca</th>
                 <th>Công</th><th>Trạng thái</th><th>Địa điểm</th><th></th>
               </tr>
             </thead>
@@ -291,7 +291,7 @@ function OverrideModal({ row, source, shifts, onClose, onSaved }) {
           <label className="at-wk-check">
             <input type="checkbox" checked={form.ot_approved}
               onChange={e => setForm(f => ({ ...f, ot_approved: e.target.checked }))} />
-            Duyệt OT ngày này
+            Duyệt tăng ca ngày này
           </label>
           <label>Lý do điều chỉnh *
             <input value={form.reason} placeholder="VD: Quên chấm ra, xác nhận với quản lý"
@@ -902,9 +902,9 @@ export function AttendanceSettings() {
       </section>
 
       <section className="at-wk-section">
-        <h3>Tăng ca (OT)</h3>
+        <h3>Tăng ca</h3>
         <div className="at-wk-form at-wk-form-grid">
-          <label>Chế độ tính OT
+          <label>Chế độ tính tăng ca
             <select value={settings.ot_mode} onChange={e => set('ot_mode', e.target.value)}>
               <option value="auto">Tự động từ chấm công</option>
               <option value="manual">Yêu cầu duyệt thủ công</option>
@@ -913,14 +913,14 @@ export function AttendanceSettings() {
           <label className="at-wk-check">
             <input type="checkbox" checked={settings.ot_early}
               onChange={e => set('ot_early', e.target.checked)} />
-            Tính OT khi đi sớm trước ca
+            Tính tăng ca khi đi sớm trước ca
           </label>
-          {num('ot_min_minutes', 'Ngưỡng tối thiểu tính OT (phút)')}
+          {num('ot_min_minutes', 'Ngưỡng tối thiểu tính tăng ca (phút)')}
           {num('ot_round_block', 'Làm tròn xuống theo block (phút)')}
-          {num('ot_max_minutes_per_day', 'Giới hạn OT tối đa/ngày (phút, 0 = không)')}
-          {num('ot_factor_normal', 'Hệ số OT ngày thường', '0.1')}
-          {num('ot_factor_weekend', 'Hệ số OT ngày nghỉ tuần', '0.1')}
-          {num('ot_factor_holiday', 'Hệ số OT lễ/Tết', '0.1')}
+          {num('ot_max_minutes_per_day', 'Giới hạn tăng ca tối đa/ngày (phút, 0 = không)')}
+          {num('ot_factor_normal', 'Hệ số tăng ca ngày thường', '0.1')}
+          {num('ot_factor_weekend', 'Hệ số tăng ca ngày nghỉ tuần', '0.1')}
+          {num('ot_factor_holiday', 'Hệ số tăng ca lễ/Tết', '0.1')}
           {num('night_factor', 'Hệ số phụ cấp đêm cộng thêm', '0.05')}
           <label>Giờ đêm từ
             <input type="time" value={settings.night_start}
