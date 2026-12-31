@@ -2161,3 +2161,28 @@ Quy trình người dùng: `docs/HDSD_FaceGps.md` (cũng hiện trong app tại
   từ container backend gọi `GET <url>/api/internal/templates` với header
   `X-Face-Internal-Token` phải trả 200.
 
+
+## GPS + Lương vệ tinh VPS mail (31/12/2026)
+
+### Cơ chế
+- **On-prem GoldenFarmICT là nguồn sự thật duy nhất**: nhân viên, mẫu mặt đã duyệt, địa điểm, phiếu lương, bảng công. Module nội bộ chạy on-prem như cũ.
+- **VPS mail là vệ tinh GPS + Lương** cho nhân viên nhiều tỉnh: service `gf-satellite` systemd, cap RAM 512MB, SQLite, snapshot đồng bộ on-prem → mail mỗi 5 phút (nhân viên, trust hash thiết bị, địa điểm, phiên đang mở, phiếu lương).
+- Sự kiện IN/OUT trên vệ tinh ghi log UUID; on-prem kéo về replay idempotent vào `gps_attendance`/`face_attendance_records`, chạy lại không trùng. Nguồn GPS tách nghiêm ngặt Zalo/WhatsApp.
+- Phiếu lương chỉ chính chủ xem bằng trust thiết bị đã cấp lúc còn mạng; token gắn mã nhân viên, không có đường xem lương người khác.
+- FaceCheck đưa từ AWS trial về VPS mail để cúp điện/AWS hết trial không chết chấm mặt.
+
+### URL
+- **URL chính nhân sự đã thông báo: `noibo.canhdongvang.vn`** — dùng hằng ngày, đầy đủ module.
+- **URL vệ tinh: `https://gps.canhdongvang.vn`** — DNS A `gps` → `103.1.238.87` DNS only, HTTPS Let's Encrypt, reverse proxy NPM → `gf-satellite`. Laptop/Safari mở trực tiếp URL này để chấm công/xem lương khi nội bộ mất internet; app tự chuyển chế độ vệ tinh (chỉ Chấm công + Phiếu lương) khi noibo không tới được, trust nhớ trên máy, popup IN/OUT giữ nguyên.
+
+### Kịch bản cúp điện / test ngắt internet
+- Trước ngắt: mở app đăng nhập + trust, chấm IN thử, xem lương thử, ghi giờ bắt đầu.
+- Ngắt internet nội bộ (giữ điện/LAN) hoặc cúp điện on-prem: điện thoại 4G / laptop mở `gps.canhdongvang.vn`, chấm OUT rồi IN, xem phiếu lương; module nội bộ không vào được là đúng.
+- Nối lại: chờ đồng bộ ≤5 phút, bảng công đủ IN/OUT đúng giờ/toạ độ, replay lại không trùng, lương không đổi. Đạt khi 0 mất, 0 trùng, đúng thứ tự.
+- Chưa từng đăng nhập/trust máy đó, chưa có mẫu mặt duyệt: không chấm vệ tinh được; duyệt mẫu vẫn admin trên hệ chính.
+
+### Trạng thái triển khai thật
+- 31/12/2026: `gf-satellite` active VPS mail, HTTPS public `https://gps.canhdongvang.vn/health` ok, snapshot thật 438 nhân viên / 1.848 phiếu lương / 4 phiên mở (14:00), pending_events 0.
+- Đồng bộ snapshot + replay, FaceCheck về mail, OTA chế độ vệ tinh: đang triển khai/verify cùng ngày; verdict máy thật ngắt internet là mốc chốt, chưa tuyên bố xong trước test đó.
+- VPS mail chưa đủ chạy toàn bộ GoldenFarmICT (RAM/đĩa thiếu); tương lai nâng RAM 12–16GB + đĩa ≥30GB mới tính dự phòng toàn hệ. AWS đang trial, không đặt dự phòng lâu dài.
+- Đồng bộ + replay XONG 31/12: cron 5 phút tick thật 14:00, snapshot 438 NV/1 địa điểm/1.848 lương/4 phiên mở, lương strip mật khẩu plaintext chỉ hash, trust token cấp lúc còn mạng DB chỉ lưu hash, replay QA IN→OUT→mất ack replay lại 0 trùng, pending 0.
