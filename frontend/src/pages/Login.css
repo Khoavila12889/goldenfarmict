@@ -82,6 +82,7 @@ html, body {
 /* ─── Logo: đúng tỉ lệ gốc 640×346 = 1,85 ─────────────────── */
 
 .login-logo {
+  --gf-logo-h: 54px;
   position: relative;
   z-index: 1;
   /* Không còn tiêu đề "Đăng nhập" dưới logo: logo cách ô nhập 0,9rem */
@@ -534,6 +535,7 @@ html, body {
     margin-bottom: 0.85rem;
   }
 
+  .login-logo { --gf-logo-h: 44px; }
   .login-logo img {
     height: 44px;
     filter: drop-shadow(0 8px 18px rgba(2, 44, 27, 0.38));
@@ -668,6 +670,7 @@ html, body {
     padding-top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   }
 
+  .login-logo { --gf-logo-h: 40px; }
   .login-logo img {
     height: 40px;
   }

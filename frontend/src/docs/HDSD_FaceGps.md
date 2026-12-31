@@ -45,10 +45,7 @@
 2. Nhập mã nhân viên + tên, tick **Nhân viên đã đồng ý cập nhật dữ liệu xác thực khuôn mặt**
    (bắt buộc), tick **Thay dữ liệu xác thực hiện có** nếu đăng ký lại.
 3. Cập nhật dữ liệu chuẩn như app ngân hàng: nhân viên đủ sáng, bỏ khẩu trang/kính
-   râm, mặt trong khung oval cách camera 30–50cm. Bấm **Quay video xác thực
-   (5 giây)** và làm theo từng bước mỗi giây: nhìn thẳng → quay trái nhẹ →
-   quay phải nhẹ → ngẩng nhẹ → cúi nhẹ. Máy tự trích 5 khung xác thực (không lưu
-   video), hiện ảnh xem trước; đúng người thì bấm **Lưu dữ liệu xác thực đã trích**,
+   râm, mặt trong khung oval cách camera 30–50cm. Bấm **Quay chậm 5 bước (~16 giây)**: mỗi bước quay chậm rồi **giữ yên** khi máy báo (nhìn thẳng → quay trái nhẹ → quay phải nhẹ → ngẩng nhẹ → cúi nhẹ). Máy chỉ chụp khi mặt ổn định và chọn khung nét nhất; còn mờ sẽ giữ yên thêm/chụp lại đúng bước đó, không gửi khung mờ (không lưu video). Hiện ảnh xem trước; đúng người thì bấm **Lưu dữ liệu xác thực đã trích**,
    chưa đạt bấm **Quay lại từ đầu**. Có thể **Chọn video có sẵn** để trích
    5 khung, hoặc **Lấy 5 khung từ camera** nếu không quay video.
 4. Dữ liệu xác thực đăng ký bằng mã nhân viên thật: khuôn mặt phải khớp tài khoản đang
@@ -74,6 +71,8 @@ khuôn mặt — chỉ admin**.
 
 - Trên khung hình chỉ hiện icon định vị GPS có hiệu ứng sóng (không chữ GPS sẵn sàng, không nút tắt camera, không dòng chú thích dưới nút chấm).
 
-- User chưa có dữ liệu xác thực: mở app hiện popup **Cập nhật dữ liệu xác thực** (như tour Phiếu lương, chờ tour lương xong, Để sau chỉ tắt lần mở đó); hoặc bấm nút **Cập nhật dữ liệu xác thực** ngay dưới nút **Chấm công IN/OUT** để mở phần cập nhật dữ liệu xác thực (quay video 5 giây theo mũi tên hướng hiện trực tiếp trên khung camera, không box xanh), tích đồng ý của chính mình rồi gửi dữ liệu chờ admin duyệt. Dữ liệu đã được admin duyệt thì nút cập nhật tự ẩn; đang chờ duyệt nút hiện **Dữ liệu đang chờ admin duyệt**; cập nhật lại liên hệ quản trị.
+- User chưa có dữ liệu xác thực: mở app hiện popup **Cập nhật dữ liệu xác thực** (như tour Phiếu lương, chờ tour lương xong, Để sau chỉ tắt lần mở đó); hoặc bấm nút **Cập nhật dữ liệu xác thực** ngay dưới nút **Chấm công IN/OUT** để mở phần cập nhật dữ liệu xác thực (quay chậm 5 bước ~16 giây theo mũi tên hướng trên khung camera, giữ yên khi máy báo để chụp khung nét, không box xanh), tích đồng ý của chính mình rồi gửi dữ liệu chờ admin duyệt. Dữ liệu đã được admin duyệt thì nút cập nhật tự ẩn; đang chờ duyệt nút hiện **Dữ liệu đang chờ admin duyệt**; cập nhật lại liên hệ quản trị.
 
-Khi mở phần cập nhật dữ liệu xác thực trên điện thoại, khung nút **Quay video 5 giây / Lấy 5 khung từ camera (hoặc Gửi dữ liệu chờ duyệt) / Để sau** bám cố định phía trên thanh điều hướng đáy, cuộn trang vẫn bấm được, không bị che nút.
+Khi mở phần cập nhật dữ liệu xác thực trên điện thoại, khung nút **Quay chậm 5 bước (~16 giây) / Lấy 5 khung từ camera (hoặc Gửi dữ liệu chờ duyệt) / Để sau** bám cố định phía trên thanh điều hướng đáy, cuộn trang vẫn bấm được, không bị che nút.
+
+- Admin duyệt dữ liệu chờ: **Chấm công GPS** → tab **Cài đặt xác thực** (trên điện thoại nhãn ngắn **Duyệt xác thực**, hàng tab lưới 2 hàng thấy hết) → mục **Dữ liệu chờ admin duyệt** → xem 5 khung → **Duyệt dữ liệu** / **Không duyệt**. Trên desktop PC: đăng nhập admin qua **noibo.canhdongvang.vn/admin** (desktop gate) → **Cài đặt** → **Chấm công GPS** → mục **Dữ liệu chờ admin duyệt** ngay trên cùng (kèm số lượng chờ) → xem 5 khung → **Duyệt dữ liệu** / **Không duyệt** kèm lý do bắt buộc.

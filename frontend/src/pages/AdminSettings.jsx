@@ -2,14 +2,17 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { useSearchParams } from 'react-router-dom'
 import {
   Activity, Archive, Bot, Download, Image as ImageIcon, KeyRound,
-  MapPin, MonitorOff, Play, Plus, Radio, RotateCcw, Save, Search, Settings, Shield, Square, Trash2, Upload, Video, Volume2, Zap,
+  MapPin, MonitorOff, Satellite, ScanFace, CheckCircle2, XCircle, Play, Plus, Radio, RotateCcw, Save, Search, Settings, Shield, Square, Trash2, Upload, Video, Volume2, Zap,
 } from 'lucide-react'
 import {
   apiUrl, exportGpsSummaryCsv, getAiLlmAnalytics, getAiLlmSettings, getAppChatSounds, getDesktopGate, getGpsSummary,
   getLoginBackground, resetAppChatSound, resetLoginBackground, saveAiLlmSettings, saveAppCallVideoQuality, saveDesktopGate,
   getDeviceProbe, runDeviceProbe, testAiLlmSettings, uploadAppChatSound, uploadLoginBackground,
+  adminGetFaceTemplateRequests, adminApproveFaceTemplateRequest, adminRejectFaceTemplateRequest, adminGetFaceTemplateStatus,
 } from '../services/api'
 import { syncServerDefaultSounds } from '../services/chatSounds'
+import { getSatelliteDiagnostics, logSatelliteStatus, probeInternal, probeSatelliteHealth } from '../services/satellite'
+import { APP_VERSION } from '../version'
 import { VIDEO_QUALITY_PRESETS } from '../components/callMedia'
 import './AdminSettings.css'
 
@@ -18,14 +21,18 @@ const AdminBackupsPage = lazy(() => import('./AdminBackups'))
 const MonitorPage = lazy(() => import('./MonitorPage'))
 
 // ─── Cấu trúc tab trong module Cài đặt (/admin/settings?tab=...) ──
-// Admin thấy đủ 6 tab; người có attendance.can_edit chỉ thấy tab Chấm công GPS.
+// Admin thấy đủ các tab; người có attendance.can_edit chỉ thấy tab Chấm công.
+// 1.0.322 anh chốt: Cài đặt -> Chấm công là MODULE ĐẦY ĐỦ — mọi cài đặt
+// chấm công gom về đây (duyệt + dữ liệu xác thực tìm theo tên/mã NV,
+// tổng hợp GPS, cài đặt ca/địa điểm/GPS & Firebase, vệ tinh GPS + Lương).
+// Link cũ ?tab=gps và ?tab=satellite tự chuyển sang ?tab=cham-cong.
 // Mỗi tab chỉ mount khi đang mở để tránh gọi API thừa và dừng polling Giám sát khi rời tab.
 const SETTINGS_TABS = [
   { key: 'login-bg', label: 'Nền đăng nhập', icon: ImageIcon, adminOnly: true },
   { key: 'desktop-gate', label: 'Tạm tắt giao diện desktop PC', icon: MonitorOff, adminOnly: true },
   { key: 'chat-sounds', label: 'Âm thanh & Cuộc gọi', icon: Volume2, adminOnly: true },
   { key: 'ai-llm', label: 'Trợ lý AI (LLM)', icon: Bot, adminOnly: true },
-  { key: 'gps', label: 'Chấm công GPS', icon: MapPin, adminOnly: false },
+  { key: 'cham-cong', label: 'Chấm công', icon: MapPin, adminOnly: false },
   { key: 'permissions', label: 'Phân quyền', icon: Shield, adminOnly: true, embedded: true },
   { key: 'backups', label: 'Backup dữ liệu', icon: Archive, adminOnly: true, embedded: true },
   { key: 'monitor', label: 'Giám sát', icon: Activity, adminOnly: true, embedded: true },
@@ -1103,6 +1110,219 @@ function AiLlmSettings() {
   )
 }
 
+
+// ─── Duyệt dữ liệu xác thực khuôn mặt (admin, ngay đầu tab Chấm công GPS) ──
+// Anh chốt 29/12: vào Cài đặt -> Chấm công GPS là thấy mục duyệt ngay,
+// không phải đi tìm trong module mobile. Tái dùng API duyệt hiện có,
+// backend vẫn chỉ admin mới duyệt được.
+const FACE_STEP_LABELS = ['Nhìn thẳng', 'Quay trái nhẹ', 'Quay phải nhẹ', 'Ngẩng nhẹ', 'Cúi nhẹ']
+function FaceReviewPanel() {
+  const [requests, setRequests] = useState(null)
+  const [notes, setNotes] = useState({})
+  const [busyId, setBusyId] = useState(0)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const inFlightRef = useRef(new Set())
+
+  const load = async () => {
+    try {
+      const res = await adminGetFaceTemplateRequests()
+      setRequests(Array.isArray(res?.data?.requests) ? res.data.requests : [])
+    } catch (err) {
+      setRequests([])
+      setError(errorText(err, 'Không tải được danh sách dữ liệu chờ duyệt.'))
+    }
+  }
+  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const review = async (req, approve) => {
+    const note = (notes[req.id] || '').trim()
+    if (!approve && !note) {
+      setError(`Nhập lý do không duyệt cho ${req.employee_name} (${req.employee_code}) — nhân viên sẽ thấy lý do này để cập nhật lại.`)
+      setMessage('')
+      return
+    }
+    if (inFlightRef.current.has(req.id)) return
+    inFlightRef.current.add(req.id)
+    setBusyId(req.id); setError(''); setMessage('')
+    try {
+      const res = approve
+        ? await adminApproveFaceTemplateRequest(req.id)
+        : await adminRejectFaceTemplateRequest(req.id, { note })
+      setMessage(res?.data?.message || (approve ? 'Đã duyệt dữ liệu xác thực.' : 'Đã không duyệt dữ liệu xác thực.'))
+      setRequests(list => (list || []).filter(r => r.id !== req.id))
+      await load()
+    } catch (err) {
+      const code = err?.response?.status
+      if (code === 404 || code === 409) {
+        setRequests(list => (list || []).filter(r => r.id !== req.id))
+        await load()
+        setMessage('Dữ liệu này đã được xử lý rồi. Danh sách chờ duyệt đã làm mới.')
+      } else {
+        setError(errorText(err, 'Không xử lý được dữ liệu chờ duyệt.'))
+        load()
+      }
+    } finally {
+      inFlightRef.current.delete(req.id)
+      setBusyId(0)
+    }
+  }
+
+  const count = requests?.length ?? 0
+  return (
+    <section id="cham-cong-duyet-xac-thuc" className="settings-panel face-review-panel" aria-label="Dữ liệu xác thực chờ admin duyệt">
+      <div className="settings-panel-head">
+        <h2>
+          <ScanFace size={18} /> Dữ liệu chờ admin duyệt
+          <span className={`face-review-count${count ? ' has-pending' : ''}`}>{requests === null ? '…' : count}</span>
+        </h2>
+        <button type="button" className="face-review-refresh" onClick={load} disabled={Boolean(busyId)}>
+          <RotateCcw size={15} /> Làm mới
+        </button>
+      </div>
+      <p className="settings-note">
+        Nhân viên tự cập nhật dữ liệu xác thực khuôn mặt gửi lên đây. Kiểm tra đúng người, đủ 5 khung nét rồi
+        <strong> Duyệt dữ liệu</strong>; chưa đạt thì nhập lý do và <strong>Không duyệt</strong> để nhân viên cập nhật lại.
+      </p>
+      {error && <div className="settings-error" role="alert">{error}</div>}
+      {message && <div className="face-review-message" role="status">{message}</div>}
+      {requests === null && <p className="settings-note">Đang tải dữ liệu chờ duyệt…</p>}
+      {requests !== null && count === 0 && (
+        <p className="face-review-empty"><CheckCircle2 size={16} /> Không có dữ liệu nào đang chờ duyệt.</p>
+      )}
+      {(requests || []).map(req => (
+        <article className="face-review-card" key={req.id}>
+          <div className="face-review-head">
+            <strong>{req.employee_code} · {req.employee_name}</strong>
+            <span>{req.department || 'Chưa rõ phòng ban'} · gửi {fmtVnTime(req.created_at)}</span>
+          </div>
+          <div className="face-review-frames" aria-label={`5 khung xác thực chờ duyệt của ${req.employee_name}`}>
+            {(req.images || []).map((img, i) => (
+              <figure key={i}>
+                <img src={`data:image/jpeg;base64,${img}`} alt={`Khung xác thực ${i + 1}: ${FACE_STEP_LABELS[i] || ''}`} />
+                <figcaption>{i + 1}. {FACE_STEP_LABELS[i] || ''}</figcaption>
+              </figure>
+            ))}
+          </div>
+          <input
+            className="face-review-note"
+            value={notes[req.id] || ''}
+            onChange={e => setNotes(m => ({ ...m, [req.id]: e.target.value }))}
+            placeholder="Lý do không duyệt (bắt buộc nếu không duyệt — nhân viên sẽ thấy)"
+            aria-label={`Lý do không duyệt dữ liệu của ${req.employee_name}`}
+          />
+          <div className="face-review-actions">
+            <button type="button" className="face-review-approve" disabled={Boolean(busyId)} onClick={() => review(req, true)}>
+              <CheckCircle2 size={16} /> {busyId === req.id ? 'Đang xử lý…' : 'Duyệt dữ liệu'}
+            </button>
+            <button type="button" className="face-review-reject" disabled={Boolean(busyId)} onClick={() => review(req, false)}>
+              <XCircle size={16} /> Không duyệt
+            </button>
+          </div>
+        </article>
+      ))}
+    </section>
+  )
+}
+
+
+// ─── Danh sách dữ liệu xác thực toàn nhân viên (admin) ───────────
+// Anh chốt 31/12: liệt kê mã NV, tên, phòng, trạng thái mẫu
+// đã duyệt/chờ/chưa có; tìm/lọc được; bấm tên sang module Nhân viên.
+const FACE_STATUS_META = {
+  approved: { label: 'Đã duyệt', cls: 'is-approved' },
+  pending: { label: 'Chờ duyệt', cls: 'is-pending' },
+  rejected: { label: 'Không duyệt', cls: 'is-rejected' },
+  none: { label: 'Chưa có', cls: 'is-none' },
+  unknown: { label: 'Chưa rõ', cls: 'is-none' },
+}
+function FaceTemplateStatusPanel() {
+  const [data, setData] = useState(null)
+  const [q, setQ] = useState('')
+  const [status, setStatus] = useState('all')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const timerRef = useRef(null)
+
+  const load = async (nextQ = q, nextStatus = status) => {
+    setLoading(true)
+    try {
+      const res = await adminGetFaceTemplateStatus({ q: nextQ.trim(), status: nextStatus })
+      setData(res?.data || null); setError('')
+    } catch (err) {
+      setError(errorText(err, 'Không tải được danh sách dữ liệu xác thực.'))
+    } finally { setLoading(false) }
+  }
+  useEffect(() => { load('', 'all') }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const onSearch = (value) => {
+    setQ(value)
+    clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => load(value, status), 300)
+  }
+  const onStatus = (value) => { setStatus(value); load(q, value) }
+  const counts = data?.counts || {}
+  const items = data?.items || []
+  return (
+    <section id="cham-cong-nhan-vien" className="settings-panel face-status-panel" aria-label="Nhân viên và dữ liệu xác thực">
+      <div className="settings-panel-head">
+        <h2><ScanFace size={18} /> Dữ liệu xác thực nhân viên
+          <span className="face-review-count">{data ? data.total : '…'}</span>
+        </h2>
+        <button type="button" className="face-review-refresh" onClick={() => load()} disabled={loading}>
+          <RotateCcw size={15} /> Làm mới
+        </button>
+      </div>
+      <div className="face-status-filters">
+        <label className="face-status-search">
+          <Search size={16} />
+          <input value={q} onChange={e => onSearch(e.target.value)}
+            placeholder="Tìm nhân viên theo tên hoặc mã NV (ID), phòng…" aria-label="Tìm nhân viên theo tên hoặc mã NV" />
+        </label>
+        <select value={status} onChange={e => onStatus(e.target.value)} aria-label="Lọc trạng thái dữ liệu xác thực">
+          <option value="all">Tất cả trạng thái</option>
+          <option value="approved">Đã duyệt ({counts.approved || 0})</option>
+          <option value="pending">Chờ duyệt ({counts.pending || 0})</option>
+          <option value="rejected">Không duyệt ({counts.rejected || 0})</option>
+          <option value="none">Chưa có ({counts.none || 0})</option>
+        </select>
+      </div>
+      {error && <div className="settings-error" role="alert">{error}</div>}
+      {data && !data.facecheck_ok && (
+        <p className="settings-note">Chưa hỏi được máy nhận diện, trạng thái đã duyệt tạm chưa rõ.</p>
+      )}
+      <div className="face-status-table-wrap">
+        <table className="face-status-table">
+          <thead><tr>
+            <th>Mã NV</th><th>Tên nhân viên</th><th>Phòng</th><th>Dữ liệu xác thực</th><th>Cập nhật</th>
+          </tr></thead>
+          <tbody>
+            {items.map(it => {
+              const meta = FACE_STATUS_META[it.face_status] || FACE_STATUS_META.none
+              return (
+                <tr key={it.employee_code}>
+                  <td className="face-status-code">{it.employee_code}</td>
+                  <td><a className="face-status-name" href={`/employees?search=${encodeURIComponent(it.employee_code)}`}
+                    title="Mở module Nhân viên">{it.employee_name}</a></td>
+                  <td>{it.department || '—'}</td>
+                  <td><span className={`face-status-chip ${meta.cls}`}>{meta.label}</span></td>
+                  <td className="face-status-date">{it.updated_at ? fmtVnTime(it.updated_at) : '—'}</td>
+                </tr>
+              )
+            })}
+            {data && items.length === 0 && (
+              <tr><td colSpan={5} className="face-status-empty">Không có nhân viên khớp tìm kiếm/lọc.</td></tr>
+            )}
+            {!data && !error && (
+              <tr><td colSpan={5} className="face-status-empty">Đang tải danh sách…</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {data && <p className="settings-note">Hiển thị {items.length}/{data.total} nhân viên · Đã duyệt {counts.approved || 0} · Chờ duyệt {counts.pending || 0} · Chưa có {counts.none || 0}. Bấm tên để mở module Nhân viên.</p>}
+    </section>
+  )
+}
+
 // ─── Tab 3: Tổng hợp Chấm công GPS ─────────────────────────────────
 function GpsSummaryPanel() {
   const today = vnToday()
@@ -1176,7 +1396,7 @@ function GpsSummaryPanel() {
   ]
 
   return (
-    <section className="settings-panel gps-summary">
+    <section id="cham-cong-tong-hop-gps" className="settings-panel gps-summary">
       <h2><MapPin size={18} /> Chấm công GPS — Tổng hợp</h2>
       <p className="settings-note">
         <strong>Nguồn: GPS</strong> (APK Android / PWA iOS). <strong>Không gồm Zalo/WhatsApp</strong> —
@@ -1374,6 +1594,103 @@ function DeviceProbePanel() {
   )
 }
 
+// ─── Tab: Vệ tinh GPS + Lương (CHỈ admin/kỹ thuật) ─────────────────
+// Nhân viên không thấy banner/thông báo vệ tinh; trạng thái kỹ thuật
+// chỉ ở đây + log. Không hiện token/session.
+function SatellitePanel() {
+  const [state, setState] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const refresh = async () => {
+    setBusy(true)
+    try {
+      const [internalOk, sat] = await Promise.all([probeInternal(4000), probeSatelliteHealth()])
+      const diag = getSatelliteDiagnostics()
+      logSatelliteStatus('admin-settings-check', { internalOk, satelliteOk: sat.ok })
+      setState({ internalOk, sat, diag, at: new Date() })
+    } finally { setBusy(false) }
+  }
+  useEffect(() => { refresh() }, [])
+  const h = state?.sat?.health || {}
+  const rows = state ? [
+    ['Phiên bản app', APP_VERSION],
+    ['Mạng nội bộ (noibo)', state.internalOk ? 'Tới được' : 'Không tới được — app nhân viên chỉ hiện Chấm công + Phiếu lương'],
+    ['Vệ tinh', state.sat.ok ? `Hoạt động · ${state.sat.origin}` : `Không phản hồi · ${state.sat.origin}`],
+    ['Snapshot vệ tinh', h.snapshot_at || '—'],
+    ['Nhân viên / phiếu lương', h.employees != null ? `${h.employees} / ${h.salary ?? '—'}` : '—'],
+    ['Phiên đang mở / chờ đồng bộ', h.open_sessions != null ? `${h.open_sessions} / ${h.pending_events ?? '—'}` : '—'],
+    ['Trust thiết bị này', state.diag.trustCode ? `Đã cấp · ${state.diag.trustCode}${state.diag.trustIssuedAt ? ` · ${state.diag.trustIssuedAt}` : ''}` : 'Chưa cấp'],
+    ['Session vệ tinh máy này', state.diag.sessionCode ? `Có · ${state.diag.sessionCode}` : 'Không có'],
+    ['Kiểm tra lúc', state.at.toLocaleString('vi-VN')],
+  ] : []
+  return (
+    <section id="cham-cong-ve-tinh" className="settings-panel">
+      <h2><Satellite size={18} /> Vệ tinh GPS + Lương</h2>
+      <p className="settings-note">Chỉ admin/kỹ thuật thấy mục này. Nhân viên chỉ thấy Chấm công + Phiếu lương như app chuẩn, không banner/thông báo vệ tinh hay dự phòng.</p>
+      {rows.map(([k, v]) => (
+        <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '9px 2px', borderBottom: '1px solid #eef2f1', fontSize: 14.5 }}>
+          <span style={{ color: '#475569' }}>{k}</span><strong style={{ textAlign: 'right' }}>{v}</strong>
+        </div>
+      ))}
+      {!state && <p className="settings-note">Đang kiểm tra…</p>}
+      <button type="button" className="device-probe-run" onClick={refresh} disabled={busy} style={{ marginTop: 14 }}>
+        <Satellite size={18} /> {busy ? 'Đang kiểm tra…' : 'Kiểm tra lại'}
+      </button>
+    </section>
+  )
+}
+
+// ─── Module Chấm công đầy đủ trong Cài đặt (1.0.322) ─────────────
+// Một nơi duy nhất cho mọi cài đặt chấm công: duyệt dữ liệu xác thực,
+// tìm nhân viên theo tên/mã NV (ID) + trạng thái dữ liệu xác thực,
+// tổng hợp GPS, cài đặt ca/địa điểm chuẩn/GPS & Firebase (mở đúng
+// tab module Chấm công Zalo, WA & GPS), vệ tinh GPS + Lương (admin).
+const ATTENDANCE_SETTING_LINKS = [
+  { view: 'work-settings', label: 'Cài đặt ca & quy tắc công', hint: 'Ca làm việc, grace đi trễ/về sớm, OT, lịch làm việc/ngày lễ' },
+  { view: 'roster', label: 'Phân ca', hint: 'Tạo ca của công ty, gán ca/roster theo nhân viên, phòng ban, khối' },
+  { view: 'locations', label: 'Địa điểm chuẩn', hint: 'Văn phòng/điểm chấm, toạ độ, bán kính, nhập Excel' },
+  { view: 'gps-admin', label: 'Quản lý GPS & Firebase', hint: 'Phân công văn phòng theo nhân viên, ping GPS, đồng bộ Firestore' },
+  { view: 'summary', label: 'Bảng công / Tổng hợp chấm công', hint: 'Bảng công theo ngày, xuất Excel GPS | Zalo | WhatsApp tách nguồn' },
+  { view: 'events', label: 'Chi tiết sự kiện chấm công', hint: 'Sự kiện phẳng theo nguồn, gán mã NV cho tin chưa khớp' },
+]
+function ChamCongModulePanel({ isAdmin }) {
+  const jump = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  return (
+    <>
+      <section className="settings-panel cham-cong-module">
+        <h2><MapPin size={18} /> Chấm công</h2>
+        <p className="settings-note">
+          Module chấm công đầy đủ trong Cài đặt: duyệt dữ liệu xác thực, tìm nhân viên theo
+          tên/mã NV (ID) và trạng thái dữ liệu xác thực, tổng hợp GPS, cài đặt ca/địa điểm
+          và vệ tinh GPS + Lương — tất cả ở mục này.
+        </p>
+        <nav className="cham-cong-subnav" aria-label="Mục trong module Chấm công">
+          {isAdmin && <button type="button" onClick={() => jump('cham-cong-duyet-xac-thuc')}>Duyệt xác thực</button>}
+          {isAdmin && <button type="button" onClick={() => jump('cham-cong-nhan-vien')}>Nhân viên &amp; dữ liệu xác thực</button>}
+          <button type="button" onClick={() => jump('cham-cong-cai-dat')}>Cài đặt ca &amp; địa điểm</button>
+          <button type="button" onClick={() => jump('cham-cong-tong-hop-gps')}>Tổng hợp GPS</button>
+          {isAdmin && <button type="button" onClick={() => jump('cham-cong-ve-tinh')}>Vệ tinh GPS + Lương</button>}
+        </nav>
+      </section>
+      {isAdmin && <FaceReviewPanel />}
+      {isAdmin && <FaceTemplateStatusPanel />}
+      <section id="cham-cong-cai-dat" className="settings-panel" aria-label="Cài đặt chấm công">
+        <h2><Settings size={18} /> Cài đặt chấm công</h2>
+        <p className="settings-note">Ca, phân ca, địa điểm chuẩn và GPS &amp; Firebase mở đúng tab quản trị tương ứng:</p>
+        <div className="cham-cong-links">
+          {ATTENDANCE_SETTING_LINKS.map(link => (
+            <a key={link.view} className="cham-cong-link" href={`/attendance?view=${link.view}`}>
+              <strong>{link.label}</strong>
+              <span>{link.hint}</span>
+            </a>
+          ))}
+        </div>
+      </section>
+      <GpsSummaryPanel />
+      {isAdmin && <SatellitePanel />}
+    </>
+  )
+}
+
 function TabFallback() {
   return (
     <section className="settings-panel">
@@ -1391,11 +1708,13 @@ export default function AdminSettings() {
   const allowedTabs = useMemo(() => {
     if (isAdmin) return SETTINGS_TABS
     return SETTINGS_TABS.filter(t =>
-      (t.key === 'gps' && canEditAttendance) ||
+      (t.key === 'cham-cong' && canEditAttendance) ||
       (t.key === 'permissions' && canViewDiagram))
   }, [isAdmin, canEditAttendance, canViewDiagram])
 
-  const requestedTab = searchParams.get('tab')
+  const rawTab = searchParams.get('tab')
+  // Link cũ ?tab=gps / ?tab=satellite -> module Chấm công đầy đủ.
+  const requestedTab = (rawTab === 'gps' || rawTab === 'satellite') ? 'cham-cong' : rawTab
   const activeTab = useMemo(() => {
     if (requestedTab && allowedTabs.some(t => t.key === requestedTab)) return requestedTab
     return allowedTabs[0]?.key || ''
@@ -1421,8 +1740,8 @@ export default function AdminSettings() {
           <h1><Settings size={22} /> Cài đặt hệ thống</h1>
           <p>
             {isAdmin
-              ? 'Quản trị cấu hình giao diện, Trợ lý AI, Chấm công GPS, Phân quyền, Backup và Giám sát.'
-              : 'Tổng hợp Chấm công GPS (quyền sửa module Chấm công).'}
+              ? 'Quản trị cấu hình giao diện, Trợ lý AI, Chấm công, Phân quyền, Backup và Giám sát.'
+              : 'Module Chấm công (quyền sửa module Chấm công).'}
           </p>
         </div>
       </header>
@@ -1459,7 +1778,7 @@ export default function AdminSettings() {
             <AiLlmSettings />
           </>
         )}
-        {activeTab === 'gps' && (isAdmin || canEditAttendance) && <GpsSummaryPanel />}
+        {activeTab === 'cham-cong' && (isAdmin || canEditAttendance) && <ChamCongModulePanel isAdmin={isAdmin} />}
         {activeTab === 'permissions' && (isAdmin || canViewDiagram) && (
           <Suspense fallback={<TabFallback />}>
             <PermissionsPage />

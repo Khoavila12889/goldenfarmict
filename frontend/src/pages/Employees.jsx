@@ -1,5 +1,6 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx'
+import { useSearchParams } from 'react-router-dom'
 import {
   Users, UserPlus, Upload, Download, Building2, Search, X, LayoutGrid,
   Table2, BarChart3, Network, CalendarClock, Cake, AlertTriangle,
@@ -95,7 +96,8 @@ export default function Employees() {
   const [hrmDash, setHrmDash] = useState(null)
   const [orgData, setOrgData] = useState(null)
 
-  const [search, setSearch] = useState('')
+  const [searchParams] = useSearchParams()
+  const [search, setSearch] = useState(() => searchParams.get('search') || '')
   const [deptFilter, setDeptFilter] = useState('Tất cả')
   const [statusFilter, setStatusFilter] = useState('Tất cả')
   const [loading, setLoading] = useState(true)

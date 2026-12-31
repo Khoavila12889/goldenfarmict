@@ -177,3 +177,63 @@
 .device-probe-log summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:750;color:#0a5b35}
 @media(max-width:767px){.device-probe-kpis{grid-template-columns:repeat(2,1fr)}.device-probe-run{width:100%}}
 @media(prefers-reduced-motion:reduce){.device-probe-run{transition:none}}
+
+/* Duyệt dữ liệu xác thực ngay đầu Cài đặt -> Chấm công GPS (desktop) */
+.face-review-count{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 8px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:.85rem;font-weight:800}
+.face-review-count.has-pending{background:#dc2626;color:#fff}
+.face-review-refresh{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#334155;font-weight:650;cursor:pointer}
+.face-review-message{color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:.55rem .75rem;margin:.65rem 0;font-size:.9rem}
+.face-review-empty{display:flex;align-items:center;gap:8px;color:#166534;font-weight:650;margin:.4rem 0}
+.face-review-card{border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-top:12px;background:#f8fafc}
+.face-review-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.face-review-head strong{color:#0f172a}
+.face-review-head span{color:#64748b;font-size:.88rem}
+.face-review-frames{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.face-review-frames figure{margin:0;min-width:0}
+.face-review-frames img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:9px;border:1px solid #e2e8f0;background:#e2e8f0;display:block}
+.face-review-frames figcaption{font-size:.78rem;color:#475569;text-align:center;margin-top:5px;line-height:1.3}
+.face-review-note{width:100%;box-sizing:border-box;min-height:42px;margin-top:12px;padding:0 12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}
+.face-review-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.face-review-approve,.face-review-reject{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 18px;border-radius:10px;font-weight:750;cursor:pointer;border:1px solid transparent}
+.face-review-approve{background:#0a5b35;color:#fff}
+.face-review-approve:hover{background:#084729}
+.face-review-reject{background:#fff;color:#b91c1c;border-color:#fecaca}
+.face-review-approve:disabled,.face-review-reject:disabled,.face-review-refresh:disabled{opacity:.6;cursor:default}
+.face-review-approve:focus-visible,.face-review-reject:focus-visible,.face-review-refresh:focus-visible,.face-review-note:focus-visible{outline:3px solid rgba(10,91,53,.35);outline-offset:2px}
+@media (max-width:767px){
+  .face-review-frames{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .face-review-actions button{flex:1;justify-content:center}
+}
+
+/* Danh sách dữ liệu xác thực nhân viên (admin, Cài đặt -> Chấm công GPS) */
+.face-status-filters{display:flex;gap:10px;flex-wrap:wrap;margin:.4rem 0 .8rem}
+.face-status-search{display:flex;align-items:center;gap:8px;flex:1 1 260px;min-height:42px;padding:0 12px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#64748b}
+.face-status-search input{flex:1;min-width:0;border:0;outline:0;font:inherit;color:#0f172a;background:transparent}
+.face-status-filters select{min-height:42px;padding:0 12px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;font:inherit;color:#0f172a}
+.face-status-table-wrap{overflow:auto;max-height:560px;border:1px solid #e2e8f0;border-radius:12px}
+.face-status-table{width:100%;border-collapse:collapse;font-size:.92rem}
+.face-status-table th{position:sticky;top:0;background:#f1f5f9;color:#334155;text-align:left;padding:10px 12px;font-weight:750;white-space:nowrap}
+.face-status-table td{padding:9px 12px;border-top:1px solid #eef2f7;color:#1e293b;vertical-align:middle}
+.face-status-table tbody tr:hover{background:#f8fafc}
+.face-status-code{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.face-status-name{color:#0a5b35;font-weight:650;text-decoration:none}
+.face-status-name:hover{text-decoration:underline}
+.face-status-date{white-space:nowrap;color:#64748b;font-variant-numeric:tabular-nums}
+.face-status-chip{display:inline-flex;align-items:center;min-height:26px;padding:0 10px;border-radius:999px;font-size:.82rem;font-weight:750;white-space:nowrap}
+.face-status-chip.is-approved{background:#dcfce7;color:#166534}
+.face-status-chip.is-pending{background:#fef3c7;color:#92400e}
+.face-status-chip.is-rejected{background:#fee2e2;color:#991b1b}
+.face-status-chip.is-none{background:#e2e8f0;color:#475569}
+.face-status-empty{text-align:center;color:#64748b;padding:22px 12px!important}
+.face-status-search:focus-within,.face-status-filters select:focus-visible{outline:3px solid rgba(10,91,53,.35);outline-offset:2px}
+@media (max-width:767px){.face-status-filters select{flex:1}.face-status-table{font-size:.86rem}.face-status-table th,.face-status-table td{padding:8px}}
+
+/* 1.0.322 module Chấm công đầy đủ trong Cài đặt */
+.cham-cong-subnav{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.6rem}
+.cham-cong-subnav button{min-height:40px;padding:0 14px;border:1px solid #bbd8c6;border-radius:999px;background:#eef7f1;color:#0a5b35;font:inherit;font-weight:700;cursor:pointer}
+.cham-cong-subnav button:hover{background:#dcf0e3}
+.cham-cong-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:.6rem}
+.cham-cong-link{display:flex;flex-direction:column;gap:4px;padding:14px;border:1px solid #e2e8f0;border-radius:12px;background:#fbfdfc;color:#0f172a;text-decoration:none}
+.cham-cong-link strong{color:#0a5b35}
+.cham-cong-link span{color:#475569;font-size:.9rem;line-height:1.45}
+.cham-cong-link:hover{border-color:#0a5b35;background:#f0f8f3}

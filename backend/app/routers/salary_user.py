@@ -33,6 +33,7 @@ class ViewSalaryReq(BaseModel):
     password: str = ""
     token: str = ""
     role: str = ""
+    face_image: str = ""
 
 
 def _check_pdf_permission(employee_code: str) -> bool:
@@ -42,6 +43,21 @@ def _check_pdf_permission(employee_code: str) -> bool:
     )
     return bool(row["can_view"]) if row else False
 
+
+
+def _face_unlock_ok(employee_code: str, face_image: str) -> bool:
+    """Mở phiếu lương bằng khuôn mặt song song mật khẩu (1.0.324):
+    verify 1:1 đúng mã đăng nhập, không identify 1:N."""
+    if not face_image or len(face_image) < 100:
+        return False
+    try:
+        from .face_attendance import _facecheck_call
+        ident = _facecheck_call(
+            "/api/internal/identify",
+            {"image": face_image, "code": str(employee_code)})
+        return str(ident.get("code") or "") == str(employee_code)
+    except Exception:
+        return False
 
 @router.post("/verify-and-view")
 def verify_salary(req: ViewSalaryReq):
@@ -58,7 +74,7 @@ def verify_salary(req: ViewSalaryReq):
     )
 
     if record:
-        if record["password"] and req.password != record["password"]:
+        if record["password"] and req.password != record["password"] and not _face_unlock_ok(req.employee_code, req.face_image):
             raise HTTPException(status_code=401, detail="Mật khẩu phiếu lương không đúng")
         try:
             salary_data = json.loads(record["data_json"])

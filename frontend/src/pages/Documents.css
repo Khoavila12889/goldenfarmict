@@ -2922,11 +2922,19 @@ button.doc-context-menu-item {
    File ảnh: bỏ tên/dung lượng/ngày/icon, ảnh phủ kín thẻ, giữ ⋮ nhỏ
    phủ góc phải trên. Thẻ file thường mobile: tên tối đa 2 dòng
    ellipsis, meta một dòng, card đều nhau. */
+/* Fix chong anh 29/12/2026: aspect-ratio 4/3 + min-height 200px cua
+   .doc-card ep be ngang toi thieu ~267px, vuot cot luoi ~170px nen
+   the anh chong sang the ke ben. Bo aspect-ratio, the anh cao bang
+   hang (desktop bang the file 200px), min-width 0 de khong tran cot. */
+.doc-card-grid > .doc-card { min-width: 0; }
 .doc-card.doc-card-image {
   position: relative !important;
   padding: 0 !important;
-  height: auto !important;
-  aspect-ratio: 4 / 3;
+  height: 100% !important;
+  min-height: 160px !important;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   overflow: hidden !important;
   border-radius: 12px !important;
 }

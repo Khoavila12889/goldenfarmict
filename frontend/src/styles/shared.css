@@ -745,6 +745,13 @@
    chu kỳ 10s easing sine, mask alpha bằng chính logo nên sáng chỉ
    trên nét, không tràn hộp trong suốt. Sao 4 cánh nhỏ lệch pha như
    logo menu website. Không blur/will-change để tránh lag WebView. */
+:where(.gf-brand-logo) img {
+  height: var(--gf-logo-h, 36px);
+  width: auto;
+  aspect-ratio: 640 / 346;
+  display: block;
+  object-fit: contain;
+}
 .gf-brand-logo {
   position: relative;
   display: inline-flex;

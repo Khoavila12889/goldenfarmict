@@ -131,6 +131,11 @@ api.interceptors.request.use((config) => {
 // Luôn dùng URL server đang lưu (đổi được lúc login, không cần rebuild APK)
 api.interceptors.request.use(config => {
   config.baseURL = getApiBase()
+  try {
+    if (sessionStorage.getItem('gf_satellite_active') === '1' && window.__gfSatelliteAdapter) {
+      config.adapter = window.__gfSatelliteAdapter
+    }
+  } catch { /* noop */ }
   return config
 })
 
@@ -1783,6 +1788,9 @@ export function adminGetFaceRecords(limit = 30) {
 }
 export function adminEnrollFace(payload) {
   return api.post('/face-attendance/admin/enroll', payload)
+}
+export function adminGetFaceTemplateStatus(params = {}) {
+  return api.get('/face-attendance/admin/template-status', { params })
 }
 export function adminGetFaceTemplateRequests() {
   return api.get('/face-attendance/admin/template-requests')

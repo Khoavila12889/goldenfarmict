@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
-import { getDashboardStats, getEmployeeByCode, getTickets, getTicketQueuePosition, getPendingApprovals, listApprovalRequests, approveRequest, rejectRequest, getForumPosts, apiUrl, eventStreamUrl } from '../services/api'
+import api, { getDashboardStats, getEmployeeByCode, getTickets, getTicketQueuePosition, getPendingApprovals, listApprovalRequests, approveRequest, rejectRequest, getForumPosts, apiUrl, eventStreamUrl } from '../services/api'
 import { formatDate } from '../utils/date'
 import { leaveTypeDisplay, leaveTypeLabel } from '../utils/leaveTypes'
 import { Ticket, Calendar, Users, Monitor, Clock, AlertCircle, CheckCircle2, XCircle, ArrowRight, CalendarOff,
@@ -110,10 +110,8 @@ export default function Dashboard() {
     let isMounted = true
     const controller = new AbortController()
 
-    fetch(apiUrl(`/auth/permissions?employee_code=${userCode}&token=${token}&role=${userRole}`), {
-      signal: controller.signal
-    })
-      .then(r => r.json())
+    api.get('/auth/permissions', { params: { employee_code: userCode, token, role: userRole }, signal: controller.signal })
+      .then(r => r.data)
       .then(d => {
         if (isMounted) setUserPerms(d.data || {})
       })

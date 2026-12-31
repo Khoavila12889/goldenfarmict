@@ -5,6 +5,7 @@ import { formatDate } from '../utils/date'
 import OnlyOfficeViewer from './OnlyOfficeViewer'
 import PdfPagesViewer from './PdfPagesViewer'
 import ImageLightbox from './ImageLightbox'
+import { isSatelliteActive } from '../services/satellite'
 import './AnnouncementsBox.css'
 
 const roleLabel = role =>
@@ -456,6 +457,7 @@ export default function AnnouncementsBox({ compact = false }) {
                       })}
                     </div>
 
+                    {!isSatelliteActive() && (
                     <div className="ab-reply-input">
                       <input
                         value={replyText[p.id] || ''}
@@ -465,6 +467,7 @@ export default function AnnouncementsBox({ compact = false }) {
                       />
                       <button onClick={() => submitReply(p.id)}><Send size={15} /> Gửi</button>
                     </div>
+                    )}
                   </div>
                 )}
               </div>

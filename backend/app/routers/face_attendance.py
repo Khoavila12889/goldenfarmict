@@ -318,7 +318,13 @@ def face_check(
     if not (-90 <= body.latitude <= 90 and -180 <= body.longitude <= 180):
         raise HTTPException(400, "Toạ độ GPS không hợp lệ")
 
-    ident = _facecheck_call("/api/internal/identify", {"image": body.image})
+    # Verify 1:1 theo ma dang nhap (khong identify 1:N): hai mau cung
+    # mot khuon mat (vd 10135 + 10474) bi 1:N tu choi "hai mau qua giong"
+    # du nhan vien da co mau duyet. Gui code de FaceCheck doi chieu dung
+    # mau cua nguoi dang dang nhap, giong duong ve tinh.
+    ident = _facecheck_call(
+        "/api/internal/identify", {"image": body.image, "code": str(emp_code)}
+    )
     identified_code = str(ident.get("code") or "")
     identified_name = str(ident.get("name") or identified_code)
     score = ident.get("score")
@@ -671,6 +677,30 @@ class FaceReviewBody(BaseModel):
     note: str = Field(default="", max_length=300)
 
 
+
+def _already_reviewed(request_id: int):
+    """Yêu cầu đã được duyệt/không duyệt rồi (bấm đúp, hai phiên admin,
+    danh sách cũ trên điện thoại): trả trạng thái thật thay vì 404 để
+    giao diện làm mới danh sách, không kẹt lỗi 'Không còn dữ liệu...'."""
+    req = fetchone(
+        "SELECT id, employee_code, employee_name, status, note "
+        "FROM face_template_requests WHERE id = :id",
+        {"id": request_id},
+    )
+    if not req:
+        raise HTTPException(404, "Không tìm thấy dữ liệu chờ duyệt này. Danh sách đã làm mới, kiểm tra lại.")
+    if req.get("status") == "approved":
+        msg = (f"Dữ liệu xác thực {req['employee_name']} ({req['employee_code']}) "
+               "đã được duyệt rồi. Danh sách chờ duyệt đã làm mới.")
+    elif req.get("status") == "rejected":
+        msg = (f"Dữ liệu xác thực {req['employee_name']} ({req['employee_code']}) "
+               "đã không duyệt rồi, nhân viên cập nhật lại. Danh sách chờ duyệt đã làm mới.")
+    else:
+        msg = "Dữ liệu này đã được xử lý rồi. Danh sách chờ duyệt đã làm mới."
+    return {"ok": True, "status": req.get("status"), "already_processed": True,
+            "employee_code": req.get("employee_code"), "message": msg}
+
+
 @router.post("/admin/template-requests/{request_id}/approve")
 def admin_approve_template(
     request_id: int,
@@ -689,7 +719,7 @@ def admin_approve_template(
         {"id": request_id},
     )
     if not req:
-        raise HTTPException(404, "Không còn dữ liệu chờ duyệt này (có thể đã duyệt/không duyệt rồi)")
+        return _already_reviewed(request_id)
     try:
         images = json.loads(req.get("images") or "[]")
     except Exception:
@@ -712,7 +742,8 @@ def admin_approve_template(
                     "không bị che, quay đủ 5 góc theo hướng dẫn.")
             execute(
                 "UPDATE face_template_requests SET status = 'rejected', images = '', "
-                "note = :note, reviewed_by = :by, reviewed_at = now() WHERE id = :id",
+                "note = :note, reviewed_by = :by, reviewed_at = now() "
+                "WHERE id = :id AND status = 'pending'",
                 {"note": note, "by": user["user_code"], "id": request_id},
             )
             log.warning("Duyệt dữ liệu %s không được (%s), đã chuyển không duyệt để lấy lại",
@@ -722,7 +753,7 @@ def admin_approve_template(
         raise
     execute(
         "UPDATE face_template_requests SET status = 'approved', images = '', "
-        "reviewed_by = :by, reviewed_at = now() WHERE id = :id",
+        "reviewed_by = :by, reviewed_at = now() WHERE id = :id AND status = 'pending'",
         {"by": user["user_code"], "id": request_id},
     )
     return {"ok": True, "status": "approved",
@@ -749,10 +780,13 @@ def admin_reject_template(
         {"id": request_id},
     )
     if not req:
-        raise HTTPException(404, "Không còn dữ liệu chờ duyệt này (có thể đã duyệt/không duyệt rồi)")
+        return _already_reviewed(request_id)
+    if not (body.note or "").strip():
+        raise HTTPException(400, "Nhập lý do không duyệt — nhân viên sẽ thấy lý do này để cập nhật lại dữ liệu xác thực.")
     execute(
         "UPDATE face_template_requests SET status = 'rejected', images = '', "
-        "note = :note, reviewed_by = :by, reviewed_at = now() WHERE id = :id",
+        "note = :note, reviewed_by = :by, reviewed_at = now() "
+        "WHERE id = :id AND status = 'pending'",
         {"note": (body.note or "").strip(), "by": user["user_code"], "id": request_id},
     )
     return {"ok": True, "status": "rejected",
@@ -810,3 +844,82 @@ def admin_records(
         {"limit": limit},
     )
     return {"ok": True, "records": [_serialize(r) for r in rows]}
+
+@router.get("/admin/template-status")
+def admin_template_status(
+    q: str = Query("", max_length=100),
+    status: str = Query("all", max_length=20),
+    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
+    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
+    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
+    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
+):
+    """Danh sách admin: mọi nhân viên + trạng thái dữ liệu xác thực.
+
+    Nguồn: module Nhân viên (employees) là danh sách gốc; mẫu đã duyệt
+    theo FaceCheck (kèm source mail/legacy-aws); chờ/không duyệt theo
+    yêu cầu mới nhất. Tìm theo mã/tên/phòng, lọc theo trạng thái.
+    """
+    ensure_face_tables()
+    user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
+    _require_admin(user)
+    templates = {}
+    facecheck_ok = True
+    try:
+        data = _facecheck_call("/api/internal/templates", method="GET")
+        for t in (data.get("templates") or []):
+            if isinstance(t, dict) and t.get("code"):
+                templates[str(t["code"]).strip()] = t
+    except HTTPException:
+        facecheck_ok = False
+    latest = {}
+    for r in fetchall(
+        "SELECT DISTINCT ON (employee_code) employee_code, status, note, "
+        "created_at, reviewed_at FROM face_template_requests "
+        "ORDER BY employee_code, created_at DESC", {}):
+        latest[str(r["employee_code"]).strip()] = r
+    employees = fetchall(
+        "SELECT employee_code, full_name, department, position, status "
+        "FROM employees WHERE employee_code IS NOT NULL AND employee_code <> '' "
+        "ORDER BY department, full_name", {})
+    needle = (q or "").strip().lower()
+    want = (status or "all").strip().lower()
+    items, counts = [], {"approved": 0, "pending": 0, "rejected": 0, "none": 0, "unknown": 0}
+    for e in employees:
+        code = str(e["employee_code"]).strip()
+        tpl = templates.get(code)
+        req = latest.get(code)
+        if tpl:
+            st = "approved"
+        elif req and req.get("status") == "pending":
+            st = "pending"
+        elif req and req.get("status") == "rejected":
+            st = "rejected"
+        elif not facecheck_ok:
+            st = "unknown"
+        else:
+            st = "none"
+        counts[st] = counts.get(st, 0) + 1
+        if want != "all" and st != want:
+            continue
+        hay = f"{code} {e.get('full_name') or ''} {e.get('department') or ''}".lower()
+        if needle and needle not in hay:
+            continue
+        updated = (tpl or {}).get("updated_at") or (
+            req["reviewed_at"].isoformat() if req and isinstance(req.get("reviewed_at"), datetime)
+            else req["created_at"].isoformat() if req and isinstance(req.get("created_at"), datetime)
+            else None)
+        items.append({
+            "employee_code": code,
+            "employee_name": e.get("full_name") or code,
+            "department": e.get("department") or "",
+            "position": e.get("position") or "",
+            "employee_status": e.get("status") or "active",
+            "face_status": st,
+            "source": (tpl or {}).get("source") or "",
+            "updated_at": updated,
+            "note": (req or {}).get("note") or "",
+        })
+    return {"ok": True, "total": len(employees), "counts": counts,
+            "facecheck_ok": facecheck_ok, "items": items}
+

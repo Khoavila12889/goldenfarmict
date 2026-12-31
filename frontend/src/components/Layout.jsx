@@ -671,6 +671,7 @@ export default function Layout() {
         .bk-topbar-title { font-weight: 700; font-size: 0.9rem; white-space: nowrap; }
 
         .bk-topbar-logo {
+          --gf-logo-h: 46px;
           height: 46px;
           width: auto;
           aspect-ratio: 640 / 346;

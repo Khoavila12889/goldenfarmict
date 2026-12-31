@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useRef } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -80,6 +80,8 @@ import AppUpdateButton from './components/AppUpdate'
 import PushPermissionPrompt from './components/PushPermissionPrompt'
 import AppErrorBoundary from './components/AppErrorBoundary'
 import { registerNativeBackButton } from './services/backButton'
+import SatelliteMode from './pages/SatelliteMode'
+import { probeInternal, ensureSatelliteSession, logSatelliteStatus, SATELLITE_MODE_EVENT, isSatelliteHost, setSatelliteActive } from './services/satellite'
 
 function ProtectedRoute({ children }) {
   const token = sessionStorage.getItem('token')
@@ -237,8 +239,87 @@ function PreloadIdleModules() {
   return null
 }
 
+// Chế độ vệ tinh GPS + Lương: mở app mà không tới được mạng nội bộ
+// (noibo) thì chỉ hiện Chấm công + Phiếu lương qua
+// gps.goldenfarm.com.vn bằng trust token nhớ trên máy (cấp lúc còn
+// mạng). Tới được mạng nội bộ thì app đầy đủ như cũ và chạy nền cấp/
+// làm mới trust token. Link chia sẻ công khai không qua cổng này.
+function SatelliteGate({ children }) {
+  const location = useLocation()
+  const skip = location.pathname.startsWith('/s/') || location.pathname.startsWith('/share/')
+  const [mode, setMode] = useState(skip ? 'online' : (isSatelliteHost() ? 'satellite' : 'checking'))
+  const retryInternal = useCallback(async () => {
+    const ok = await probeInternal(4000)
+    if (ok) {
+      setMode('online')
+      ensureSatelliteSession()
+    }
+    return ok
+  }, [])
+  useEffect(() => {
+    if (skip) return undefined
+    let alive = true
+    probeInternal().then((ok) => {
+      if (!alive) return
+      setMode(ok ? 'online' : 'satellite')
+      logSatelliteStatus(ok ? 'internal-online' : 'satellite-mode')
+      if (ok) ensureSatelliteSession()
+    })
+    return () => { alive = false }
+    // Dò lúc mở app; các lần dò lại nằm ở effect dưới.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // App đã mở sẵn ở màn login rồi mạng nội bộ mới ngắt (test 31/12
+  // 14:49, 1.0.311 kẹt 'Không thể kết nối máy chủ'): Login báo sự kiện
+  // khi đăng nhập lỗi mạng, và cổng tự dò lại mỗi 15 giây / khi app
+  // trở lại foreground chừng nào chưa đăng nhập được.
+  useEffect(() => {
+    if (skip) return undefined
+    const toSatellite = () => setMode('satellite')
+    window.addEventListener(SATELLITE_MODE_EVENT, toSatellite)
+    return () => window.removeEventListener(SATELLITE_MODE_EVENT, toSatellite)
+  }, [skip])
+  useEffect(() => {
+    if (skip || mode !== 'online') return undefined
+    let alive = true
+    const reprobe = async () => {
+      if (sessionStorage.getItem('token')) return
+      const ok = await probeInternal()
+      if (alive && !ok) setMode('satellite')
+    }
+    const timer = setInterval(reprobe, 15000)
+    const onVisible = () => { if (!document.hidden) reprobe() }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [skip, mode])
+  useEffect(() => {
+    if (mode !== 'satellite') return undefined
+    const onOnline = () => { retryInternal() }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [mode, retryInternal])
+  if (mode === 'checking') {
+    return (
+      <div className="sat-boot" role="status" aria-label="Đang kết nối">
+        <div className="sat-boot-spinner" aria-hidden="true" />
+        <div>Đang kết nối...</div>
+      </div>
+    )
+  }
+  if (mode === 'satellite') return <SatelliteMode>{children}</SatelliteMode>
+  setSatelliteActive(false)
+  return children
+}
+
 export default function App() {
   return (
+    <SatelliteGate>
     <DesktopGate>
     {/* OTA check ở gốc app, kể cả màn login chưa đăng nhập: trước đây
         popup chỉ gắn trong Layout sau đăng nhập nên máy mới cài APK
@@ -307,5 +388,6 @@ export default function App() {
     </Routes>
     </Suspense>
     </DesktopGate>
+    </SatelliteGate>
   )
 }

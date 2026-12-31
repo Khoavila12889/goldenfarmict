@@ -4,6 +4,7 @@ import { Eye, EyeOff, ArrowRight, ArrowLeft, Check, Mail, Lock, KeyRound, Server
 import { login, forgotPassword, verifyReset, setServerUrl, getServerOrigin, apiErrorMessage, isNativeApp, getLoginBackground, apiUrl } from '../services/api'
 import { APP_VERSION } from '../version'
 import BrandLogo from '../components/BrandLogo'
+import { ensureSatelliteSession, probeInternal, requestSatelliteMode } from '../services/satellite'
 import './Login.css'
 
 // Nền login: mặc định desktop 2026 ngang, mobile ≤767px ảnh dọc 2027
@@ -136,11 +137,21 @@ export default function Login() {
             localStorage.removeItem('gf_session')
           }
         } catch { /* noop */ }
+        // Kích hoạt vệ tinh GPS+Lương cho thiết bị này lúc còn mạng.
+        ensureSatelliteSession()
         navigate('/')
       } else {
         setError(res.data.message)
       }
     } catch (err) {
+      // Lỗi mạng (không có response) + noibo không tới được: chuyển
+      // thẳng sang chế độ vệ tinh đăng nhập mã NV + mật khẩu, không
+      // kẹt ở màn login 'Không thể kết nối máy chủ' (31/12 14:49).
+      if (!err?.response && !(await probeInternal(3000))) {
+        try { localStorage.setItem('gf_last_user', code.trim()) } catch { /* noop */ }
+        requestSatelliteMode()
+        return
+      }
       setError(apiErrorMessage(err))
     } finally {
       setLoading(false)
@@ -261,6 +272,17 @@ export default function Login() {
 
               <button type="submit" className="login-submit" disabled={loading}>
                 {loading ? 'Đang xử lý...' : <><ArrowRight size={18} /> Đăng nhập</>}
+              </button>
+              <button
+                type="button"
+                className="login-link-btn"
+                style={{ display: 'block', margin: '14px auto 0', minHeight: 44 }}
+                onClick={() => {
+                  try { if (code.trim()) localStorage.setItem('gf_last_user', code.trim()) } catch { /* noop */ }
+                  requestSatelliteMode()
+                }}
+              >
+                Chấm công + Phiếu lương
               </button>
             </form>
           </>

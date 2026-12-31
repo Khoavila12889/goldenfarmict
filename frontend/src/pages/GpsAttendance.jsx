@@ -576,30 +576,30 @@ function GpsAttendanceInner() {
   const moduleTabs = (
     <nav className="gps-tabs gps-module-tabs" aria-label="Chức năng chấm công">
       <button type="button" className={`gps-tab ${activeTab === 'face' ? 'active' : ''}`} onClick={() => setActiveTab('face')}>
-        <ScanFace size={16} /><span>Khuôn mặt</span>
+        <ScanFace size={16} /><span className="gps-tab-label-full">Khuôn mặt</span><span className="gps-tab-label-short">Khuôn mặt</span>
       </button>
       <button type="button" className={`gps-tab ${activeTab === 'gps' ? 'active' : ''}`} onClick={() => setActiveTab('gps')}>
-        <Navigation size={16} /><span>Chấm công GPS</span>
+        <Navigation size={16} /><span className="gps-tab-label-full">Chấm công GPS</span><span className="gps-tab-label-short">GPS</span>
       </button>
       <button type="button" className="gps-tab" onClick={() => { refreshLocation(); loadState() }}>
-        <RefreshCw size={16} className={locLoading ? 'spin' : ''} /><span>Cập nhật GPS</span>
+        <RefreshCw size={16} className={locLoading ? 'spin' : ''} /><span className="gps-tab-label-full">Cập nhật GPS</span><span className="gps-tab-label-short">Cập nhật</span>
       </button>
       <button type="button" className={`gps-tab ${activeTab === 'history' ? 'active' : ''}`} onClick={() => setActiveTab('history')}>
-        <History size={16} /><span>Lịch sử</span>
+        <History size={16} /><span className="gps-tab-label-full">Lịch sử</span><span className="gps-tab-label-short">Lịch sử</span>
       </button>
       <button type="button" className={`gps-tab ${activeTab === 'leave' ? 'active' : ''}`} onClick={() => setActiveTab('leave')}>
-        <CalendarOff size={16} /><span>Nghỉ phép</span>
+        <CalendarOff size={16} /><span className="gps-tab-label-full">Nghỉ phép</span><span className="gps-tab-label-short">Nghỉ phép</span>
       </button>
       <button type="button" className={`gps-tab ${activeTab === 'notifications' ? 'active' : ''}`} onClick={() => setActiveTab('notifications')}>
-        <Bell size={16} /><span>Thông báo</span>
+        <Bell size={16} /><span className="gps-tab-label-full">Thông báo</span><span className="gps-tab-label-short">Thông báo</span>
         {unreadCount > 0 && <span className="gps-badge">{unreadCount}</span>}
       </button>
       <button type="button" className={`gps-tab ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
-        <User size={16} /><span>Hồ sơ & GPS</span>
+        <User size={16} /><span className="gps-tab-label-full">Hồ sơ & GPS</span><span className="gps-tab-label-short">Hồ sơ</span>
       </button>
       {isAdmin && (
-        <button type="button" className={`gps-tab ${activeTab === 'enroll' ? 'active' : ''}`} onClick={() => setActiveTab('enroll')}>
-          <Settings size={16} /><span>Cài đặt xác thực</span>
+        <button type="button" className={`gps-tab gps-tab-admin ${activeTab === 'enroll' ? 'active' : ''}`} aria-label="Cài đặt xác thực — duyệt dữ liệu chờ duyệt" onClick={() => setActiveTab('enroll')}>
+          <Settings size={16} /><span className="gps-tab-label-full">Cài đặt xác thực</span><span className="gps-tab-label-short">Duyệt xác thực</span>
         </button>
       )}
     </nav>

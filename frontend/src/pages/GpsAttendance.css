@@ -889,3 +889,34 @@
   .gps-module-tabs { margin-bottom: 2px; padding-bottom: 2px; }
   .gps-module-tabs .gps-tab { min-height: 40px; padding: 8px 12px; }
 }
+
+/* Hàng tab module: desktop nhãn đầy đủ, cuộn ngang khi hẹp. Mobile lưới
+   4 cột x 2 hàng, nhãn ngắn, thấy HẾT tab kể cả tab admin Duyệt xác thực
+   — không cắt cụt/không phải vuốt ngang tìm tab (29/12). */
+.gps-tab-label-short { display: none; }
+@media (max-width: 767px) {
+  .gps-module-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    overflow: visible;
+    padding-bottom: 0;
+  }
+  .gps-module-tabs .gps-tab {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-height: 52px;
+    min-width: 0;
+    padding: 7px 2px;
+    font-size: 11.5px;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+  }
+  .gps-module-tabs .gps-tab svg { flex: 0 0 auto; }
+  .gps-tab-label-full { display: none; }
+  .gps-tab-label-short { display: block; overflow-wrap: anywhere; }
+  .gps-module-tabs .gps-badge { position: absolute; margin: -34px 0 0 30px; }
+  .gps-module-tabs .gps-tab { position: relative; }
+}

@@ -18,7 +18,7 @@ export default function useSalarySlip() {
   const [uploadDate, setUploadDate] = useState('')
   const [paymentDate, setPaymentDate] = useState('')
 
-  const fetchSalarySlip = useCallback(async (month, password) => {
+  const fetchSalarySlip = useCallback(async (month, password, faceImage = '') => {
     setIsLoading(true)
     setError(null)
     setNeedPassword(false)
@@ -35,6 +35,7 @@ export default function useSalarySlip() {
       const res = await api.post('/salary/verify-and-view', {
         employee_code: userCode,
         month,
+        face_image: faceImage || '',
         password: password || '',
         token,
         role
@@ -65,9 +66,8 @@ export default function useSalarySlip() {
     const role = sessionStorage.getItem('user_role') || 'user'
     setMonthsLoading(true)
     try {
-      const res = await fetch(apiUrl('/salary/available-months') + `?employee_code=${userCode}&token=${token}&role=${role}`)
-      const data = await res.json()
-      if (res.ok) setAvailableMonths(data.data || [])
+      const res = await api.get('/salary/available-months', { params: { employee_code: userCode, token, role } })
+      setAvailableMonths(res.data?.data || [])
     } catch (_) {} finally {
       setMonthsLoading(false)
     }

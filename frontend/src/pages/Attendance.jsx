@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, RefreshCw, Download, Upload, MapPin, UserRound, Users, Speaker, LogIn, LogOut, CalendarDays, ClipboardList, Clock3, Link2, Unlink, Pencil, Trash2, Plus, RotateCcw, Navigation } from 'lucide-react'
 import {
   apiErrorMessage, getAttendanceGroups, getAttendanceFilterOptions, getAttendanceEvents, getAttendanceSummary, exportAttendanceXLSX,
@@ -101,7 +101,11 @@ const EMPTY_LOC_FORM = { id: null, name: '', address: '', coords: '', radius_m: 
 
 export default function Attendance() {
   const navigate = useNavigate()
-  const [view, setView] = useState('summary')
+  const [searchParams] = useSearchParams()
+  // Cài đặt -> Chấm công link thẳng từng tab: /attendance?view=work-settings...
+  const initialView = ['events', 'summary', 'mapping', 'locations', 'gps-admin', 'roster', 'work-settings']
+    .includes(searchParams.get('view')) ? searchParams.get('view') : 'summary'
+  const [view, setView] = useState(initialView)
   // Bộ lọc chuẩn: Nguồn (GPS | Zalo | WhatsApp tách riêng) → Phòng ban →
   // User → Group (Zalo/WhatsApp) → Ngày → Loại → Địa điểm.
   const [source, setSource] = useState('zalo')
@@ -543,7 +547,7 @@ export default function Attendance() {
               type="button"
               className="at-seg-link"
               title="Tổng hợp GPS chi tiết trong Cài đặt"
-              onClick={() => navigate('/admin/settings?tab=gps')}
+              onClick={() => navigate('/admin/settings?tab=cham-cong')}
             >
               <Navigation size={14} /> GPS trong Cài đặt
             </button>

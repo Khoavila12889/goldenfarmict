@@ -488,3 +488,58 @@ def list_devices(user: dict = Depends(_require_user),
         ]
         ).lower()]
     return {"data": rows, "total": len(rows), "summary": summary, "totals": totals}
+
+
+# --- Trust token thiết bị cho vệ tinh GPS+Lương (31/12/2026) ---
+# App gọi khi còn mạng nội bộ sau đăng nhập; token thô trả về đúng 1 lần để
+# app lưu trên máy, server chỉ lưu SHA-256 hash. Snapshot 5 phút mang hash
+# sang vệ tinh VPS mail; nhân viên nghỉ việc bị snapshot xoá hash (mất quyền).
+# Cấp lại = token cũ mất hiệu lực ngay khi snapshot kế tiếp (thiết bị mới nhất thắng).
+import hashlib as _hashlib
+import secrets as _secrets
+
+
+def _ensure_trust_table():
+    execute(
+        """
+        CREATE TABLE IF NOT EXISTS satellite_trust_tokens (
+            employee_code VARCHAR PRIMARY KEY,
+            token_hash TEXT NOT NULL,
+            device_info TEXT NOT NULL DEFAULT '',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+        """
+    )
+
+
+@router.post("/satellite-trust-token")
+def issue_satellite_trust_token(payload: dict = Body({}),
+                                user: dict = Depends(_require_user),
+                                user_agent: Optional[str] = Header(None, alias="User-Agent")):
+    _ensure_trust_table()
+    code = user.get("user_code")
+    token = _secrets.token_urlsafe(32)
+    token_hash = _hashlib.sha256(token.encode()).hexdigest()
+    device_info = str(payload.get("device_info") or user_agent or "")[:300]
+    execute(
+        """
+        INSERT INTO satellite_trust_tokens (employee_code, token_hash, device_info)
+        VALUES (:c, :h, :d)
+        ON CONFLICT (employee_code) DO UPDATE
+           SET token_hash = EXCLUDED.token_hash,
+               device_info = EXCLUDED.device_info,
+               updated_at = now()
+        """,
+        {"c": code, "h": token_hash, "d": device_info},
+    )
+    return {"success": True, "employee_code": code, "trust_token": token,
+            "satellite_url": "https://gps.goldenfarm.com.vn"}
+
+
+@router.post("/satellite-trust-token/revoke")
+def revoke_satellite_trust_token(user: dict = Depends(_require_user)):
+    _ensure_trust_table()
+    execute("DELETE FROM satellite_trust_tokens WHERE employee_code = :c",
+            {"c": user.get("user_code")})
+    return {"success": True}

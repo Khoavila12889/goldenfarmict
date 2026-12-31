@@ -1,0 +1,561 @@
+/* Chế độ vệ tinh GPS + Lương — ui-ux-pro-max + brand GoldenFarm
+   (primary #0a5b35, pressed #084729; mobile một cấp thẻ, lề 10px;
+   vùng chạm >= 48px; một nút chính mỗi màn hình). */
+
+.sat-page {
+  min-height: 100dvh;
+  background: #f4f7f6;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  font-family: inherit;
+}
+
+.sat-header {
+  background: #0a5b35;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 12px;
+}
+
+.sat-header-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sat-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0a5b35;
+  font-weight: 800;
+  font-size: 16px;
+  flex: none;
+}
+
+.sat-header-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sat-header-text strong {
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.sat-header-text span {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sat-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 999px;
+  background: transparent;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+}
+
+.sat-retry-btn:active { background: rgba(255, 255, 255, 0.14); }
+.sat-retry-btn:disabled { opacity: 0.65; }
+
+.sat-spin { animation: sat-spin 0.9s linear infinite; }
+@keyframes sat-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .sat-spin { animation: none; }
+}
+
+.sat-main {
+  flex: 1;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 10px 10px calc(env(safe-area-inset-bottom, 0px) + 92px);
+  box-sizing: border-box;
+}
+
+.sat-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 18px 16px;
+}
+
+.sat-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 18px;
+  color: #0a5b35;
+}
+
+.sat-card-note {
+  margin: 0 0 16px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: #334155;
+}
+
+.sat-primary-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 14px;
+  background: #0a5b35;
+  color: #ffffff !important;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sat-primary-btn:active { background: #084729; }
+.sat-primary-btn:disabled { opacity: 0.65; }
+
+.sat-check-btn { min-height: 60px; font-size: 17px; }
+
+.sat-status {
+  margin-top: 14px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.sat-status.is-error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.sat-empty {
+  text-align: center;
+  color: #334155;
+}
+
+.sat-empty svg { color: #d97706; }
+
+.sat-empty h1 {
+  margin: 10px 0 8px;
+  font-size: 18px;
+  color: #0f172a;
+}
+
+.sat-empty p {
+  margin: 0 0 16px;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.sat-month-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 10px;
+  justify-content: flex-start;
+  scrollbar-width: none;
+}
+
+.sat-month-row::-webkit-scrollbar { display: none; }
+
+.sat-month-chip {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sat-month-chip.is-active {
+  background: #0a5b35;
+  border-color: #0a5b35;
+  color: #ffffff !important;
+}
+
+.sat-salary-head {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f0fdf4;
+  color: #14532d;
+  font-size: 14.5px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.sat-salary-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+
+.sat-salary-table th,
+.sat-salary-table td {
+  padding: 9px 8px;
+  border-bottom: 1px solid #eef2f7;
+  text-align: left;
+  vertical-align: top;
+}
+
+.sat-salary-table th {
+  font-weight: 500;
+  color: #475569;
+  word-break: break-word;
+}
+
+.sat-salary-table td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.sat-salary-table tr.is-strong th,
+.sat-salary-table tr.is-strong td {
+  font-weight: 800;
+  color: #14532d;
+  background: #f0fdf4;
+}
+
+.sat-version {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.sat-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 40;
+}
+
+.sat-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 60px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sat-tab.is-active { color: #0a5b35; }
+
+.sat-page button:focus-visible {
+  outline: 3px solid #86efac;
+  outline-offset: 2px;
+}
+
+/* Màn hình chờ dò mạng nội bộ lúc mở app */
+.sat-boot {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #0a5b35;
+  color: #ffffff;
+  font-size: 15px;
+}
+
+.sat-boot-spinner {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  animation: sat-spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sat-boot-spinner { animation: none; }
+}
+
+.sat-pwd-box { margin: 4px 0 12px; }
+.sat-pwd-box label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+}
+.sat-pwd-row { display: flex; gap: 8px; }
+.sat-pwd-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  font-size: 16px;
+  color: #0f172a;
+  background: #ffffff;
+}
+.sat-pwd-btn {
+  min-height: 52px;
+  padding: 0 22px;
+  border: none;
+  border-radius: 12px;
+  background: #0a5b35;
+  color: #ffffff !important;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sat-pwd-btn:active { background: #084729; }
+
+/* Đăng nhập vệ tinh + camera mặt (OTA 1.0.312) */
+.sat-field-label {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+}
+.sat-field-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 14px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  font-size: 17px;
+  color: #0f172a;
+  background: #ffffff;
+  box-sizing: border-box;
+}
+.sat-field-input:focus {
+  outline: none;
+  border-color: #0a5b35;
+  box-shadow: 0 0 0 3px rgba(10, 91, 53, 0.18);
+}
+.sat-pwd-field { position: relative; }
+.sat-pwd-field .sat-field-input { padding-right: 52px; }
+.sat-pwd-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.sat-card form .sat-primary-btn { margin-top: 18px; }
+.sat-cam-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: 52dvh;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0f172a;
+  margin-bottom: 14px;
+}
+.sat-cam-box video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.sat-cam-frame {
+  position: absolute;
+  inset: 8% 14%;
+  border: 2.5px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.sat-logout-btn {
+  display: block;
+  margin: 14px auto 0;
+  min-height: 48px;
+  padding: 0 18px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* OTA 1.0.315: sườn app chuẩn — Dashboard đủ icon, module nội bộ mờ */
+.sat-home { padding: 4px 0 8px; }
+.sat-module-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px 8px;
+}
+.sat-module {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  min-height: 84px; padding: 10px 2px;
+  border: none; background: transparent; cursor: pointer;
+  color: #0f172a; font-size: 13px; font-weight: 600; line-height: 1.25;
+}
+.sat-module-icon {
+  display: grid; place-items: center;
+  width: 56px; height: 56px; border-radius: 18px;
+  background: #e7f2ec; color: #0a5b35;
+}
+.sat-module.is-disabled { opacity: .38; cursor: default; }
+.sat-module.is-disabled .sat-module-icon { background: #eef2f5; color: #64748b; }
+.sat-back-btn {
+  display: inline-flex; align-items: center; gap: 2px;
+  min-height: 44px; margin: -6px 0 6px -8px; padding: 0 8px;
+  border: none; background: transparent; cursor: pointer;
+  color: #0a5b35; font-size: 15px; font-weight: 700;
+}
+.sat-tab.is-disabled { opacity: .38; cursor: default; }
+.sat-ai-circle {
+  display: grid; place-items: center;
+  width: 52px; height: 52px; margin-top: -26px; border-radius: 50%;
+  background: #0a5b35; color: #fff;
+  box-shadow: 0 6px 16px rgba(10, 91, 53, .35);
+}
+@media (max-width: 767px) {
+  .sat-module-grid { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* OTA 1.0.318: đúng UI app chuẩn — Dashboard hero/stats/groups +
+   Chấm công khuôn mặt (oval nét đứt, góc xanh, scanline, hàng tab) */
+.sat-header-center{justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 14px) 14px 16px}
+.sat-brand{font-weight:800;letter-spacing:.06em;font-size:17px}
+.sat-main{max-width:560px}
+.sat-hero{background:#0a5b35;margin:-10px -10px 0;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 54px;border-radius:0 0 28px 28px}
+.sat-hero-card{border:1px solid rgba(255,255,255,.35);border-radius:20px;padding:14px 16px;color:#fff;background:rgba(255,255,255,.06)}
+.sat-hero-top{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.25)}
+.sat-hero-logo{font-weight:800;letter-spacing:.05em}
+.sat-hero-bell{width:52px;height:52px;border-radius:50%;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;display:grid;place-items:center}
+.sat-profile{display:flex;align-items:center;gap:14px;padding-top:14px}
+.sat-avatar{position:relative;width:72px;height:72px;flex:none;border-radius:50%;border:3px solid #7ee787;display:grid;place-items:center;font-size:26px;font-weight:800;color:#fff;background:rgba(255,255,255,.08)}
+.sat-dot{position:absolute;right:2px;bottom:6px;width:16px;height:16px;border-radius:50%;background:#4ade80;border:2px solid #0a5b35}
+.sat-profile-text{display:flex;flex-direction:column;flex:1;min-width:0}
+.sat-hello{font-size:15px;opacity:.9}
+.sat-name{font-size:22px;font-weight:800;line-height:1.2}
+.sat-dept{font-size:14px;opacity:.9}
+.sat-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:-38px 2px 14px}
+.sat-stat{background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:14px 12px;text-align:left;color:#0f172a;box-shadow:0 8px 20px rgba(15,23,42,.08)}
+.sat-stat-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:#e7f2ec;color:#0a5b35;margin-bottom:10px}
+.sat-stat-label{display:block;font-size:14px;font-weight:600;color:#334155}
+.sat-stat-row{display:flex;align-items:center;gap:8px;margin-top:4px}
+.sat-stat-row strong{font-size:24px}
+.sat-stat-row em{font-style:normal;font-size:12px;background:#e7f2ec;color:#14532d;border-radius:999px;padding:3px 8px}
+.sat-stat.is-disabled{opacity:.55}
+.sat-group{background:#fff;border:1px solid #e2e8f0;border-radius:22px;padding:18px 14px 8px;margin-bottom:14px}
+.sat-group-head h2{margin:0 0 14px;font-size:20px;color:#0b3d24}
+.sat-face-title{display:flex;align-items:center;gap:12px;font-size:24px;color:#0f172a;margin:4px 0 16px}
+.sat-face-title-icon{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:#0a5b35;color:#fff}
+.sat-cam-box{aspect-ratio:4/5;max-height:56dvh;border-radius:20px}
+.sat-cam-frame{inset:7% 13%;border:2px dashed rgba(255,255,255,.95)}
+.sat-cam-corner{position:absolute;width:44px;height:44px;border:5px solid #8be04e;pointer-events:none}
+.sat-cam-corner.tl{top:12px;left:12px;border-right:none;border-bottom:none;border-radius:18px 0 0 0}
+.sat-cam-corner.tr{top:12px;right:12px;border-left:none;border-bottom:none;border-radius:0 18px 0 0}
+.sat-cam-corner.bl{bottom:12px;left:12px;border-right:none;border-top:none;border-radius:0 0 0 18px}
+.sat-cam-corner.br{bottom:12px;right:12px;border-left:none;border-top:none;border-radius:0 0 18px 0}
+.sat-scanline{position:absolute;left:8%;right:8%;top:56%;height:2px;background:rgba(139,224,78,.85);pointer-events:none}
+.sat-check-btn{gap:10px;border-radius:16px}
+.sat-check-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.sat-check-tab{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:76px;padding:12px 2px;border:1px solid #e2e8f0;border-radius:16px;background:#fff;color:#0f172a;font-size:13px;font-weight:600}
+.sat-check-tab.is-active{background:#0a5b35;color:#fff;border-color:#0a5b35}
+.sat-check-tab.is-disabled{opacity:.45}
+
+/* OTA 1.0.319: copy nguyên giá trị CSS app local (dashboard.css
+   .gf-m* + FaceCheckCard.css mobile), không vẽ lại. Sửa hero/thẻ
+   chồng, scroll ngang, camera tràn trên ảnh 1.0.317. */
+.sat-page{overflow-x:hidden;max-width:100vw}
+.sat-page *{box-sizing:border-box}
+.sat-main{padding:0 14px calc(env(safe-area-inset-bottom,0px) + 92px);overflow-x:hidden}
+.sat-hero{margin:0 -14px;padding:calc(12px + env(safe-area-inset-top,0px)) 14px 52px;background:linear-gradient(165deg,#0d6b3f 0%,#0a5b35 55%,#084729 100%);border-radius:0 0 28px 28px}
+.sat-hero-card{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.18);border-radius:22px;padding:12px 12px 6px;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 12px 28px rgba(4,47,30,.22)}
+.sat-hero-top{padding:0 2px 10px;border-bottom:1px solid rgba(255,255,255,.14)}
+.sat-hero-bell{width:44px;height:44px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22)}
+.sat-profile{gap:12px;padding:10px 2px 8px;min-height:64px}
+.sat-avatar{width:50px;height:50px;border:2px solid #7ed957;background:linear-gradient(150deg,#12965a 0%,#084729 100%);font-size:18px}
+.sat-dot{right:1px;bottom:1px;width:12px;height:12px}
+.sat-hello{font-size:13px;font-weight:600;color:rgba(255,255,255,.85);line-height:1.3}
+.sat-name{font-size:18px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sat-dept{font-size:12.5px;font-weight:500;line-height:1.35;color:rgba(255,255,255,.85);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sat-stats{margin:-36px 0 20px;position:relative;z-index:1}
+.sat-stat{border:none;border-radius:18px;padding:14px 12px 12px;min-height:104px;box-shadow:0 10px 24px rgba(8,71,41,.14);display:flex;flex-direction:column;gap:6px;min-width:0}
+.sat-stat-icon{width:40px;height:40px;border-radius:12px;background:#e7f3ea;margin-bottom:0}
+.sat-stat-label{font-size:13px;color:#475569}
+.sat-stat-row{align-items:baseline;flex-wrap:wrap}
+.sat-stat-row strong{font-size:26px;line-height:1;color:#0b3d24}
+.sat-stat-row em{font-size:11px;font-weight:600;color:#0a5b35;background:#e8f5e9;padding:2px 7px;white-space:nowrap}
+.sat-group{border:none;border-radius:20px;padding:16px 8px 10px;margin-bottom:18px;box-shadow:0 4px 16px rgba(15,23,42,.06)}
+.sat-group-head h2{font-size:17px}
+.sat-module-grid{gap:4px 2px}
+.sat-module{gap:7px;padding:8px 2px 10px;min-height:96px;border-radius:16px;font-size:12.5px;color:#1e293b;min-width:0}
+.sat-module-icon{width:56px;height:56px;border-radius:17px;background:#e7f3ea}
+.sat-face-title{gap:12px;font-size:19px;margin:0 0 10px}
+.sat-face-title-icon{width:38px;height:38px;border-radius:14px;background:linear-gradient(140deg,#0a5b35,#084729)}
+.sat-cam-box{aspect-ratio:4/4.6;max-height:430px;min-height:0;border-radius:20px;margin-bottom:12px}
+.sat-cam-box video{position:absolute;inset:0}
+.sat-cam-frame{inset:auto;left:50%;top:50%;width:58%;height:74%;transform:translate(-50%,-50%);border:2px dashed rgba(255,255,255,.9)}
+.sat-cam-corner{width:30px;height:30px;border-width:3px;border-color:#7ed957}
+.sat-cam-corner.tl{top:14px;left:14px;border-top-left-radius:12px}
+.sat-cam-corner.tr{top:14px;right:14px;border-top-right-radius:12px}
+.sat-cam-corner.bl{bottom:14px;left:14px;border-bottom-left-radius:12px}
+.sat-cam-corner.br{bottom:14px;right:14px;border-bottom-right-radius:12px}
+.sat-scanline{left:12%;right:12%}
+@media (max-width:767px){.sat-main{max-width:100%}}
+
+/* 1.0.322 anh chốt: KHÔNG mờ chức năng — hiển thị đầy đủ y app,
+   chỉ module nặng (cần nội bộ) không bấm được. Chấm công, Phiếu
+   lương, Dashboard bấm bình thường. */
+body.gf-satellite-active a[href]:not([href="/"]):not([href="/cham-cong-gps"]):not([href="/salary-slip"]) {
+  opacity: 1 !important;
+  pointer-events: none !important;
+}
+body.gf-satellite-active .gf-mbottom-item:not([href="/"]) { opacity: 1 !important; pointer-events: none !important; }
+.sat-login-page{min-height:100dvh;background:#f4f7f4}
+.sat-login-head{--gf-logo-h:44px;background:#0a5b35;padding:18px;display:flex;justify-content:center}
+.sat-login-card{max-width:420px;margin:24px auto;background:#fff;border-radius:16px;padding:24px;display:grid;gap:14px}
+.sat-login-card label{display:grid;gap:6px;font-weight:600}
+.sat-login-card input{padding:12px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px}
+.sat-login-card button{background:#0a5b35;color:#fff;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:700}
+.sat-login-error{color:#b91c1c}.sat-login-version{text-align:center;color:#94a3b8}
