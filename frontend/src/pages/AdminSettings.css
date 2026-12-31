@@ -237,3 +237,30 @@
 .cham-cong-link strong{color:#0a5b35}
 .cham-cong-link span{color:#475569;font-size:.9rem;line-height:1.45}
 .cham-cong-link:hover{border-color:#0a5b35;background:#f0f8f3}
+
+@media (max-width:767px), (min-width:768px) {
+  .attendance-settings .cham-cong-links { grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); margin:0 0 12px; gap:8px; }
+  .attendance-settings .cham-cong-link { min-height:44px; justify-content:center; text-align:center; padding:5px; background:#eef7f1; font-weight:700; color:#0a5b35; }
+  .attendance-settings :is(h2,summary) { color:#0a5b35; font-size:1rem; font-weight:750; }
+  .attendance-settings summary { cursor:pointer; }
+  .attendance-settings :is(th,td) { padding:7px 9px; vertical-align:middle; overflow-wrap:anywhere; }
+  .attendance-settings th { font-weight:750; white-space:normal; }
+  .attendance-settings :is(.gps-table,.face-status-table) { width:100%; table-layout:fixed; }
+  .attendance-settings .gps-table { min-width:1020px; }
+  .attendance-settings .face-status-table { min-width:740px; }
+  .attendance-settings .face-status-table th:first-child { width:11%; }
+  .attendance-settings .face-status-table th:nth-child(2) { width:26%; }
+  .attendance-settings .face-status-table th:last-child { width:158px; }
+  .attendance-settings :is(.gps-group,.gps-filters label,.face-status-search,.face-status-search input) { min-width:0; overflow-wrap:anywhere; }
+  .attendance-settings #cham-cong-ve-tinh strong { overflow-wrap:anywhere; max-width:58%; }
+  .attendance-settings button:disabled { opacity:1; cursor:wait; }
+}
+@media (max-width:767px) {
+  .attendance-settings .cham-cong-links { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .attendance-settings .gps-filters, .attendance-settings .gps-groups { grid-template-columns:minmax(0,1fr); }
+  .attendance-settings .face-status-filters { flex-direction:column; align-items:stretch; }
+  .attendance-settings .face-status-search { flex:auto; }
+}
+@media (min-width:1024px) {
+  .admin-settings-page:has(.attendance-settings) { max-width:1600px; }
+}

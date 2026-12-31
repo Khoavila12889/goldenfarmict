@@ -2199,3 +2199,10 @@ Quy trình người dùng: `docs/HDSD_FaceGps.md` (cũng hiện trong app tại
 - Lịch sử vệ tinh: sửa adapter trả sai field (`check_in_at` vs UI `check_in/check_out`) làm Lịch sử trống `--:--` dù vừa chấm; `/api/web/history` trả ngay event chưa replay + mốc IN phiên mở, adapter ghép phiên IN/OUT + thống kê.
 - Chế độ vệ tinh không mờ chức năng: hiển thị đầy đủ y app, chỉ module nặng không bấm được.
 - Bundle 1.0.322 sha256 7fbcd91cf24a12a0e31bdaf39de2578e8318cdfd9086a709941391fad77c04ac, legacy-assets chép trước build, backup backups/satellite-322-20261231/, update 321→322/322→{} không loop. Chi tiết: workspace gf-satellite/README-VE-TINH.md.
+
+### OTA 1.0.326 (31/12/2026) — Chấm công và dữ liệu xác thực
+
+- Chấm công Face + GPS, Cập nhật dữ liệu xác thực và Phiếu lương cùng dùng `frontend/src/components/FaceCamera.jsx` với khung oval dọc 3:4. Khi quay, hướng dẫn từng bước và tiến trình nằm trên cùng một dòng. Sau khi kiểm tra đủ năm ảnh, nhân viên chọn **Gửi dữ liệu chờ duyệt**.
+- Quản trị viên vào **Cài đặt → Chấm công** (`/admin/settings?tab=cham-cong`) để duyệt hoặc nhập lý do không duyệt, tra theo tên, mã NV, ID, trạng thái và xem chi tiết xác thực. Backend khóa dòng yêu cầu trước khi gọi FaceCheck và chỉ xử lý khi còn chờ duyệt. Chấm công đối chiếu đúng mã đăng nhập cả với quản trị viên.
+- Bộ chọn ngày và tháng tiếng Việt, ngày hiển thị dd/mm/yyyy, giờ HH:mm. Giá trị API giữ nguyên định dạng ISO. Xem [hướng dẫn](docs/HDSD_FaceGps.md).
+- Đã triển khai local, giữ asset cũ. SHA-256 của gói OTA `e939b6ac8c74ffdd163829d5bb23d1cf86e1be909e0bbfa17d6e6cebe623ddeb`. Gói web vệ tinh nằm tại `backups/ota326-20261231-222056/gf-web-326.tgz` trên máy local. Chưa triển khai lên VPS mail vì SSH từ chối xác thực.

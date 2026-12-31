@@ -1,3 +1,4 @@
+import FaceCamera, { faceCameraOptions } from '../components/FaceCamera'
 import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { Loader, Lock, ChevronLeft, ChevronRight, Check, AlertCircle, X, Calendar, ScanFace } from 'lucide-react'
 import { driver } from 'driver.js'
@@ -459,7 +460,9 @@ export default function SalarySlip() {
 
   /* Mở phiếu lương bằng khuôn mặt song song mật khẩu (1.0.324):
      quét mặt verify 1:1 đúng mã đăng nhập ở backend/vệ tinh. */
+  const [faceReady, setFaceReady] = useState(false)
   const stopFaceCamera = () => {
+    setFaceReady(false)
     try { faceStreamRef.current?.getTracks().forEach((t) => t.stop()) } catch (_) {}
     faceStreamRef.current = null
   }
@@ -467,10 +470,11 @@ export default function SalarySlip() {
   const startFaceCamera = async () => {
     destroyTour(); setPwdError(''); setFaceMode(true)
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 960 } },
-        audio: false,
-      })
+      const stream = await navigator.mediaDevices.getUserMedia(faceCameraOptions)
+      if (!faceVideoRef.current) {
+        stream.getTracks().forEach(track => track.stop())
+        return false
+      }
       faceStreamRef.current = stream
       if (faceVideoRef.current) {
         faceVideoRef.current.srcObject = stream
@@ -519,17 +523,13 @@ export default function SalarySlip() {
             <button className="salary-pwd-close" onClick={handleClosePwd} title="Đóng">
               <X size={20} />
             </button>
-            <Lock size={80} className="salary-lock-icon" />
-            <h3 className="salary-pwd-heading">Mở Phiếu lương bằng mật khẩu hoặc khuôn mặt</h3>
+            {!faceMode && <Lock size={80} className="salary-lock-icon" />}
+            <h3 className="salary-pwd-heading">{faceMode ? 'Mở phiếu lương' : 'Mở Phiếu lương bằng mật khẩu hoặc khuôn mặt'}</h3>
             {faceMode ? (
               <div className="salary-face-box">
-                <div className="salary-face-viewport">
-                  <video ref={faceVideoRef} playsInline muted autoPlay />
-                  <div className="salary-face-oval" />
-                </div>
-                <p className="salary-face-hint">Đưa khuôn mặt vào khung rồi bấm Mở phiếu lương</p>
+                <FaceCamera videoRef={faceVideoRef} cameraOn={faceReady} busy={faceBusy} onPlaying={() => setFaceReady(true)} />
                 <div className="salary-face-actions">
-                  <button onClick={submitFaceUnlock} disabled={faceBusy} className="salary-btn salary-btn-primary">
+                  <button onClick={submitFaceUnlock} disabled={faceBusy || !faceReady} className="salary-btn salary-btn-primary">
                     <ScanFace size={18} /> {faceBusy ? 'Đang nhận diện…' : 'Mở phiếu lương'}
                   </button>
                   <button onClick={() => { stopFaceCamera(); setFaceMode(false) }} className="salary-btn">Nhập mật khẩu</button>

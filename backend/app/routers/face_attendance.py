@@ -4,7 +4,7 @@
 Luồng: nhân viên mở trang Chấm công GPS (APK Android / PWA iOS), camera
 chụp khuôn mặt SONG SONG lấy toạ độ GPS tươi tại nơi quét mặt. Backend
 GoldenFarmICT xác thực phiên, gửi ảnh sang máy nhận diện FaceCheck (AWS
-VPS, chỉ qua Tailscale, token nội bộ) để nhận diện 1:N, rồi ghi CÙNG một
+VPS, chỉ qua Tailscale, token nội bộ) để xác thực 1:1, rồi ghi CÙNG một
 thời điểm quét: bản ghi face_attendance_records kèm toạ độ nơi quét VÀ
 phiên gps_attendance (vào: mở phiên tại toạ độ quét — trong bán kính điểm
 chấm công được gán thì ghi văn phòng đó, ngoài bán kính vẫn mở phiên tại
@@ -35,7 +35,8 @@ from pydantic import BaseModel, Field
 
 from ..core.auth import verify_session
 from ..core.db import execute, fetchall, fetchone, fetchone_commit
-from .auth import _get_effective_permissions
+from sqlalchemy import text
+from ..core.session import SessionLocal
 
 log = logging.getLogger("face_attendance")
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -146,14 +147,6 @@ def _auth_user(
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ) -> dict:
     return verify_session(x_user_code, x_user_role, x_user_dept, x_user_token)
-
-
-def _require_admin_or_edit(user: dict) -> None:
-    if user.get("user_role") == "admin":
-        return
-    perms = _get_effective_permissions(user["user_code"])
-    if not (perms.get("attendance") or {}).get("can_edit"):
-        raise HTTPException(403, "Bạn không có quyền quản trị chấm công khuôn mặt")
 
 
 def _emp_info(employee_code: str, fallback_dept: str = ""):
@@ -318,6 +311,10 @@ def face_check(
     if not (-90 <= body.latitude <= 90 and -180 <= body.longitude <= 180):
         raise HTTPException(400, "Toạ độ GPS không hợp lệ")
 
+    latest = _latest_request(emp_code)
+    if latest and latest["status"] != "approved":
+        raise HTTPException(403, "Dữ liệu xác thực chưa được duyệt.")
+
     # Verify 1:1 theo ma dang nhap (khong identify 1:N): hai mau cung
     # mot khuon mat (vd 10135 + 10474) bi 1:N tu choi "hai mau qua giong"
     # du nhan vien da co mau duyet. Gui code de FaceCheck doi chieu dung
@@ -329,11 +326,8 @@ def face_check(
     identified_name = str(ident.get("name") or identified_code)
     score = ident.get("score")
 
-    # Mẫu đã đăng ký bằng mã nhân viên thật thì phải khớp người đăng nhập.
-    # Mã pilot không phải mã NV (vd KHOA) được ghi nhận kèm cờ pilot để test;
-    # admin test thay người khác cũng được ghi rõ identified_code.
     is_admin = user.get("user_role") == "admin"
-    if identified_code.isdigit() and identified_code != str(emp_code) and not is_admin:
+    if identified_code != str(emp_code):
         raise HTTPException(
             403,
             f"Khuôn mặt không khớp tài khoản đang đăng nhập ({emp_code}). Không ghi chấm công.",
@@ -632,7 +626,7 @@ def self_enroll(
              "i": json.dumps(body.images)},
         )
     except Exception:
-        raise HTTPException(409, "Mẫu của bạn đang chờ admin duyệt. Admin duyệt xong mới chấm IN/OUT được.")
+        raise HTTPException(409, "Dữ liệu đang chờ duyệt. Bạn có thể chấm công sau khi được duyệt.")
     return {"ok": True, "status": "pending", "request_id": (row or {}).get("id"),
             "message": "Đã gửi dữ liệu xác thực. Chờ admin kiểm tra duyệt, duyệt xong mới chấm IN/OUT được."}
 
@@ -714,18 +708,24 @@ def admin_approve_template(
     ensure_face_tables()
     user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
     _require_admin(user)
-    req = fetchone(
-        "SELECT * FROM face_template_requests WHERE id = :id AND status = 'pending'",
-        {"id": request_id},
-    )
-    if not req:
-        return _already_reviewed(request_id)
+    # Lock before calling FaceCheck, including across worker processes.
+    with SessionLocal() as session:
+        req = session.execute(text(
+            "SELECT * FROM face_template_requests WHERE id = :id FOR UPDATE"
+        ), {"id": request_id}).mappings().first()
+        if req and req["status"] == "pending":
+            return _approve_locked(session, req, user)
+    return _already_reviewed(request_id)
+
+
+def _approve_locked(session, req, user):
+    request_id = req["id"]
     try:
         images = json.loads(req.get("images") or "[]")
     except Exception:
         images = []
     if len(images) != 5:
-        raise HTTPException(422, "Mẫu chờ duyệt thiếu khung hình, yêu cầu nhân viên cập nhật lại")
+        raise HTTPException(422, "Dữ liệu chờ duyệt thiếu khung hình, yêu cầu nhân viên cập nhật lại")
     try:
         result = _facecheck_call(
             "/api/internal/enroll",
@@ -740,22 +740,24 @@ def admin_approve_template(
             note = ("Khung xác thực không thấy khuôn mặt rõ nên chưa duyệt được. "
                     "Cập nhật lại dữ liệu xác thực: đủ sáng, mặt trọn trong khung oval, "
                     "không bị che, quay đủ 5 góc theo hướng dẫn.")
-            execute(
+            session.execute(text(
                 "UPDATE face_template_requests SET status = 'rejected', images = '', "
                 "note = :note, reviewed_by = :by, reviewed_at = now() "
-                "WHERE id = :id AND status = 'pending'",
+                "WHERE id = :id AND status = 'pending'"),
                 {"note": note, "by": user["user_code"], "id": request_id},
             )
+            session.commit()
             log.warning("Duyệt dữ liệu %s không được (%s), đã chuyển không duyệt để lấy lại",
                         req["employee_code"], exc.detail)
             raise HTTPException(422, f"Chưa duyệt được dữ liệu xác thực {req['employee_name']} "
                                      f"({req['employee_code']}): {note}")
         raise
-    execute(
+    session.execute(text(
         "UPDATE face_template_requests SET status = 'approved', images = '', "
-        "reviewed_by = :by, reviewed_at = now() WHERE id = :id AND status = 'pending'",
+        "reviewed_by = :by, reviewed_at = now() WHERE id = :id AND status = 'pending'"),
         {"by": user["user_code"], "id": request_id},
     )
+    session.commit()
     return {"ok": True, "status": "approved",
             "employee_code": req["employee_code"],
             "message": f"Đã duyệt dữ liệu xác thực {req['employee_name']} ({req['employee_code']})",
@@ -783,12 +785,14 @@ def admin_reject_template(
         return _already_reviewed(request_id)
     if not (body.note or "").strip():
         raise HTTPException(400, "Nhập lý do không duyệt — nhân viên sẽ thấy lý do này để cập nhật lại dữ liệu xác thực.")
-    execute(
+    updated = fetchone_commit(
         "UPDATE face_template_requests SET status = 'rejected', images = '', "
         "note = :note, reviewed_by = :by, reviewed_at = now() "
-        "WHERE id = :id AND status = 'pending'",
+        "WHERE id = :id AND status = 'pending' RETURNING id",
         {"note": (body.note or "").strip(), "by": user["user_code"], "id": request_id},
     )
+    if not updated:
+        return _already_reviewed(request_id)
     return {"ok": True, "status": "rejected",
             "employee_code": req["employee_code"],
             "message": f"Đã không duyệt dữ liệu xác thực {req['employee_name']} ({req['employee_code']}), nhân viên cập nhật lại"}
@@ -802,7 +806,7 @@ def admin_templates(
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ):
     user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
-    _require_admin_or_edit(user)
+    _require_admin(user)
     return _facecheck_call("/api/internal/templates", method="GET")
 
 
@@ -815,7 +819,7 @@ def admin_enroll(
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ):
     user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
-    _require_admin_or_edit(user)
+    _require_admin(user)
     return _facecheck_call(
         "/api/internal/enroll",
         {
@@ -838,7 +842,7 @@ def admin_records(
 ):
     ensure_face_tables()
     user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
-    _require_admin_or_edit(user)
+    _require_admin(user)
     rows = fetchall(
         "SELECT * FROM face_attendance_records ORDER BY created_at DESC LIMIT :limit",
         {"limit": limit},
@@ -879,7 +883,7 @@ def admin_template_status(
         "ORDER BY employee_code, created_at DESC", {}):
         latest[str(r["employee_code"]).strip()] = r
     employees = fetchall(
-        "SELECT employee_code, full_name, department, position, status "
+        "SELECT id, employee_code, full_name, department, position, status "
         "FROM employees WHERE employee_code IS NOT NULL AND employee_code <> '' "
         "ORDER BY department, full_name", {})
     needle = (q or "").strip().lower()
@@ -902,7 +906,7 @@ def admin_template_status(
         counts[st] = counts.get(st, 0) + 1
         if want != "all" and st != want:
             continue
-        hay = f"{code} {e.get('full_name') or ''} {e.get('department') or ''}".lower()
+        hay = f"{e['id']} {code} {e.get('full_name') or ''} {e.get('department') or ''}".lower()
         if needle and needle not in hay:
             continue
         updated = (tpl or {}).get("updated_at") or (

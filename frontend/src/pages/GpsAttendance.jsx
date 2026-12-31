@@ -1,3 +1,4 @@
+import AttendanceDate, { displayDate, displayTime } from '../components/AttendanceDate'
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -597,11 +598,6 @@ function GpsAttendanceInner() {
       <button type="button" className={`gps-tab ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
         <User size={16} /><span className="gps-tab-label-full">Hồ sơ & GPS</span><span className="gps-tab-label-short">Hồ sơ</span>
       </button>
-      {isAdmin && (
-        <button type="button" className={`gps-tab gps-tab-admin ${activeTab === 'enroll' ? 'active' : ''}`} aria-label="Cài đặt xác thực — duyệt dữ liệu chờ duyệt" onClick={() => setActiveTab('enroll')}>
-          <Settings size={16} /><span className="gps-tab-label-full">Cài đặt xác thực</span><span className="gps-tab-label-short">Duyệt xác thực</span>
-        </button>
-      )}
     </nav>
   )
 
@@ -615,7 +611,7 @@ function GpsAttendanceInner() {
       )}
 
       {/* Header chỉ ở tab phụ; tab khuôn mặt/lấy mẫu đưa khung hình lên cao nhất */}
-      {activeTab !== 'face' && activeTab !== 'enroll' && (
+      {activeTab !== 'face' && (
       <div className="gps-header">
         <div>
           <h1 className="gps-title">
@@ -645,14 +641,12 @@ function GpsAttendanceInner() {
 
 
       {/* TAB KHUÔN MẶT / CÀI ĐẶT LẤY MẪU: khung hình lên cao, tabs module ngay dưới khung */}
-      {(activeTab === 'face' || activeTab === 'enroll') && (
+      {(activeTab === 'face') && (
         <FaceCheckCard
           userLocation={userLocation}
           refreshLocation={refreshLocation}
-          isAdmin={isAdmin}
           showToast={showToast}
           onDone={loadState}
-          view={activeTab === 'enroll' ? 'enroll' : 'check'}
           belowViewport={moduleTabs}
           autoCreate={autoCreateFace}
         />
@@ -801,8 +795,7 @@ function GpsAttendanceInner() {
                 <span>Số phiên</span>
               </div>
             </div>
-            <input
-              type="month"
+            <AttendanceDate monthOnly
               className="gps-month-input"
               value={historyMonth}
               onChange={(e) => setHistoryMonth(e.target.value)}
@@ -812,7 +805,7 @@ function GpsAttendanceInner() {
           {historyLoading ? (
             <div className="gps-empty">Đang tải lịch sử chấm công...</div>
           ) : historyItems.length === 0 ? (
-            <div className="gps-empty">Chưa có bản ghi chấm công GPS nào trong tháng {historyMonth}.</div>
+            <div className="gps-empty">Chưa có bản ghi chấm công GPS nào trong tháng {displayDate(historyMonth)}.</div>
           ) : (
             <div className="gps-history-list">
               {historyItems.map((it) => (

@@ -1,3 +1,4 @@
+import AttendanceDate, { displayDate, displayTime } from '../components/AttendanceDate'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, RefreshCw, Download, Upload, MapPin, UserRound, Users, Speaker, LogIn, LogOut, CalendarDays, ClipboardList, Clock3, Link2, Unlink, Pencil, Trash2, Plus, RotateCcw, Navigation } from 'lucide-react'
@@ -13,9 +14,9 @@ import './Attendance.css'
 
 const TYPE_META = {
   datlich: { label: 'Đặt lịch', cls: 'at-badge-datlich', Icon: CalendarDays },
-  checkin: { label: 'Check-in', cls: 'at-badge-checkin', Icon: LogIn },
+  checkin: { label: 'Chấm vào', cls: 'at-badge-checkin', Icon: LogIn },
   baocao: { label: 'Báo cáo', cls: 'at-badge-baocao', Icon: ClipboardList },
-  checkout: { label: 'Check-out', cls: 'at-badge-checkout', Icon: LogOut },
+  checkout: { label: 'Chấm ra', cls: 'at-badge-checkout', Icon: LogOut },
   thongbao: { label: 'Thông báo', cls: 'at-badge-thongbao', Icon: Speaker },
   vitri: { label: 'Vị trí', cls: 'at-badge-vitri', Icon: MapPin },
 }
@@ -55,9 +56,7 @@ const todayStr = () => {
 const fmtTime = value => value
   ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
   : '—'
-const fmtDateTime = value => value
-  ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
-  : '—'
+const fmtDateTime = displayTime
 const fmtDay = day => {
   if (!day) return '—'
   const [y, m, d] = String(day).split('-')
@@ -81,8 +80,8 @@ const fmtVisitTime = r => {
 }
 const eventBreakdown = r => {
   const parts = []
-  if (r.checkins > 0) parts.push(`${r.checkins} check-in`)
-  if (r.checkouts > 0) parts.push(`${r.checkouts} check-out`)
+  if (r.checkins > 0) parts.push(`${r.checkins} chấm vào`)
+  if (r.checkouts > 0) parts.push(`${r.checkouts} chấm ra`)
   if (r.vitris > 0) parts.push(`${r.vitris} vị trí`)
   return parts.join(' · ')
 }
@@ -499,7 +498,7 @@ export default function Attendance() {
             Nguồn: <strong>{SOURCE_META[source].label}</strong> — tách riêng, không trộn nguồn khác.
             {source === 'gps'
               ? ' Dữ liệu từ app chấm công GPS (phiên + ping).'
-              : ' Check-in, check-out và vị trí nhân viên gửi trong group.'}
+              : ' Chấm vào, chấm ra và vị trí nhân viên gửi trong nhóm.'}
           </p>
         </div>
         <div className="at-header-actions">
@@ -578,8 +577,8 @@ export default function Attendance() {
               ))}
             </select>
             {source !== 'gps' && (
-              <select aria-label="Group" value={groupName} onChange={resetPage(setGroupName)}>
-                <option value="">Tất cả group {SOURCE_META[source].label}</option>
+              <select aria-label="Nhóm" value={groupName} onChange={resetPage(setGroupName)}>
+                <option value="">Tất cả nhóm {SOURCE_META[source].label}</option>
                 {groups.map(g => (
                   <option key={`${g.src}-${g.group_name}`} value={g.group_name}>
                     {g.group_name} ({g.records})
@@ -587,12 +586,12 @@ export default function Attendance() {
                 ))}
               </select>
             )}
-            <label className="at-date">Từ <input type="date" lang="vi" value={dateFrom} onChange={resetPage(setDateFrom)} /></label>
-            <label className="at-date">Đến <input type="date" lang="vi" value={dateTo} onChange={resetPage(setDateTo)} /></label>
+            <label className="at-date">Từ <AttendanceDate value={dateFrom} onChange={resetPage(setDateFrom)} /></label>
+            <label className="at-date">Đến <AttendanceDate value={dateTo} onChange={resetPage(setDateTo)} /></label>
             <select aria-label="Loại sự kiện" value={eventType} onChange={resetPage(setEventType)}>
               <option value="">Tất cả loại</option>
-              <option value="checkin">Check-in</option>
-              <option value="checkout">Check-out</option>
+              <option value="checkin">Chấm vào</option>
+              <option value="checkout">Chấm ra</option>
               <option value="vitri">Vị trí</option>
             </select>
             <div className="at-search at-place-search">
@@ -882,7 +881,7 @@ export default function Attendance() {
           <div className="at-context">
             <div className="at-context-group">
               <span className={`at-src-chip ${SOURCE_META[source].cls}`}>{SOURCE_META[source].label}</span>{' '}
-              {source === 'gps' ? 'Phiên chấm công GPS' : (groupName || `Tất cả group ${SOURCE_META[source].label}`)}
+              {source === 'gps' ? 'Phiên chấm công GPS' : (groupName || `Tất cả nhóm ${SOURCE_META[source].label}`)}
             </div>
             <div className="at-context-sub">
               {fmtDayInput(dateFrom)} → {fmtDayInput(dateTo)} · {total} {view === 'summary' ? 'lượt' : 'mục'}
@@ -891,8 +890,8 @@ export default function Attendance() {
             {view === 'summary' && stats && (
               <div className="at-kpi-row">
                 <span><strong>{stats.employees}</strong> nhân viên</span>
-                <span><strong>{stats.checkins}</strong> check-in</span>
-                <span><strong>{stats.checkouts}</strong> check-out</span>
+                <span><strong>{stats.checkins}</strong> chấm vào</span>
+                <span><strong>{stats.checkouts}</strong> chấm ra</span>
                 {source === 'gps'
                   ? <span><strong>{stats.pings || 0}</strong> ping GPS</span>
                   : <span><strong>{stats.vitris}</strong> vị trí</span>}

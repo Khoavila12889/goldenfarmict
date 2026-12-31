@@ -1,3 +1,4 @@
+import AttendanceDate from '../components/AttendanceDate'
 import React, { useCallback, useEffect, useState } from 'react'
 import { Download, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import {
@@ -36,6 +37,7 @@ const fmtDay = day => {
 const fmtHM = iso => iso
   ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
   : '—'
+const statusLabel = value => value?.replace('Check-in', 'chấm vào').replace('Check-out', 'chấm ra')
 const statusCls = s => ({
   'Đủ công': 'at-wk-ok', 'Đi trễ': 'at-wk-warn', 'Về sớm': 'at-wk-warn',
   'Thiếu Check-out': 'at-wk-bad', 'Thiếu Check-in': 'at-wk-bad',
@@ -136,7 +138,7 @@ export function WorkBoard({ source, department, senderKey, dateFrom, dateTo, que
         </select>
         <select aria-label="Trạng thái công" value={status} onChange={e => setStatus(e.target.value)}>
           <option value="">Tất cả trạng thái</option>
-          {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+          {STATUS_OPTIONS.map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}
         </select>
         <button className="at-btn" onClick={doRecalc} disabled={busy === 'recalc'}>
           <RefreshCw size={14} className={busy === 'recalc' ? 'at-spin' : ''} /> Tính lại công
@@ -158,7 +160,7 @@ export function WorkBoard({ source, department, senderKey, dateFrom, dateTo, que
           <span>OT <strong>{Math.round(stats.ot_minutes / 60 * 10) / 10}g</strong></span>
           <span>Đi trễ <strong>{stats.late_count}</strong></span>
           <span>Về sớm <strong>{stats.early_count}</strong></span>
-          <span>Thiếu check-out <strong>{stats.missing_checkout}</strong></span>
+          <span>Thiếu chấm ra <strong>{stats.missing_checkout}</strong></span>
           <span>Vắng <strong>{stats.absent}</strong></span>
         </div>
       )}
@@ -199,7 +201,7 @@ export function WorkBoard({ source, department, senderKey, dateFrom, dateTo, que
                     : '—'}</td>
                   <td><strong>{r.work_units}</strong></td>
                   <td>
-                    <span className={`at-wk-status ${statusCls(r.status)}`}>{r.status}</span>
+                    <span className={`at-wk-status ${statusCls(r.status)}`}>{statusLabel(r.status)}</span>
                     {r.flags.filter(f => f !== r.status).map(f => (
                       <div key={f} className="at-sub">{f}</div>
                     ))}
@@ -292,7 +294,7 @@ function OverrideModal({ row, source, shifts, onClose, onSaved }) {
             Duyệt OT ngày này
           </label>
           <label>Lý do điều chỉnh *
-            <input value={form.reason} placeholder="VD: Quên chấm check-out, xác nhận với quản lý"
+            <input value={form.reason} placeholder="VD: Quên chấm ra, xác nhận với quản lý"
               onChange={e => setForm(f => ({ ...f, reason: e.target.value }))} />
           </label>
         </div>
@@ -590,11 +592,11 @@ export function ShiftAssignment() {
             </select>
           </label>
           <label>Hiệu lực từ
-            <input type="date" value={form.effective_from}
+            <AttendanceDate value={form.effective_from}
               onChange={e => setForm(f => ({ ...f, effective_from: e.target.value }))} />
           </label>
           <label>Hiệu lực đến
-            <input type="date" value={form.effective_to}
+            <AttendanceDate value={form.effective_to}
               onChange={e => setForm(f => ({ ...f, effective_to: e.target.value }))} />
           </label>
         </div>
@@ -657,11 +659,11 @@ export function ShiftAssignment() {
             </select>
           </label>
           <label>Từ ngày
-            <input type="date" value={rosterForm.date_from}
+            <AttendanceDate value={rosterForm.date_from}
               onChange={e => setRosterForm(f => ({ ...f, date_from: e.target.value }))} />
           </label>
           <label>Đến ngày
-            <input type="date" value={rosterForm.date_to}
+            <AttendanceDate value={rosterForm.date_to}
               onChange={e => setRosterForm(f => ({ ...f, date_to: e.target.value }))} />
           </label>
           <div>
@@ -698,8 +700,8 @@ export function ShiftAssignment() {
         </div>
         <div className="at-wk-toolbar">
           <span className="at-sub">Xem lịch:</span>
-          <input type="date" value={viewFrom} onChange={e => setViewFrom(e.target.value)} />
-          <input type="date" value={viewTo} onChange={e => setViewTo(e.target.value)} />
+          <AttendanceDate value={viewFrom} onChange={e => setViewFrom(e.target.value)} />
+          <AttendanceDate value={viewTo} onChange={e => setViewTo(e.target.value)} />
           <span className="at-sub">{roster.length} lượt ca</span>
         </div>
         {roster.length > 0 && (
@@ -876,8 +878,8 @@ export function AttendanceSettings() {
               onChange={e => setShiftForm(f => ({ ...f, deduct_break: e.target.checked }))} />
             Trừ giờ nghỉ vào giờ làm
           </label>
-          {sf('early_checkin_minutes', 'Check-in sớm tối đa (phút)', 'number')}
-          {sf('late_checkout_minutes', 'Check-out muộn tối đa (phút)', 'number')}
+          {sf('early_checkin_minutes', 'Chấm vào sớm tối đa (phút)', 'number')}
+          {sf('late_checkout_minutes', 'Chấm ra muộn tối đa (phút)', 'number')}
           {sf('standard_hours', 'Giờ chuẩn 1 công', 'number', { step: '0.5' })}
           {sf('late_grace_minutes', 'Dung sai đi trễ (phút)', 'number')}
           {sf('early_grace_minutes', 'Dung sai về sớm (phút)', 'number')}
@@ -940,7 +942,7 @@ export function AttendanceSettings() {
           {weekdayPicker('half_days_factory', 'Xưởng làm nửa ngày')}
           <label>Nguyên tắc ghép sự kiện
             <select value={settings.pairing} onChange={e => set('pairing', e.target.value)}>
-              <option value="first_last">First Check-in / Last Check-out</option>
+              <option value="first_last">Lần vào đầu / lần ra cuối</option>
             </select>
           </label>
           <label className="at-wk-check">
@@ -949,7 +951,7 @@ export function AttendanceSettings() {
             Bắt buộc vị trí thuộc Địa điểm chuẩn mới tính công
           </label>
         </div>
-        <p className="at-sub">Thiếu check-in/check-out luôn gắn trạng thái cảnh báo “Thiếu Check-in/Check-out”, không tự tính 0 giờ im lặng.</p>
+        <p className="at-sub">Hệ thống cảnh báo khi thiếu lượt chấm vào hoặc ra.</p>
         <button className="at-btn at-btn-primary" onClick={saveSettings}>
           Lưu cài đặt OT & lịch làm việc
         </button>
@@ -959,7 +961,7 @@ export function AttendanceSettings() {
         <h3>Ngày nghỉ lễ công ty</h3>
         <div className="at-wk-form at-wk-form-grid">
           <label>Ngày lễ
-            <input type="date" value={holidayForm.holiday_date}
+            <AttendanceDate value={holidayForm.holiday_date}
               onChange={e => setHolidayForm(f => ({ ...f, holiday_date: e.target.value }))} />
           </label>
           <label>Tên ngày lễ

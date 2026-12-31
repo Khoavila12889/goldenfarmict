@@ -960,11 +960,6 @@
 @media (max-width: 767px) {
   .face-card.is-self-enroll-open .face-body { gap: 9px; }
   .face-card.is-self-enroll-open .face-side { gap: 9px; }
-  .face-card.is-self-enroll-open .face-viewport {
-    aspect-ratio: auto;
-    height: min(32dvh, 280px);
-    max-height: 280px;
-  }
   .face-self-enroll { padding-bottom: 82px; }
   .face-self-enroll .face-guide-actions .face-upload-btn { flex: 1 1 100%; }
   .face-sticky-actions {
@@ -1084,11 +1079,37 @@
 @media (max-width: 767px) {
   .face-guide-overlay { top: 8px; padding: 7px 12px; max-width: calc(100% - 16px); }
   .face-guide-overlay-text { font-size: 14px; }
-  .face-card.is-self-enroll-open .face-viewport { height: min(38dvh, 320px); max-height: 320px; }
   .face-self-enroll { padding-bottom: 132px; }
   .face-sticky-actions { grid-template-columns: 1fr 1fr; }
   .face-sticky-actions .face-video-btn,
   .face-sticky-actions .face-enroll-btn,
   .face-sticky-actions .face-upload-btn,
   .face-sticky-actions .face-later-btn { min-height: 52px; font-size: 14.5px; }
+}
+
+@media (max-width: 767px), (min-width: 768px) {
+  .face-viewport.gf-camera {
+    --face-primary: #0a5b35;
+    --face-primary-dark: #084729;
+    --face-accent: #7ed957;
+    width: min(100%, calc(100vw - 70px), 352px, 48vh);
+    width: min(100%, calc(100vw - 70px), 352px, 48dvh);
+    aspect-ratio: 4 / 4.6;
+    min-height: 0;
+    max-height: none;
+    align-self: start;
+    justify-self: center;
+    margin-inline: auto;
+  }
+  .gf-camera .face-guide-overlay.is-recording .face-guide-overlay-text::before { content:none; }
+  .gf-camera .face-guide-overlay.is-recording .face-guide-overlay-text { font-size:12px; }
+  .gf-camera .face-guide-overlay svg { flex:none; color:white; }
+  .face-card :is(button:disabled,.face-upload-btn.is-disabled) { opacity:1; cursor:wait; }
+  .gf-camera .face-oval { height: 70%; width: auto; aspect-ratio: 3 / 4; }
+  .gf-camera .face-guide-overlay { top: auto; bottom: 2%; gap: 5px; padding: 6px 8px; box-sizing: border-box; }
+  .gf-camera.is-scanning .face-guide-overlay { top: 2%; bottom: auto; }
+  .gf-camera .face-guide-overlay-text { font-size: clamp(12px, 3.6vw, 14px); }
+  .gf-camera .face-guide-dots { gap: 3px; }
+  .gf-camera .face-guide-dots > span { width: 6px; height: 6px; }
+  .face-self-enroll .face-sticky-actions > button:first-child { grid-column: 1 / -1; }
 }

@@ -1,3 +1,4 @@
+import AttendanceDate, { displayDate, displayTime } from '../components/AttendanceDate'
 import React, { useState, useEffect, useCallback } from 'react'
 import {
   Building2,
@@ -18,20 +19,7 @@ import {
   syncGpsFirebaseAll,
 } from '../services/api'
 
-function fmtDateTime(iso) {
-  if (!iso) return '—'
-  try {
-    return new Date(iso).toLocaleString('vi-VN', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  } catch {
-    return iso
-  }
-}
+const fmtDateTime = displayTime
 
 export default function GpsAdminPanel() {
   const [subTab, setSubTab] = useState('offices') // offices | pings | firebase
@@ -45,7 +33,7 @@ export default function GpsAdminPanel() {
   const [loadingOffices, setLoadingOffices] = useState(false)
   const [savingEmp, setSavingEmp] = useState(null)
 
-  // 2. GPS Pings
+  // 2. vị trí GPS
   const [pingEmp, setPingEmp] = useState('')
   const [pingDate, setPingDate] = useState('')
   const [pings, setPings] = useState([])
@@ -81,7 +69,7 @@ export default function GpsAdminPanel() {
       })
       setPings(res.data?.items || [])
     } catch (e) {
-      setErr(e?.response?.data?.detail || 'Không thể tải nhật ký GPS Pings')
+      setErr(e?.response?.data?.detail || 'Không thể tải nhật ký vị trí GPS')
     } finally {
       setLoadingPings(false)
     }
@@ -143,7 +131,7 @@ export default function GpsAdminPanel() {
       const res = await syncGpsFirebaseAll()
       const s = res.data?.synced || {}
       setMsg(
-        `Đã đồng bộ lên Firebase Firestore: ${s.offices || 0} văn phòng, ${s.attendance || 0} phiên chấm công, ${s.pings || 0} GPS pings, ${s.notifications || 0} thông báo.`
+        `Đã đồng bộ lên Firebase Firestore: ${s.offices || 0} văn phòng, ${s.attendance || 0} phiên chấm công, ${s.pings || 0} vị trí GPS, ${s.notifications || 0} thông báo.`
       )
       await loadFirebase()
     } catch (e) {
@@ -168,7 +156,7 @@ export default function GpsAdminPanel() {
           className={`at-btn ${subTab === 'pings' ? 'at-btn-primary' : ''}`}
           onClick={() => setSubTab('pings')}
         >
-          <Radio size={15} /> Nhật ký GPS Ping (15p)
+          <Radio size={15} /> Nhật ký vị trí GPS
         </button>
         <button
           type="button"
@@ -303,7 +291,7 @@ export default function GpsAdminPanel() {
               />
             </div>
             <label className="at-date">
-              Ngày <input type="date" value={pingDate} onChange={(e) => setPingDate(e.target.value)} />
+              Ngày <AttendanceDate value={pingDate} onChange={(e) => setPingDate(e.target.value)} />
             </label>
             <button type="button" className="at-btn" onClick={loadPings}>
               <RefreshCw size={14} /> Tải lại
@@ -311,9 +299,9 @@ export default function GpsAdminPanel() {
           </div>
 
           {loadingPings ? (
-            <div className="at-empty">Đang tải GPS Pings...</div>
+            <div className="at-empty">Đang tải vị trí GPS...</div>
           ) : pings.length === 0 ? (
-            <div className="at-empty">Chưa có bản ghi GPS Ping nào.</div>
+            <div className="at-empty">Chưa có bản ghi vị trí GPS nào.</div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table className="at-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -407,7 +395,7 @@ export default function GpsAdminPanel() {
                 <strong>{fbStatus.unsynced?.attendance ?? 0}</strong>
               </div>
               <div style={{ padding: 12, borderRadius: 10, background: '#f8fafc' }}>
-                <div style={{ fontSize: 12, color: '#64748b' }}>GPS Pings chờ đồng bộ</div>
+                <div style={{ fontSize: 12, color: '#64748b' }}>vị trí GPS chờ đồng bộ</div>
                 <strong>{fbStatus.unsynced?.pings ?? 0}</strong>
               </div>
               <div style={{ padding: 12, borderRadius: 10, background: '#f8fafc' }}>
