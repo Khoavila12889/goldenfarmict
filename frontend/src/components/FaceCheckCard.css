@@ -1211,8 +1211,10 @@
        den): lo cu 52%x38% o 38% lo nen modal toi phia sau thanh mang
        den xau quanh tieu de/thang khi mo phieu luong. Lo moi nho, thap
        dung oval, phan con lai phu mau kin; mat/oval van ro. */
-    -webkit-mask-image: radial-gradient(ellipse 118px 152px at 50% 44%, transparent 66%, #000 94%);
-    mask-image: radial-gradient(ellipse 118px 152px at 50% 44%, transparent 66%, #000 94%);
+    /* 1.0.339: bien --flash-* do FaceCamera do tu oval that; fallback
+       lon hon oval thuong de mat khong bi phu mau truoc khi do xong. */
+    -webkit-mask-image: radial-gradient(ellipse var(--flash-rx, 170px) var(--flash-ry, 225px) at var(--flash-cx, 50%) var(--flash-cy, 44%), transparent 92%, #000 100%);
+    mask-image: radial-gradient(ellipse var(--flash-rx, 170px) var(--flash-ry, 225px) at var(--flash-cx, 50%) var(--flash-cy, 44%), transparent 92%, #000 100%);
     transition: opacity 90ms ease, background-color 90ms cubic-bezier(.4, 0, .2, 1);
   }
   /* Gradient trung tinh (khong doi sac mau quet): sang mem phia tren,

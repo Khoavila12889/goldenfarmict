@@ -331,6 +331,28 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
   const previewRef = useRef(null)
   usePreview(videoRef, previewRef, cameraOn, fill)
   const ovalRef = useRef(null)
+  const flashRef = useRef(null)
+  // Lo trong suot overlay khop dung oval that (1.0.339): lo co dinh
+  // 118x152px cua 1.0.338 nho hon oval tren Xiaomi nen lop mau phu
+  // len mat, mat bi cat/mo ("Bi mat luon hinh" 16:14). Do rect oval
+  // that, dat bien CSS de mask trong suot dung vung mat moi man hinh/
+  // modal, phan con lai phu mau kin khong lo mang den.
+  useEffect(() => {
+    if (!fill) return
+    const place = () => {
+      const o = ovalRef.current?.getBoundingClientRect()
+      const el = flashRef.current
+      if (!o || !el || !o.width) return
+      el.style.setProperty('--flash-cx', `${o.left + o.width / 2}px`)
+      el.style.setProperty('--flash-cy', `${o.top + o.height / 2}px`)
+      el.style.setProperty('--flash-rx', `${o.width / 2 + 14}px`)
+      el.style.setProperty('--flash-ry', `${o.height / 2 + 14}px`)
+    }
+    place()
+    const raf = requestAnimationFrame(place)
+    window.addEventListener('resize', place)
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', place) }
+  }, [fill, scanStage])
   const guide = useFaceGuide(videoRef, ovalRef, cameraOn)
   const correction = cameraOn && guide !== neutral && guide !== ready
   const enrolling = Boolean(creatingTemplate && recording)
@@ -355,7 +377,7 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
           preview/oval; chỉ là đèn màn hình, khung gửi vẫn từ video
           640x480 contain không crop/zoom. Một UI chung chấm công/lương. */}
       {fill && (
-        <div className="face-flash-overlay" data-light={scanStage || undefined} aria-hidden="true" />
+        <div ref={flashRef} className="face-flash-overlay" data-light={scanStage || undefined} aria-hidden="true" />
       )}
       <div data-light={fill && scanStage || undefined} className={`face-viewport gf-camera ${fill ? "is-fill" : ""} ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
         <video ref={videoRef} autoPlay onPlaying={onPlaying} playsInline muted className={cameraOn ? 'is-on' : ''} />

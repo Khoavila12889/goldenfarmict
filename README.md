@@ -2271,3 +2271,9 @@ Chọn **Mở bằng khuôn mặt**, đưa mặt vào khung và bấm **Mở phi
 - Anh gửi ảnh 16:08 mở phiếu lương quét màu đỏ: phía trên quanh tháng/tiêu đề lộ **mảng đen xấu**, anh chốt **“Không phải logo. Mảng đen xấu”** rồi **“Xoá”**.
 - Nguyên nhân: lỗ trong suốt của overlay quét màu (ellipse 52%×38% ở 38%) quá rộng/cao, lộ nền modal tối phía sau thành mảng đen; gradient trung tính còn stop tối `rgba(15,23,42,…)` nhuộm thêm.
 - Fix 1.0.338 chỉ giao diện: lỗ trong suốt thu đúng quanh oval (118×152px ở 50%/44%, feather mềm), phần còn lại phủ màu kín; bỏ mọi stop tối trong gradient, chỉ giữ sáng mềm trung tính. Anh chốt thêm **“Chấm công quét xoá không cần logo”**: gỡ hẳn logo khỏi màn quét xác thực; anh chốt **“Logic đi màu và face thôi”** — màn quét chỉ màu + khuôn mặt (oval), pill trạng thái/nút chính giữ tối thiểu để rõ trạng thái. **Không đổi** màu lõi `#ff5a4e`/`#2fd35f`/`#3d8bff`, timing 150ms + 3×230ms ≈ 0,84s, 4 khung `flash1:RGB`, ngưỡng FaceCheck, camera 640×480 `contain`, oval 3:4 hay logic chấm công/mở phiếu lương.
+
+### OTA 1.0.339 (02/01/2027) — Preview khuôn mặt rõ trong oval khi quét màu
+
+- Anh gửi ảnh 16:14 quét đỏ OTA 1.0.338: mặt bị cắt/mờ dưới oval, anh chốt **“Bị mất luôn hình”**.
+- Nguyên nhân: lỗ trong suốt cố định 118×152px của 1.0.338 nhỏ hơn oval thật trên Xiaomi, lớp màu phủ lên mặt.
+- Fix 1.0.339 chỉ giao diện: `FaceCamera` đo rect oval thật, đặt biến CSS `--flash-cx/cy/rx/ry` để lỗ trong suốt khớp đúng oval mọi màn hình/modal, mặt rõ, phần còn lại phủ màu kín không lộ mảng đen, không logo — màn quét chỉ màu + face. **Không đổi** màu lõi, timing ~0,84s, 4 khung `flash1:RGB`, ngưỡng FaceCheck, camera 640×480 `contain`, oval 3:4, logic chấm công/mở phiếu lương; quét đạt popup thành công giữ nguyên.
