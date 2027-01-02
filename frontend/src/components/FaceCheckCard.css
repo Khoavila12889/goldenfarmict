@@ -1184,3 +1184,30 @@
     border-color: transparent;
   }
 }
+
+/* Quét màu toàn màn hình quanh oval (OTA 1.0.335): overlay fixed do
+   FaceCamera render, lỗ trong suốt ở giữa để thấy mặt/oval, phần còn
+   lại của màn hình là đèn màu phản xạ lên da. Chuyển màu/opacity mượt
+   70ms, màu bão hoà vừa đủ phản xạ ngoài nắng, không chói gắt vì vùng
+   mặt không bị phủ. Camera/viewport giữ nguyên 640x480 contain. */
+@media (max-width:767px), (min-width:768px) {
+  .face-flash-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    pointer-events: none;
+    opacity: 0;
+    background-color: #ffffff;
+    -webkit-mask-image: radial-gradient(ellipse 52% 42% at 50% 40%, transparent 55%, #000 78%);
+    mask-image: radial-gradient(ellipse 52% 42% at 50% 40%, transparent 55%, #000 78%);
+    transition: opacity 70ms ease, background-color 70ms cubic-bezier(.22,.61,.36,1);
+  }
+  .face-flash-overlay[data-light] { opacity: 1; }
+  .face-flash-overlay[data-light="base"] { background-color: #ffffff; }
+  .face-flash-overlay[data-light="R"] { background-color: #ff5a4e; }
+  .face-flash-overlay[data-light="G"] { background-color: #2fd35f; }
+  .face-flash-overlay[data-light="B"] { background-color: #3d8bff; }
+}
+@media (prefers-reduced-motion: reduce) and (min-width: 1px) {
+  .face-flash-overlay { transition: none; }
+}

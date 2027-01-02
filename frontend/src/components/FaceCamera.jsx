@@ -283,7 +283,7 @@ export function usePassiveCapture(videoRef) {
         setScanStage(stage)
         // Let the screen colour settle on skin before capturing. Short
         // enough to feel instant, long enough for exposure/reflection.
-        await wait(stage === 'base' ? 180 : 260)
+        await wait(stage === 'base' ? 150 : 230)
         let image = ''
         for (let attempt = 0; attempt < 4; attempt++) {
           if (videoRef.current !== video || video.srcObject !== stream ||
@@ -345,6 +345,16 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
   }
   const Direction = [ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown][enrollStep]
   return (
+    <>
+      {/* Quét màu phủ sáng TOÀN màn hình quanh oval (1.0.335): trước đây
+          ánh sáng chỉ trong box camera 304px (overflow hidden cắt
+          box-shadow 100vmax) nên ngoài nắng phản xạ yếu, mặt thật rớt
+          cổng flash. Overlay fixed, lỗ trong suốt quanh mặt để vẫn thấy
+          preview/oval; chỉ là đèn màn hình, khung gửi vẫn từ video
+          640x480 contain không crop/zoom. Một UI chung chấm công/lương. */}
+      {fill && (
+        <div className="face-flash-overlay" data-light={scanStage || undefined} aria-hidden="true" />
+      )}
       <div data-light={fill && scanStage || undefined} className={`face-viewport gf-camera ${fill ? "is-fill" : ""} ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
         <video ref={videoRef} autoPlay onPlaying={onPlaying} playsInline muted className={cameraOn ? 'is-on' : ''} />
         <canvas ref={previewRef} aria-hidden="true" />
@@ -376,6 +386,6 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
             </span>}
           </div>
       </div>
-
+    </>
   )
 }
