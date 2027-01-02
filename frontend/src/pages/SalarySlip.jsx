@@ -1,4 +1,4 @@
-import FaceCamera, { faceCameraOptions } from '../components/FaceCamera'
+import FaceCamera, { faceCameraOptions, useFaceChallenge } from '../components/FaceCamera'
 import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { Loader, Lock, ChevronLeft, ChevronRight, Check, AlertCircle, X, Calendar, ScanFace } from 'lucide-react'
 import { driver } from 'driver.js'
@@ -29,6 +29,7 @@ export default function SalarySlip() {
   const [faceMode, setFaceMode] = useState(false)
   const [faceBusy, setFaceBusy] = useState(false)
   const faceVideoRef = useRef(null)
+  const { motion, capture } = useFaceChallenge(faceVideoRef)
   const faceStreamRef = useRef(null)
   const [pwdError, setPwdError] = useState('')
   const [pdfMsg, setPdfMsg] = useState(null)
@@ -490,12 +491,14 @@ export default function SalarySlip() {
     if (!video || !video.videoWidth) { setPwdError('Camera chưa sẵn sàng, thử lại.'); return }
     setFaceBusy(true); setPwdError('')
     try {
-      const canvas = document.createElement('canvas')
-      canvas.width = video.videoWidth; canvas.height = video.videoHeight
-      canvas.getContext('2d').drawImage(video, 0, 0)
-      const image = canvas.toDataURL('image/jpeg', 0.88).split(',')[1]
+      const proof = await capture()
+      if (!proof) { setPwdError('Chưa lấy được khung hình. Thử lại.'); return }
+      await fetchSalarySlip(selectedMonth, '', proof)
       stopFaceCamera(); setFaceMode(false)
-      await fetchSalarySlip(selectedMonth, '', image)
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      setPwdError(typeof detail === 'string' && err.response.status !== 401
+        ? detail : 'Chưa xác thực được khuôn mặt. Vui lòng thử lại.')
     } finally { setFaceBusy(false) }
   }
 
@@ -520,19 +523,19 @@ export default function SalarySlip() {
       {!isLoading && needPassword && (
         <div className="salary-pwd-overlay">
           <div className="salary-pwd-modal">
-            <button className="salary-pwd-close" onClick={handleClosePwd} title="Đóng">
+            <button disabled={faceBusy} className="salary-pwd-close" onClick={handleClosePwd} title="Đóng">
               <X size={20} />
             </button>
             {!faceMode && <Lock size={80} className="salary-lock-icon" />}
             <h3 className="salary-pwd-heading">{faceMode ? 'Mở phiếu lương' : 'Mở Phiếu lương bằng mật khẩu hoặc khuôn mặt'}</h3>
             {faceMode ? (
               <div className="salary-face-box">
-                <FaceCamera videoRef={faceVideoRef} cameraOn={faceReady} busy={faceBusy} onPlaying={() => setFaceReady(true)} />
+                <FaceCamera motion={motion} videoRef={faceVideoRef} cameraOn={faceReady} busy={faceBusy} onPlaying={() => setFaceReady(true)} />
                 <div className="salary-face-actions">
                   <button onClick={submitFaceUnlock} disabled={faceBusy || !faceReady} className="salary-btn salary-btn-primary">
                     <ScanFace size={18} /> {faceBusy ? 'Đang nhận diện…' : 'Mở phiếu lương'}
                   </button>
-                  <button onClick={() => { stopFaceCamera(); setFaceMode(false) }} className="salary-btn">Nhập mật khẩu</button>
+                  <button disabled={faceBusy} onClick={() => { stopFaceCamera(); setFaceMode(false) }} className="salary-btn">Nhập mật khẩu</button>
                 </div>
               </div>
             ) : (

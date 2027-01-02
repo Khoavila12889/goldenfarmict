@@ -18,10 +18,10 @@ export default function useSalarySlip() {
   const [uploadDate, setUploadDate] = useState('')
   const [paymentDate, setPaymentDate] = useState('')
 
-  const fetchSalarySlip = useCallback(async (month, password, faceImage = '') => {
-    setIsLoading(true)
+  const fetchSalarySlip = useCallback(async (month, password, proof = null) => {
+    if (!proof) setIsLoading(true)
     setError(null)
-    setNeedPassword(false)
+    if (!proof) setNeedPassword(false)
     setSalaryData(null)
     setPdfEnabled(false)
     setUploadDate('')
@@ -35,18 +35,20 @@ export default function useSalarySlip() {
       const res = await api.post('/salary/verify-and-view', {
         employee_code: userCode,
         month,
-        face_image: faceImage || '',
+        ...proof,
         password: password || '',
         token,
         role
       })
       if (res.data.status === 'success') {
+        setNeedPassword(false)
         setSalaryData(res.data.data)
         setPdfEnabled(res.data.pdf_enabled === true)
         setUploadDate(res.data.upload_date || '')
         setPaymentDate(res.data.payment_date || '')
       }
     } catch (err) {
+      if (proof) throw err
       if (err.response?.status === 401) {
         setNeedPassword(true)
         setError('Nhập mật khẩu phiếu lương')

@@ -137,19 +137,64 @@ function useFaceGuide(videoRef, ovalRef, cameraOn) {
   return guide
 }
 
-export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying, busy, success,
+// Preview is mirrored by CSS only. Send the original sensor orientation.
+export function useFaceChallenge(videoRef) {
+  const [motion, setMotion] = useState('')
+  const active = useRef(false)
+  const capture = async () => {
+    if (active.current) return null
+    active.current = true
+    const video = videoRef.current
+    const stream = video?.srcObject
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+    try {
+      if (!video || !stream) return null
+      setMotion('front')
+      await wait(200)
+      for (let i = 0; video.readyState < 2 && i < 10; i++) await wait(50)
+      const canvas = document.createElement('canvas')
+      const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+      canvas.width = Math.round(video.videoWidth * scale)
+      canvas.height = Math.round(video.videoHeight * scale)
+      const ctx = canvas.getContext('2d')
+      const images = []
+      const start = performance.now()
+      const challenge = crypto.getRandomValues(new Uint8Array(1))[0] & 1 ? 'left' : 'right'
+      for (const offset of [0, 400, 800, 1200]) {
+        if (offset) await wait(Math.max(0, start + offset - performance.now()))
+        if (videoRef.current !== video || video.srcObject !== stream ||
+            video.paused || video.readyState < 2 || document.hidden ||
+            !canvas.width || !canvas.height || performance.now() - start > 1500) return null
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+        images.push(canvas.toDataURL('image/jpeg', 0.88).split(',')[1])
+        if (!offset) setMotion(challenge)
+      }
+      return { images, challenge }
+    } finally {
+      active.current = false
+      setMotion('')
+    }
+  }
+  return { motion, capture }
+}
+
+export default function FaceCamera({ motion, videoRef, viewportRef, cameraOn, onPlaying, busy, success,
   creatingTemplate, recording, enrollStep, enrollPhase, enrollImages = [],
   guideOverlayText }) {
   const ovalRef = useRef(null)
   const guide = useFaceGuide(videoRef, ovalRef, cameraOn)
   const correction = cameraOn && guide !== neutral && guide !== ready
   const showStep = recording && !correction
-  const message = recording
+  const message = motion === 'left' ? 'Quay mặt sang trái'
+    : motion === 'right' ? 'Quay mặt sang phải'
+    : motion === 'front' ? 'Nhìn thẳng vào khung'
+    : recording
     ? (correction ? guide : guideOverlayText || neutral)
     : busy === 'record' || enrollImages.length === 5
       ? guideOverlayText
       : cameraOn ? guide : neutral
-  const Direction = [ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown][enrollStep]
+  const Direction = motion === 'left' ? ArrowLeft : motion === 'right' ? ArrowRight
+    : motion ? ScanFace : [ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown][enrollStep]
   return (
       <div className={`face-viewport gf-camera ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
         <video ref={videoRef} autoPlay onPlaying={onPlaying} playsInline muted className={cameraOn ? 'is-on' : ''} />
@@ -168,8 +213,8 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
             {cameraOn ? 'Camera sẵn sàng' : 'Camera đang tắt'}
           </span>
         )}
-          <div className={`face-guide-overlay ${recording ? 'is-recording' : ''} ${enrollPhase ? `is-${enrollPhase}` : ''}`} role="status" aria-live="polite">
-            {showStep && Direction && <Direction size={16} aria-hidden="true" />}
+          <div className={`face-guide-overlay ${recording ? 'is-recording' : ''} ${enrollPhase ? `is-${enrollPhase}` : ''}`} style={motion ? { top: '68%', bottom: 'auto' } : undefined} role="status" aria-live="polite">
+            {(motion || showStep) && Direction && <Direction size={16} aria-hidden="true" />}
             <span className="face-guide-overlay-text">{message}</span>
             {recording && <span className="face-guide-dots" aria-hidden="true">
               {ENROLL_STEPS.map((step, i) => (

@@ -14,7 +14,7 @@ phiên đang mở kèm toạ độ nơi quét). VÀO/RA tự động theo phiên
 
 Ảnh khuôn mặt không lưu trên server này; chỉ lưu mã/tên nhận diện, điểm
 khớp, toạ độ và thời gian. Mẫu khuôn mặt nằm ở FaceCheck (mã hoá).
-Liveness chưa kiểm chứng (pilot) — bản ghi đánh dấu source='face+gps'.
+FaceCheck kiểm tra chuyển động trên bốn khung — bản ghi đánh dấu source='face+gps'.
 """
 
 from __future__ import annotations
@@ -228,9 +228,23 @@ def _facecheck_call(path: str, payload: Optional[dict] = None, method: str = "PO
         raise HTTPException(502, "Không kết nối được máy nhận diện khuôn mặt. Thử lại sau ít phút.")
 
 
+def _identify_motion(code: str, images: List[str], challenge: str) -> dict:
+    if (challenge not in ("left", "right") or len(images) != 4
+            or any(not 100 <= len(frame) <= 900000 for frame in images)
+            or len(set(images)) != 4):
+        raise HTTPException(422, "Chưa thấy chuyển động thật. Quay mặt theo hướng dẫn rồi thử lại.")
+    result = _facecheck_call("/api/internal/identify", {
+        "code": str(code), "images": images, "challenge": challenge,
+    })
+    if result.get("ok") is False or result.get("live") is not True:
+        raise HTTPException(422, "Chưa thấy chuyển động thật. Quay mặt theo hướng dẫn rồi thử lại.")
+    return result
+
+
 class FaceCheckBody(BaseModel):
     action: str = Field(default="auto")  # auto | in | out
-    image: str = Field(..., min_length=100, max_length=900000)
+    images: List[str] = Field(default_factory=list, max_length=4)
+    challenge: str = ""
     latitude: float
     longitude: float
     accuracy: Optional[float] = None
@@ -319,9 +333,7 @@ def face_check(
     # mot khuon mat (vd 10135 + 10474) bi 1:N tu choi "hai mau qua giong"
     # du nhan vien da co mau duyet. Gui code de FaceCheck doi chieu dung
     # mau cua nguoi dang dang nhap, giong duong ve tinh.
-    ident = _facecheck_call(
-        "/api/internal/identify", {"image": body.image, "code": str(emp_code)}
-    )
+    ident = _identify_motion(emp_code, body.images, body.challenge)
     identified_code = str(ident.get("code") or "")
     identified_name = str(ident.get("name") or identified_code)
     score = ident.get("score")

@@ -5,7 +5,7 @@ import {
   getMyFaceTemplate,
   selfEnrollFace,
 } from '../services/api'
-import FaceCamera, { faceCameraOptions, ENROLL_STEPS } from './FaceCamera'
+import FaceCamera, { faceCameraOptions, useFaceChallenge, ENROLL_STEPS } from './FaceCamera'
 
 function fmtTime(iso) {
   if (!iso) return '--:--:--'
@@ -85,6 +85,7 @@ function frameMotion(a, b) {
 // trong tab Cài đặt xác thực của module.
 export default function FaceCheckCard({ userLocation, refreshLocation, onDone, showToast, belowViewport = null, autoCreate = false }) {
   const videoRef = useRef(null)
+  const { motion, capture } = useFaceChallenge(videoRef)
   const viewportRef = useRef(null)
   const streamRef = useRef(null)
   const [cameraOn, setCameraOn] = useState(false)
@@ -194,11 +195,6 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
     return canvas
   }
-  const captureFrame = () => {
-    const canvas = captureCanvas()
-    return canvas ? canvas.toDataURL('image/jpeg', 0.88).split(',')[1] : null
-  }
-
   // Một nút duy nhất, SONG SONG: bấm là lấy fix GPS tươi (maximumAge 0)
   // tại nơi quét mặt đồng thời chụp khung mặt; không dùng toạ độ cũ.
   // Backend ghi mặt + mở/đóng phiên GPS cùng thời điểm, cùng toạ độ quét.
@@ -210,7 +206,18 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
     onDone?.()
   }
 
+  const checking = useRef(false)
   const handleCheck = async () => {
+    if (checking.current) return
+    checking.current = true
+    try {
+      await runCheck()
+    } finally {
+      checking.current = false
+    }
+  }
+
+  const runCheck = async () => {
     let st = templateStatus
     let has = hasTemplate
     try {
@@ -244,20 +251,15 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
         : refreshLocation
           ? refreshLocation({ timeout: 15000, maximumAge: 0 })
           : Promise.resolve(null)
-      // Chụp ngay, bỏ delay cố định; camera vừa mở chưa có khung mới chờ.
-      let image = captureFrame()
-      for (let i = 0; !image && i < 14; i += 1) {
-        await new Promise((r) => setTimeout(r, 50))
-        image = captureFrame()
-      }
+      const position = gpsPromise.catch(() => null)
+      const proof = await capture()
       const capturedAt = new Date()
-      if (!image) {
-        gpsPromise.catch(() => {})
+      if (!proof) {
         setStatus('Chưa lấy được khung hình. Nhìn vào khung rồi bấm lại.')
         setStatusErr(true)
         return
       }
-      const pos = await gpsPromise.catch(() => null)
+      const pos = await position
       if (!pos) {
         setStatus('Chưa lấy được toạ độ GPS tại nơi quét. Bật GPS, chờ tín hiệu rồi quét lại — không chấm bằng toạ độ cũ.')
         setStatusErr(true)
@@ -271,7 +273,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
       }
       const res = await faceAttendanceCheck({
         action: 'auto',
-        image,
+        ...proof,
         latitude: pos.latitude,
         longitude: pos.longitude,
         accuracy: pos.accuracy ?? null,
@@ -297,7 +299,8 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
         onDone?.()
       }
     } catch (err) {
-      const msg = err?.response?.data?.detail || 'Không chấm được khuôn mặt. Thử lại.'
+      const detail = err?.response?.data?.detail
+      const msg = typeof detail === 'string' ? detail : 'Không chấm được khuôn mặt. Thử lại.'
       setStatus(msg)
       setStatusErr(true)
       showToast?.(msg, 'error')
@@ -512,7 +515,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
   return (
     <section className={`face-card ${selfEnrollOpen ? 'is-self-enroll-open' : ''}`} aria-label="Chấm công">
       <div className="face-body">
-      <FaceCamera {...{ videoRef, viewportRef, cameraOn, busy, success, creatingTemplate,
+      <FaceCamera {...{ motion, videoRef, viewportRef, cameraOn, busy, success, creatingTemplate,
         recording, enrollStep, enrollPhase, enrollImages, guideOverlayText }} />
       <div className="face-side">
       {!selfEnrollOpen && <>

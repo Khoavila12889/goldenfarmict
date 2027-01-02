@@ -4,7 +4,7 @@ Cho phép employee xem phiếu lương dạng JSON, tải PDF.
 """
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pathlib import Path
 import json
 import logging
@@ -33,7 +33,8 @@ class ViewSalaryReq(BaseModel):
     password: str = ""
     token: str = ""
     role: str = ""
-    face_image: str = ""
+    images: list[str] = Field(default_factory=list, max_length=4)
+    challenge: str = ""
 
 
 def _check_pdf_permission(employee_code: str) -> bool:
@@ -45,19 +46,13 @@ def _check_pdf_permission(employee_code: str) -> bool:
 
 
 
-def _face_unlock_ok(employee_code: str, face_image: str) -> bool:
-    """Mở phiếu lương bằng khuôn mặt song song mật khẩu (1.0.324):
-    verify 1:1 đúng mã đăng nhập, không identify 1:N."""
-    if not face_image or len(face_image) < 100:
+def _face_unlock_ok(req: ViewSalaryReq) -> bool:
+    if not req.images and not req.challenge:
         return False
-    try:
-        from .face_attendance import _facecheck_call
-        ident = _facecheck_call(
-            "/api/internal/identify",
-            {"image": face_image, "code": str(employee_code)})
-        return str(ident.get("code") or "") == str(employee_code)
-    except Exception:
-        return False
+    from .face_attendance import _identify_motion
+    ident = _identify_motion(req.employee_code, req.images, req.challenge)
+    return str(ident.get("code") or "") == str(req.employee_code)
+
 
 @router.post("/verify-and-view")
 def verify_salary(req: ViewSalaryReq):
@@ -67,6 +62,10 @@ def verify_salary(req: ViewSalaryReq):
     if not verify_token(req.employee_code, req.token, req.role):
         raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ")
 
+    verified = _face_unlock_ok(req)
+    if (req.images or req.challenge) and not verified:
+        raise HTTPException(403, "Khuôn mặt không khớp tài khoản đang đăng nhập.")
+
     # Ưu tiên đọc từ salaries (full JSON)
     record = fetchone(
         "SELECT password, data_json, created_at, payment_date FROM salaries WHERE employee_code = :emp_code AND month = :month",
@@ -74,7 +73,7 @@ def verify_salary(req: ViewSalaryReq):
     )
 
     if record:
-        if record["password"] and req.password != record["password"] and not _face_unlock_ok(req.employee_code, req.face_image):
+        if record["password"] and req.password != record["password"] and not verified:
             raise HTTPException(status_code=401, detail="Mật khẩu phiếu lương không đúng")
         try:
             salary_data = json.loads(record["data_json"])

@@ -335,9 +335,9 @@ export async function satelliteLogout() {
 
 // Chấm Face+GPS qua vệ tinh: ảnh mặt + toạ độ tại nơi quét; vệ tinh
 // nhận diện khớp mã đang đăng nhập rồi tự IN/OUT theo phiên mở.
-export function satelliteWebCheck({ image, latitude, longitude, accuracy, deviceTime }) {
+export function satelliteWebCheck({ images, challenge, latitude, longitude, accuracy, deviceTime }) {
   return satelliteSessionPost('/api/web/check', {
-    image,
+    images, challenge,
     lat: latitude,
     lng: longitude,
     accuracy: accuracy ?? null,
@@ -354,10 +354,10 @@ export function satelliteWebSalaryMonths() {
   return satelliteSessionPost('/api/web/salary')
 }
 
-export function satelliteWebSalaryMonth(month, salaryPassword = '', faceImage = '') {
+export function satelliteWebSalaryMonth(month, salaryPassword = '', proof = null) {
   return satelliteSessionPost('/api/web/salary', {
     month,
-    ...(faceImage ? { face_image: faceImage } : {}),
+    ...proof,
     ...(salaryPassword ? { salary_password: salaryPassword } : {}),
   })
 }
@@ -576,7 +576,7 @@ export async function satelliteApiAdapter(config) {
     if (url.includes('/face-attendance/check')) {
       meCache = null
       const d = await satelliteWebCheck({
-        image: body.image, latitude: body.latitude, longitude: body.longitude,
+        images: body.images, challenge: body.challenge, latitude: body.latitude, longitude: body.longitude,
         accuracy: body.accuracy, deviceTime: body.captured_at,
       })
       return ok(config, { ...d, action: String(d.action || '').toLowerCase(),
@@ -588,10 +588,10 @@ export async function satelliteApiAdapter(config) {
     }
     if (url.includes('/salary/verify-and-view')) {
       try {
-        const d = await satelliteWebSalaryMonth(body.month, body.password || '', body.face_image || '')
+        const d = await satelliteWebSalaryMonth(body.month, body.password || '', body.images ? { images: body.images, challenge: body.challenge } : null)
         return ok(config, { status: 'success', data: d.data, pdf_enabled: false })
       } catch (e) {
-        if (e.needSalaryPassword || e.status === 401) return fail(config, 401, 'Nhập mật khẩu phiếu lương')
+        if (e.status !== 422 && (e.needSalaryPassword || e.status === 401)) return fail(config, 401, 'Nhập mật khẩu phiếu lương')
         return fail(config, e.status || 404, e.message)
       }
     }
