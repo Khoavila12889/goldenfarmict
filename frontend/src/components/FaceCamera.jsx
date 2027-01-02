@@ -269,11 +269,21 @@ export function usePassiveCapture(videoRef) {
       }
       const stages = ['base', ...order]
       const images = []
+      const track = stream.getVideoTracks?.()[0]
+      let caps = {}
+      try { caps = track?.getCapabilities?.() || {} } catch { /* optional */ }
+      const lockModes = {}
+      for (const key of ['exposureMode', 'whiteBalanceMode']) {
+        if (caps[key]?.includes('manual')) lockModes[key] = 'manual'
+      }
+      if (track && Object.keys(lockModes).length) {
+        try { await track.applyConstraints({ advanced: [lockModes] }) } catch { /* keep stream */ }
+      }
       for (const stage of stages) {
         setScanStage(stage)
         // Let the screen colour settle on skin before capturing. Short
         // enough to feel instant, long enough for exposure/reflection.
-        await wait(stage === 'base' ? 150 : 185)
+        await wait(stage === 'base' ? 180 : 260)
         let image = ''
         for (let attempt = 0; attempt < 4; attempt++) {
           if (videoRef.current !== video || video.srcObject !== stream ||
@@ -297,6 +307,16 @@ export function usePassiveCapture(videoRef) {
         capture_ms: Math.round(performance.now() - started),
       }
     } finally {
+      const track = stream?.getVideoTracks?.()[0]
+      let caps = {}
+      try { caps = track?.getCapabilities?.() || {} } catch { /* optional */ }
+      const restore = {}
+      for (const key of ['exposureMode', 'whiteBalanceMode']) {
+        if (caps[key]?.includes('continuous')) restore[key] = 'continuous'
+      }
+      if (track && Object.keys(restore).length) {
+        try { await track.applyConstraints({ advanced: [restore] }) } catch { /* keep stream */ }
+      }
       active.current = false
       setScanStage('')
     }
