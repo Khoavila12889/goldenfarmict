@@ -1,9 +1,12 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from 'lucide-react'
 import './FaceCheckCard.css'
 
 export const faceCameraOptions = {
-  video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 960 } },
+  video: {
+    facingMode: 'user', resizeMode: 'none', aspectRatio: { ideal: 3 / 4 },
+    width: { ideal: 720 }, height: { ideal: 960 },
+  },
   audio: false,
 }
 
@@ -15,14 +18,116 @@ export const ENROLL_STEPS = [
   'Cúi mặt xuống nhẹ',
 ]
 
+const neutral = 'Đưa mặt vào trong khung oval'
+const ready = 'Đủ sáng · mặt trong khung oval'
+
+// The camera and oval share a centre. Absolute offsets also work for mirrored video.
+function faceGuide(box, frame, video, oval, context) {
+  const { x, y, width, height } = box
+  const scale = Math.min(video.clientWidth / frame.width, video.clientHeight / frame.height)
+  const ow = oval.clientWidth, oh = oval.clientHeight
+  if (!(scale > 0 && ow && oh && width > 0 && height > 0)) return neutral
+  const w = width * scale / ow, h = height * scale / oh
+  const dx = Math.abs(x + width / 2 - frame.width / 2) * scale / ow
+  const dy = Math.abs(y + height / 2 - frame.height / 2) * scale / oh
+  if (w > 0.92 || h > 0.92) return 'Đưa máy ra xa'
+  if (dx > 0.12 || dy > 0.12) return 'Đưa mặt vào giữa khung'
+  if (dx + w / 2 > 0.5 || dy + h / 2 > 0.5) return 'Đưa máy ra xa'
+  if (w < 0.45 || h < 0.48) return 'Đưa máy lại gần'
+
+  // Sample the middle of the face, excluding the brighter background.
+  const { data } = context.getImageData(x + width / 4, y + height / 4, width / 2, height / 2)
+  let light = 0
+  for (let i = 0; i < data.length; i += 4) {
+    light += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+  }
+  return light / (data.length / 4) >= 65 ? ready : 'Tìm nơi sáng hơn'
+}
+
+async function widenCamera(track) {
+  try {
+    const zoom = track.getCapabilities?.().zoom
+    if (Number.isFinite(zoom?.min)) {
+      await track.applyConstraints({ advanced: [{ zoom: zoom.min }] })
+    }
+  } catch {
+    // Some WebViews report zoom but reject constraints. Keep the original stream.
+  }
+}
+
+function useFaceGuide(videoRef, ovalRef, cameraOn) {
+  const [guide, setGuide] = useState(neutral)
+  useEffect(() => {
+    setGuide(neutral)
+    const video = videoRef.current
+    const track = video?.srcObject?.getVideoTracks?.()[0]
+    if (!cameraOn || !track) return
+    widenCamera(track)
+    if (!window.FaceDetector) return
+    let detector
+    try {
+      detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 2 })
+    } catch {
+      return
+    }
+    const frame = document.createElement('canvas')
+    const context = frame.getContext('2d', { willReadFrequently: true })
+    if (!context) return
+    let stopped = false, timer
+    const stop = () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+    const measure = async () => {
+      if (stopped || track.readyState === 'ended') return
+      let next = neutral
+      try {
+        if (video.readyState >= 2 && video.videoWidth && !video.paused && !document.hidden) {
+          const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight))
+          const width = Math.round(video.videoWidth * scale)
+          const height = Math.round(video.videoHeight * scale)
+          if (frame.width !== width || frame.height !== height) {
+            frame.width = width
+            frame.height = height
+          }
+          context.drawImage(video, 0, 0, width, height)
+          const faces = await detector.detect(frame)
+          if (stopped || track.readyState === 'ended') return
+          if (faces.length === 1) {
+            next = faceGuide(faces[0].boundingBox, frame, video, ovalRef.current, context)
+          }
+        }
+      } catch {
+        // Detection is optional and never gates capture.
+      }
+      if (!stopped) {
+        setGuide(next)
+        timer = setTimeout(measure, 450)
+      }
+    }
+    measure()
+    return stop
+  }, [cameraOn, videoRef, ovalRef])
+  return guide
+}
+
 export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying, busy, success,
   creatingTemplate, recording, enrollStep, enrollPhase, enrollImages = [],
-  guideOverlayText = 'Đủ sáng · mặt trong khung oval' }) {
+  guideOverlayText }) {
+  const ovalRef = useRef(null)
+  const guide = useFaceGuide(videoRef, ovalRef, cameraOn)
+  const correction = cameraOn && guide !== neutral && guide !== ready
+  const showStep = recording && !correction
+  const message = recording
+    ? (correction ? guide : guideOverlayText || neutral)
+    : busy === 'record' || enrollImages.length === 5
+      ? guideOverlayText
+      : cameraOn ? guide : neutral
   const Direction = [ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown][enrollStep]
   return (
       <div className={`face-viewport gf-camera ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
         <video ref={videoRef} autoPlay onPlaying={onPlaying} playsInline muted className={cameraOn ? 'is-on' : ''} />
-        <div className="face-oval" aria-hidden="true" />
+        <div ref={ovalRef} className="face-oval" aria-hidden="true" />
         <span className="face-corner tl" aria-hidden="true" />
         <span className="face-corner tr" aria-hidden="true" />
         <span className="face-corner bl" aria-hidden="true" />
@@ -38,8 +143,8 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
           </span>
         )}
           <div className={`face-guide-overlay ${recording ? 'is-recording' : ''} ${enrollPhase ? `is-${enrollPhase}` : ''}`} role="status" aria-live="polite">
-            {recording && Direction && <Direction size={16} aria-hidden="true" />}
-            <span className="face-guide-overlay-text">{guideOverlayText}</span>
+            {showStep && Direction && <Direction size={16} aria-hidden="true" />}
+            <span className="face-guide-overlay-text">{message}</span>
             {recording && <span className="face-guide-dots" aria-hidden="true">
               {ENROLL_STEPS.map((step, i) => (
                 <span
