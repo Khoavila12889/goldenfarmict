@@ -259,11 +259,11 @@ export function usePassiveCapture(videoRef) {
       canvas.height = Math.round(video.videoHeight * scale)
       const images = []
       const start = performance.now()
-      for (let offset = 0; offset <= 2100; offset += 350) {
+      for (let offset = 0; offset <= 1000; offset += 200) {
         if (offset) await wait(Math.max(0, start + offset - performance.now()))
         if (videoRef.current !== video || video.srcObject !== stream ||
             video.paused || video.readyState < 2 || document.hidden ||
-            !canvas.width || !canvas.height || performance.now() - start > 2700) return null
+            !canvas.width || !canvas.height || performance.now() - start > 2000) return null
         drawFaceFrame(video, canvas)
         images.push(canvas.toDataURL('image/jpeg', 0.88).split(',')[1])
       }
