@@ -79,13 +79,13 @@ function frameMotion(a, b) {
 
 // MỘT chức năng chấm công duy nhất: nhận diện khuôn mặt + lấy toạ độ.
 // Một lượt bấm: lấy toạ độ mới nhất + chụp mặt gửi backend; backend nhận
-// diện 1:N, tự xác định IN/OUT, ghi bản ghi mặt+toạ độ và đồng bộ
+// diện 1:1, tự xác định, ghi bản ghi mặt+toạ độ và đồng bộ
 // phiên GPS. Nhân viên chỉ thấy popup thành công (IN/OUT, vị trí văn
 // phòng, ngày, giờ); chi tiết điểm/toạ độ/khoảng cách chỉ quản trị viên xem
 // trong tab Cài đặt xác thực của module.
 export default function FaceCheckCard({ userLocation, refreshLocation, onDone, showToast, belowViewport = null, autoCreate = false }) {
   const videoRef = useRef(null)
-  const capture = usePassiveCapture(videoRef)
+  const { capture, scanStage } = usePassiveCapture(videoRef)
   const viewportRef = useRef(null)
   const streamRef = useRef(null)
   const [cameraOn, setCameraOn] = useState(false)
@@ -104,10 +104,12 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
   const [rejectNote, setRejectNote] = useState('')
   const [showCreatePopup, setShowCreatePopup] = useState(false)
   const [selfEnrollOpen, setSelfEnrollOpen] = useState(false)
-  // Trạng thái mẫu phải TƯƠI: quản trị viên duyệt xong là chấm được ngay,
-  // không kẹt trạng thái 'pending' nạp lúc mở màn hình.
+  const templateRequest = useRef(null)
   const refreshTemplateStatus = useCallback(async () => {
-    const res = await getMyFaceTemplate()
+    if (!templateRequest.current) {
+      templateRequest.current = getMyFaceTemplate().finally(() => { templateRequest.current = null })
+    }
+    const res = await templateRequest.current
     const has = res?.data?.has_template
     const st = res?.data?.status || (has === true ? 'approved' : has === false ? 'none' : null)
     setHasTemplate(typeof has === 'boolean' ? has : null)
@@ -124,19 +126,15 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
     refreshTemplateStatus()
       .then(({ has, st }) => {
         if (!alive) return
-        // Đang chờ quản trị viên duyệt: không popup tạo mẫu nữa.
         if (has === false && st !== 'pending') {
           if (autoCreate) setSelfEnrollOpen(true)
           else setShowCreatePopup(true)
         }
       })
       .catch(() => { /* không rõ trạng thái mẫu thì không popup */ })
-    // Đang chờ duyệt thì tự làm mới: duyệt xong nút lấy mẫu tự ẩn,
-    // chấm IN/OUT được ngay không cần đóng/mở lại app.
-    const timer = setInterval(() => { refreshTemplateStatus().catch(() => {}) }, 20000)
     const onVisible = () => { if (!document.hidden) refreshTemplateStatus().catch(() => {}) }
     document.addEventListener('visibilitychange', onVisible)
-    return () => { alive = false; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
+    return () => { alive = false; document.removeEventListener('visibilitychange', onVisible) }
   }, [autoCreate, refreshTemplateStatus])
 
   // Mở tạo mẫu là đưa khung camera lên đầu màn hình: hướng dẫn nằm
@@ -231,16 +229,16 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
   const runCheck = async () => {
     let st = templateStatus
     let has = hasTemplate
-    try {
-      const fresh = await refreshTemplateStatus()
-      st = fresh.st
-      has = fresh.has
-    } catch (_) { /* giữ trạng thái đang có */ }
-    if (st === 'pending') {
-      setStatus('Bạn có thể chấm công sau khi dữ liệu được duyệt.')
-      setStatusErr(true)
-      return
+    // The check endpoint always verifies identity. Avoid listing templates
+    // again on every scan when this session already has a registered face.
+    if (has !== true) {
+      try {
+        const fresh = await refreshTemplateStatus()
+        st = fresh.st
+        has = fresh.has
+      } catch (_) { /* giữ trạng thái đang có */ }
     }
+    if (st === 'pending') { setSelfEnrollOpen(true); return }
     if (has === false && st !== 'approved') { setShowCreatePopup(true); return }
     try {
       if (!cameraOn && !(await startCamera())) return
@@ -290,7 +288,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
       })
       const d = res?.data || {}
       if (d.gps_synced) {
-        // Popup thành công gọn: icon IN/OUT + vị trí văn phòng + ngày +
+        // Popup thành công gọn: icon + vị trí văn phòng + ngày +
         // giờ, không tiêu đề. Tạm dừng video phía sau cho popup mượt;
         // reload trạng thái để lúc đóng popup (closeSuccess).
         setStatus('')
@@ -376,7 +374,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
 
   // Chụp chậm 5 bước: quay chậm -> giữ yên -> chỉ chụp khi mặt ổn định,
   // chọn khung nét nhất trong nhịp giữ yên. Còn mờ thì giữ yên thêm/chụp
-  // lại đúng bước đó, không gửi khung mờ đi duyệt.
+  // lại đúng bước đó, không gửi khung mờ.
   const captureGuidedStep = async (i) => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       setEnrollStep(i)
@@ -442,7 +440,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
         try { navigator.vibrate?.(15) } catch { /* rung chỉ là phụ */ }
       }
       setEnrollImages(frames)
-      setStatus('Đã chụp đủ 5 khung nét. Kiểm tra ảnh xem trước, đúng người thì gửi dữ liệu chờ duyệt.')
+      setStatus('Đã chụp đủ 5 khung nét. Kiểm tra ảnh xem trước, đúng người thì bấm Đăng ký khuôn mặt.')
       setStatusErr(false)
     } catch (err) {
       setStatus(err?.message || 'Không chụp được khung xác thực. Thử lại.')
@@ -463,7 +461,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
     try {
       const frames = await extractFrames(file)
       setEnrollImages(frames)
-      setStatus('Đã trích đủ 5 khung nét nhất từ video. Kiểm tra ảnh xem trước, đúng người thì bấm Gửi dữ liệu chờ duyệt.')
+      setStatus('Đã trích đủ 5 khung nét nhất từ video. Kiểm tra ảnh xem trước, đúng người thì bấm Đăng ký khuôn mặt.')
       setStatusErr(false)
     } catch (err) {
       setStatus(err?.message || 'Không trích được khung từ video này.')
@@ -474,23 +472,27 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
     }
   }
 
-  const handleSelfEnroll = async () => {
+  const handleSelfEnroll = async (reuse = false) => {
     if (!enrollForm.consent) {
       showToast?.('Tích đồng ý cập nhật dữ liệu xác thực khuôn mặt của chính bạn trước khi gửi', 'error')
       return
     }
-    if (enrollImages.length !== 5) return
+    if (!reuse && enrollImages.length !== 5) return
     setBusy('enroll')
     setEnrollCount(0)
     try {
-      await selfEnrollFace({ consent: true, images: enrollImages })
-      setTemplateStatus('pending')
+      const { data } = await selfEnrollFace(reuse
+        ? { consent: true, reuse_previous: true }
+        : { consent: true, images: enrollImages })
+      if (!data?.ok || data.status !== 'approved') throw new Error('Chưa xác nhận được mẫu khuôn mặt.')
+      setHasTemplate(true)
+      setTemplateStatus('approved')
       setSelfEnrollOpen(false)
       setShowCreatePopup(false)
       setEnrollImages([])
-      setStatus('Đã gửi dữ liệu xác thực. Vui lòng chờ duyệt.')
+      setStatus(data.message)
       setStatusErr(false)
-      showToast?.('Đã gửi dữ liệu xác thực, chờ quản trị viên duyệt')
+      showToast?.(data.message)
     } catch (err) {
       const msg = err?.response?.data?.detail || err?.message || 'Không gửi được dữ liệu xác thực'
       setStatus(msg)
@@ -516,23 +518,20 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
       ? 'Đang trích 5 khung…'
     : enrollImages.length === 5
         ? 'Kiểm tra 5 ảnh rồi gửi'
-        : 'Đủ sáng · mặt trong khung oval'
+        : 'Giữ mặt trong khung'
 
   return (
     <section className={`face-card ${selfEnrollOpen ? 'is-self-enroll-open' : ''}`} aria-label="Chấm công">
       <div className="face-body">
-      <FaceCamera {...{ videoRef, viewportRef, cameraOn, busy, success, creatingTemplate,
+      <FaceCamera {...{ scanStage, videoRef, viewportRef, cameraOn, busy, success, creatingTemplate,
         recording, enrollStep, enrollPhase, enrollImages, guideOverlayText }} />
       <div className="face-side">
       {!selfEnrollOpen && <>
       <button type="button" className="face-one-btn" disabled={Boolean(busy)} onClick={handleCheck}>
         <ScanFace size={19} />
-        {busy === 'check' ? 'Đang chấm công…' : 'Chấm công IN/OUT'}
+        {busy === 'check' ? 'Đang chấm công…' : 'Chấm công'}
       </button>
 
-      {/* Nút lấy mẫu NGAY DƯỚI nút chấm công; mẫu đã được quản trị viên duyệt
-          thì ẩn hẳn. Chưa có mẫu / bị không duyệt: bấm mở panel lấy
-          mẫu ngay dưới. Đang chờ duyệt: nút còn đó nhưng chỉ báo chờ. */}
       {templateStatus && templateStatus !== 'approved' && (
         <button
           type="button"
@@ -540,18 +539,13 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
           disabled={Boolean(busy)}
           aria-expanded={selfEnrollOpen}
           onClick={() => {
-            if (templateStatus === 'pending') {
-              setStatus('Bạn có thể chấm công sau khi dữ liệu được duyệt.')
-              setStatusErr(true)
-              return
-            }
             setShowCreatePopup(false)
             setSelfEnrollOpen((v) => !v)
           }}
         >
           <Video size={18} />
           {templateStatus === 'pending'
-            ? 'Dữ liệu đang chờ quản trị viên duyệt'
+            ? 'Xác thực bằng ảnh đã gửi hoặc lấy mẫu lại'
             : templateStatus === 'rejected'
               ? 'Cập nhật lại dữ liệu xác thực'
               : 'Cập nhật dữ liệu xác thực'}
@@ -559,7 +553,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
       )}
 
       </>}
-      {templateStatus === 'rejected' && rejectNote && <div className="face-status is-error" role="status">Lý do không duyệt: {rejectNote}</div>}
+      {templateStatus === 'rejected' && rejectNote && <div className="face-status is-error" role="status">Lý do cần lấy mẫu lại: {rejectNote}</div>}
       {!selfEnrollOpen && status && <div className={`face-status ${statusErr ? 'is-error' : 'is-ok'}`} role="status">{status}</div>}
       {selfEnrollOpen && (
         <div className="face-enroll face-self-enroll">
@@ -573,6 +567,12 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
             />
             Tôi đồng ý cập nhật dữ liệu xác thực của chính tôi
           </label>
+          {templateStatus === 'pending' && !recording && !enrollImages.length && (
+            <button type="button" className="face-sample-btn" disabled={Boolean(busy) || !enrollForm.consent}
+              onClick={() => handleSelfEnroll(true)}>
+              Xác thực bằng 5 ảnh đã gửi
+            </button>
+          )}
           {enrollImages.length === 5 && (
           <div className="face-guide" aria-label="5 khung xác thực đã trích">
               <>
@@ -594,8 +594,8 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
               đáy, cuộn trang không che/mất nút chính lấy mẫu. */}
           <div className="face-sticky-actions">
             {enrollImages.length === 5
-              ? <button type="button" className="face-enroll-btn" disabled={Boolean(busy)} onClick={handleSelfEnroll}>
-                  {busy === 'enroll' ? 'Đang gửi…' : 'Gửi dữ liệu chờ duyệt'}
+              ? <button type="button" className="face-enroll-btn" disabled={Boolean(busy)} onClick={() => handleSelfEnroll()}>
+                  {busy === 'enroll' ? 'Đang gửi…' : 'Đăng ký khuôn mặt'}
                 </button>
               : <button type="button" className="face-video-btn" disabled={Boolean(busy)} onClick={recordEnrollVideo}>
                   <Video size={17} /> {recording ? 'Đang quay…' : 'Quay chậm 5 bước (~16 giây)'}
@@ -622,12 +622,12 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
             <span className="face-create-icon" aria-hidden="true"><ScanFace size={34} /></span>
             <h2>Cập nhật dữ liệu xác thực</h2>
             <p>{templateStatus === 'rejected'
-              ? `Dữ liệu trước chưa được quản trị viên duyệt${rejectNote ? `: ${rejectNote}` : ''}. Cập nhật lại dữ liệu mới, chỉ mất khoảng 1 phút:`
-              : 'Bạn chưa có dữ liệu xác thực nên chưa chấm công IN/OUT được. Cập nhật chỉ mất khoảng 1 phút:'}</p>
+              ? `Dữ liệu trước chưa đạt${rejectNote ? `: ${rejectNote}` : ''}. Cập nhật lại dữ liệu mới, chỉ mất khoảng 1 phút:`
+              : 'Bạn chưa có dữ liệu xác thực nên chưa chấm công được. Cập nhật chỉ mất khoảng 1 phút:'}</p>
             <ol className="face-create-steps">
               <li><span>1</span> Nhìn vào khung hình, đủ sáng, bỏ khẩu trang/kính râm</li>
               <li><span>2</span> Quay chậm 5 bước (~16 giây): quay chậm rồi giữ yên khi máy báo</li>
-              <li><span>3</span> Gửi dữ liệu, quản trị viên kiểm tra duyệt xong thì bấm Chấm công IN/OUT</li>
+              <li><span>3</span> Khi máy nhận diện chấp nhận mẫu, bấm Chấm công</li>
             </ol>
             <button type="button" className="face-success-close" autoFocus
               onClick={() => { setShowCreatePopup(false); setSelfEnrollOpen(true) }}>

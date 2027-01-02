@@ -10,6 +10,7 @@ export default function useSalarySlip() {
   const [salaryData, setSalaryData] = useState(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState(null)
+  const [faceOnly, setFaceOnly] = useState(false)
   const [needPassword, setNeedPassword] = useState(false)
   const [availableMonths, setAvailableMonths] = useState([])
   const [monthsLoading, setMonthsLoading] = useState(false)
@@ -50,8 +51,9 @@ export default function useSalarySlip() {
     } catch (err) {
       if (proof) throw err
       if (err.response?.status === 401) {
+        setFaceOnly(err.response.headers?.['x-salary-auth'] === 'face')
         setNeedPassword(true)
-        setError('Nhập mật khẩu phiếu lương')
+        setError(err.response?.data?.detail || (proof || password ? 'Xác thực chưa thành công. Vui lòng thử lại.' : null))
       } else {
         setError(err.response?.status === 404
           ? null
@@ -75,7 +77,7 @@ export default function useSalarySlip() {
     }
   }, [])
 
-  const downloadPdf = useCallback(async (month, password) => {
+  const downloadPdf = useCallback(async (month, password, faceImage = '') => {
     const userCode = sessionStorage.getItem('user_code')
     const token = sessionStorage.getItem('token') || ''
     const role = sessionStorage.getItem('user_role') || 'user'
@@ -87,6 +89,7 @@ export default function useSalarySlip() {
         body: JSON.stringify({
           employee_code: userCode,
           month,
+          face_image: faceImage,
           password: password || '',
           token,
           role
@@ -122,7 +125,7 @@ export default function useSalarySlip() {
     salaryData,
     isLoading,
     error,
-    needPassword,
+    needPassword, faceOnly,
     availableMonths,
     monthsLoading,
     pdfExporting,

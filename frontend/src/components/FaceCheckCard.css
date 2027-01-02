@@ -1125,12 +1125,62 @@
     object-fit: contain; transform: scaleX(-1); pointer-events: none;
   }
   .face-viewport.gf-camera.is-fill {
-    background: #fff;
-    box-shadow: 0 0 0 24px #fff;
+    --scan-light: #f8fafc;
+    background: var(--scan-light);
+    transition: background-color 180ms cubic-bezier(.22,.61,.36,1);
   }
   .gf-camera.is-fill .face-oval {
-    filter: none; border-color: #0a5b35;
-    box-shadow: 0 0 0 100vmax rgba(255,255,255,.94), inset 0 0 0 2px white;
+    filter: none;
+    border: 3px solid #0a5b35;
+    box-shadow: 0 0 0 100vmax var(--scan-light), inset 0 0 0 2px white;
+    transition: box-shadow 180ms cubic-bezier(.22,.61,.36,1), border-color 180ms ease;
   }
   .gf-camera.is-fill :is(.face-corner, .face-scanline) { display: none; }
+}
+
+/* Soft fill outside the oval. Only the camera frame is sent to FaceCheck. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 1px) {
+  /* Visible colour-scan progress: oval ring + surrounding light follow
+     the current stage. Saturated enough to reflect on skin, soft enough
+     not to glare. */
+  .face-viewport.gf-camera[data-light="base"] { --scan-light: #ffffff; --scan-ring: #0a5b35; }
+  .face-viewport.gf-camera[data-light="R"] { --scan-light: #ffd9d4; --scan-ring: #e4574d; }
+  .face-viewport.gf-camera[data-light="G"] { --scan-light: #d3f4dc; --scan-ring: #159947; }
+  .face-viewport.gf-camera[data-light="B"] { --scan-light: #d7e8ff; --scan-ring: #3b82c4; }
+  .face-viewport.gf-camera[data-light] .face-oval {
+    border-color: var(--scan-ring, #0a5b35);
+  }
+  .face-viewport.gf-camera[data-light] .face-guide-overlay {
+    transition: background-color 180ms ease, transform 180ms ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) and (min-width: 1px) {
+  .face-viewport.gf-camera.is-fill,
+  .face-viewport.gf-camera.is-fill .face-oval { transition: none; }
+}
+
+@media (max-width:767px), (min-width:768px) {
+  .gf-camera.is-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 26px rgba(10,91,53,.15);
+    pointer-events: none;
+  }
+  .face-card :is(.face-one-btn, .face-sample-btn, .face-sticky-actions > button, .face-upload-btn) {
+    border-radius: 14px;
+    min-height: 48px;
+    white-space: normal;
+    line-height: 1.35;
+    transform: none;
+  }
+  .face-card .face-one-btn { background: #0a5b35; box-shadow: none; }
+  .face-card .face-one-btn:is(:hover,:active):enabled { background: #084729; filter: none; transform: none; }
+  .face-card :is(button:disabled, .face-upload-btn.is-disabled) {
+    background: #e2e8f0;
+    color: #475569;
+    box-shadow: none;
+    border-color: transparent;
+  }
 }

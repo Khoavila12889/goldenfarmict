@@ -171,7 +171,10 @@ export function satelliteSalaryMonths() {
   return satellitePost('/api/salary')
 }
 
-export function satelliteSalaryMonth(month, salaryPassword = '') {
+export async function satelliteSalaryMonth(month, salaryPassword = '') {
+  if (!salaryPassword.trim()) {
+    throw Object.assign(new Error('Cần mật khẩu phiếu lương'), { needSalaryPassword: true })
+  }
   return satellitePost('/api/salary', {
     month,
     ...(salaryPassword ? { salary_password: salaryPassword } : {}),
@@ -335,9 +338,9 @@ export async function satelliteLogout() {
 
 // Chấm Face+GPS qua vệ tinh: ảnh mặt + toạ độ tại nơi quét; vệ tinh
 // nhận diện khớp mã đang đăng nhập rồi tự IN/OUT theo phiên mở.
-export function satelliteWebCheck({ images, challenge, latitude, longitude, accuracy, deviceTime }) {
+export function satelliteWebCheck({ images, challenge, capture_ms, latitude, longitude, accuracy, deviceTime }) {
   return satelliteSessionPost('/api/web/check', {
-    images, challenge,
+    images, challenge, capture_ms,
     lat: latitude,
     lng: longitude,
     accuracy: accuracy ?? null,
@@ -354,7 +357,10 @@ export function satelliteWebSalaryMonths() {
   return satelliteSessionPost('/api/web/salary')
 }
 
-export function satelliteWebSalaryMonth(month, salaryPassword = '', proof = null) {
+export async function satelliteWebSalaryMonth(month, salaryPassword = '', proof = null) {
+  if (!salaryPassword.trim() && !proof) {
+    throw Object.assign(new Error('Cần xác thực để xem phiếu lương'), { needSalaryPassword: true })
+  }
   return satelliteSessionPost('/api/web/salary', {
     month,
     ...proof,
@@ -576,7 +582,7 @@ export async function satelliteApiAdapter(config) {
     if (url.includes('/face-attendance/check')) {
       meCache = null
       const d = await satelliteWebCheck({
-        images: body.images, challenge: body.challenge, latitude: body.latitude, longitude: body.longitude,
+        images: body.images, challenge: body.challenge, capture_ms: body.capture_ms, latitude: body.latitude, longitude: body.longitude,
         accuracy: body.accuracy, deviceTime: body.captured_at,
       })
       return ok(config, { ...d, action: String(d.action || '').toLowerCase(),
@@ -588,10 +594,10 @@ export async function satelliteApiAdapter(config) {
     }
     if (url.includes('/salary/verify-and-view')) {
       try {
-        const d = await satelliteWebSalaryMonth(body.month, body.password || '', body.images ? { images: body.images, challenge: body.challenge } : null)
+        const d = await satelliteWebSalaryMonth(body.month, body.password || '', body.images ? { images: body.images, challenge: body.challenge, capture_ms: body.capture_ms } : null)
         return ok(config, { status: 'success', data: d.data, pdf_enabled: false })
       } catch (e) {
-        if (e.status !== 422 && (e.needSalaryPassword || e.status === 401)) return fail(config, 401, 'Nhập mật khẩu phiếu lương')
+        if (e.status !== 422 && (e.needSalaryPassword || e.status === 401)) return fail(config, 401, body.password || body.images ? 'Xác thực chưa thành công. Vui lòng thử lại.' : 'Nhập mật khẩu phiếu lương hoặc xác thực bằng khuôn mặt.')
         return fail(config, e.status || 404, e.message)
       }
     }

@@ -54,6 +54,26 @@ def _face_unlock_ok(req: ViewSalaryReq) -> bool:
     return str(ident.get("code") or "") == str(req.employee_code)
 
 
+
+def _require_salary_unlock(req: ViewSalaryReq, stored_password: str | None) -> None:
+    has_password = bool(stored_password and stored_password.strip())
+    if has_password and req.password == stored_password:
+        return
+    if _face_unlock_ok(req):
+        return
+    if not has_password:
+        message = "Phiếu chưa đặt mật khẩu. Vui lòng xác thực bằng khuôn mặt."
+        if req.images:
+            message = "Chưa xác thực được khuôn mặt. Hãy thử lại hoặc liên hệ quản trị viên."
+    elif req.images:
+        message = "Chưa xác thực được khuôn mặt. Hãy thử lại hoặc nhập mật khẩu phiếu lương."
+    elif req.password:
+        message = "Mật khẩu phiếu lương không đúng."
+    else:
+        message = "Nhập mật khẩu phiếu lương hoặc xác thực bằng khuôn mặt."
+    raise HTTPException(401, message, headers={"X-Salary-Auth": "either" if has_password else "face"})
+
+
 @router.post("/verify-and-view")
 def verify_salary(req: ViewSalaryReq):
     if not req.employee_code or not req.month:
@@ -62,10 +82,6 @@ def verify_salary(req: ViewSalaryReq):
     if not verify_token(req.employee_code, req.token, req.role):
         raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ")
 
-    verified = _face_unlock_ok(req)
-    if (req.images or req.challenge) and not verified:
-        raise HTTPException(403, "Khuôn mặt không khớp tài khoản đang đăng nhập.")
-
     # Ưu tiên đọc từ salaries (full JSON)
     record = fetchone(
         "SELECT password, data_json, created_at, payment_date FROM salaries WHERE employee_code = :emp_code AND month = :month",
@@ -73,8 +89,7 @@ def verify_salary(req: ViewSalaryReq):
     )
 
     if record:
-        if record["password"] and req.password != record["password"] and not verified:
-            raise HTTPException(status_code=401, detail="Mật khẩu phiếu lương không đúng")
+        _require_salary_unlock(req, record.get("password"))
         try:
             salary_data = json.loads(record["data_json"])
         except Exception:
@@ -97,6 +112,7 @@ def verify_salary(req: ViewSalaryReq):
     )
 
     if slip:
+        _require_salary_unlock(req, None)
         # Lấy thông tin nhân viên
         emp = fetchone(
             "SELECT full_name, department, position FROM employees WHERE employee_code = :code",
@@ -147,16 +163,8 @@ def get_available_months(
     return {"data": rows, "total": len(rows)}
 
 
-class ExportPdfReq(BaseModel):
-    employee_code: str
-    month: str
-    password: str = ""
-    token: str = ""
-    role: str = ""
-
-
 @router.post("/export-pdf")
-def employee_export_pdf(req: ExportPdfReq, background_tasks: BackgroundTasks):
+def employee_export_pdf(req: ViewSalaryReq, background_tasks: BackgroundTasks):
     if not req.employee_code or not req.month:
         raise HTTPException(status_code=400, detail="Thiếu employee_code hoặc month")
     if not verify_token(req.employee_code, req.token, req.role):
@@ -174,8 +182,7 @@ def employee_export_pdf(req: ExportPdfReq, background_tasks: BackgroundTasks):
     if not record:
         raise HTTPException(status_code=404, detail="Chưa có phiếu lương cho tháng này")
 
-    if record["password"] and req.password != record["password"]:
-        raise HTTPException(status_code=401, detail="Mật khẩu phiếu lương không đúng")
+    _require_salary_unlock(req, record.get("password"))
 
     try:
         salary_data = json.loads(record["data_json"])

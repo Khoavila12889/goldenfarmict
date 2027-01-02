@@ -43,7 +43,7 @@ export default function FaceTemplatePrompt({ tourActive }) {
         <ol className="face-prompt-steps">
           <li><span>1</span> Vào <strong>Chấm công GPS</strong>, nhìn vào khung hình</li>
           <li><span>2</span> <Video size={15} aria-hidden="true" /> Quay video 5 giây theo hướng dẫn từng góc mặt</li>
-          <li><span>3</span> <CheckCircle2 size={15} aria-hidden="true" /> Gửi dữ liệu, admin duyệt xong thì bấm <strong>Chấm công IN/OUT</strong></li>
+          <li><span>3</span> <CheckCircle2 size={15} aria-hidden="true" /> Khi máy nhận diện chấp nhận mẫu, bấm <strong>Chấm công IN/OUT</strong></li>
         </ol>
         <button
           type="button"

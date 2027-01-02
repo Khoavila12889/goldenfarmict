@@ -3,13 +3,13 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { useSearchParams } from 'react-router-dom'
 import {
   Activity, Archive, Bot, Download, Image as ImageIcon, KeyRound,
-  MapPin, MonitorOff, Satellite, ScanFace, CheckCircle2, XCircle, Play, Plus, Radio, RotateCcw, Save, Search, Settings, Shield, Square, Trash2, Upload, Video, Volume2, Zap,
+  MapPin, MonitorOff, Satellite, ScanFace, Play, Plus, Radio, RotateCcw, Save, Search, Settings, Shield, Square, Trash2, Upload, Video, Volume2, Zap,
 } from 'lucide-react'
 import {
   apiUrl, exportGpsSummaryCsv, getAiLlmAnalytics, getAiLlmSettings, getAppChatSounds, getDesktopGate, getGpsSummary,
   getLoginBackground, resetAppChatSound, resetLoginBackground, saveAiLlmSettings, saveAppCallVideoQuality, saveDesktopGate,
   getDeviceProbe, runDeviceProbe, testAiLlmSettings, uploadAppChatSound, uploadLoginBackground,
-  adminGetFaceRecords, adminGetFaceTemplateRequests, adminApproveFaceTemplateRequest, adminRejectFaceTemplateRequest, adminGetFaceTemplateStatus,
+  adminGetFaceRecords, adminGetFaceTemplateStatus,
 } from '../services/api'
 import { syncServerDefaultSounds } from '../services/chatSounds'
 import { getSatelliteDiagnostics, logSatelliteStatus, probeInternal, probeSatelliteHealth } from '../services/satellite'
@@ -24,7 +24,7 @@ const MonitorPage = lazy(() => import('./MonitorPage'))
 // ─── Cấu trúc tab trong module Cài đặt (/admin/settings?tab=...) ──
 // Admin thấy đủ các tab; người có attendance.can_edit chỉ thấy tab Chấm công.
 // 1.0.322 anh chốt: Cài đặt -> Chấm công là MODULE ĐẦY ĐỦ — mọi cài đặt
-// chấm công gom về đây (duyệt + dữ liệu xác thực tìm theo tên/mã NV,
+// chấm công gom về đây (dữ liệu xác thực tìm theo tên/mã NV,
 // tổng hợp GPS, cài đặt ca/địa điểm/GPS & Firebase, vệ tinh GPS + Lương).
 // Link cũ ?tab=gps và ?tab=satellite tự chuyển sang ?tab=cham-cong.
 // Mỗi tab chỉ mount khi đang mở để tránh gọi API thừa và dừng polling Giám sát khi rời tab.
@@ -1109,130 +1109,15 @@ function AiLlmSettings() {
 }
 
 
-// ─── Duyệt dữ liệu xác thực khuôn mặt (admin, ngay đầu tab Chấm công GPS) ──
-// Anh chốt 29/12: vào Cài đặt -> Chấm công GPS là thấy mục duyệt ngay,
-// không phải đi tìm trong module mobile. Tái dùng API duyệt hiện có,
-// backend vẫn chỉ admin mới duyệt được.
-const FACE_STEP_LABELS = ['Nhìn thẳng', 'Quay trái nhẹ', 'Quay phải nhẹ', 'Ngẩng nhẹ', 'Cúi nhẹ']
-function FaceReviewPanel({ onReviewed }) {
-  const [requests, setRequests] = useState(null)
-  const [notes, setNotes] = useState({})
-  const [busyId, setBusyId] = useState(0)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const inFlightRef = useRef(new Set())
-
-  const load = async () => {
-    setError('')
-    try {
-      const res = await adminGetFaceTemplateRequests()
-      setRequests(Array.isArray(res?.data?.requests) ? res.data.requests : [])
-    } catch (err) {
-      setRequests([])
-      setError(errorText(err, 'Không tải được danh sách dữ liệu chờ duyệt.'))
-    }
-  }
-  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const review = async (req, approve) => {
-    const note = (notes[req.id] || '').trim()
-    if (!approve && !note) {
-      setError(`Nhập lý do không duyệt cho ${req.employee_name} (${req.employee_code}) — nhân viên sẽ thấy lý do này để cập nhật lại.`)
-      setMessage('')
-      return
-    }
-    if (inFlightRef.current.size) return
-    inFlightRef.current.add(req.id)
-    setBusyId(req.id); setError(''); setMessage('')
-    try {
-      const res = approve
-        ? await adminApproveFaceTemplateRequest(req.id)
-        : await adminRejectFaceTemplateRequest(req.id, { note })
-      setMessage(res?.data?.message || (approve ? 'Đã duyệt dữ liệu xác thực.' : 'Đã không duyệt dữ liệu xác thực.'))
-      setRequests(list => (list || []).filter(r => r.id !== req.id))
-      await load()
-    } catch (err) {
-      const code = err?.response?.status
-      if (code === 404 || code === 409) {
-        setRequests(list => (list || []).filter(r => r.id !== req.id))
-        await load()
-        setMessage('Dữ liệu này đã được xử lý rồi. Danh sách chờ duyệt đã làm mới.')
-      } else {
-        await load()
-        setError(errorText(err, 'Không xử lý được dữ liệu chờ duyệt.'))
-      }
-    } finally {
-      onReviewed()
-      inFlightRef.current.delete(req.id)
-      setBusyId(0)
-    }
-  }
-
-  const count = requests?.length ?? 0
-  return (
-    <section id="cham-cong-duyet-xac-thuc" className="settings-panel face-review-panel" aria-label="Dữ liệu xác thực chờ quản trị viên duyệt">
-      <div className="settings-panel-head">
-        <h2>
-          <ScanFace size={18} /> Duyệt xác thực
-          <span className={`face-review-count${count ? ' has-pending' : ''}`}>{requests === null ? '…' : count}</span>
-        </h2>
-        <button type="button" className="face-review-refresh" onClick={load} disabled={Boolean(busyId)}>
-          <RotateCcw size={15} /> Làm mới
-        </button>
-      </div>
-      {error && <div className="settings-error" role="alert">{error}</div>}
-      {message && <div className="face-review-message" role="status">{message}</div>}
-      {requests === null && <p className="settings-note">Đang tải dữ liệu chờ duyệt…</p>}
-      {requests !== null && count === 0 && (
-        <p className="face-review-empty"><CheckCircle2 size={16} /> Không có dữ liệu nào đang chờ duyệt.</p>
-      )}
-      {(requests || []).map(req => (
-        <article className="face-review-card" key={req.id}>
-          <div className="face-review-head">
-            <strong>{req.employee_code} · {req.employee_name}</strong>
-            <span>{req.department || 'Chưa rõ phòng ban'} · gửi {fmtVnTime(req.created_at)}</span>
-          </div>
-          <div className="face-review-frames" aria-label={`5 khung xác thực chờ duyệt của ${req.employee_name}`}>
-            {(req.images || []).map((img, i) => (
-              <figure key={i}>
-                <img src={`data:image/jpeg;base64,${img}`} alt={`Khung xác thực ${i + 1}: ${FACE_STEP_LABELS[i] || ''}`} />
-                <figcaption>{i + 1}. {FACE_STEP_LABELS[i] || ''}</figcaption>
-              </figure>
-            ))}
-          </div>
-          <input
-            className="face-review-note" maxLength={300}
-            value={notes[req.id] || ''}
-            onChange={e => setNotes(m => ({ ...m, [req.id]: e.target.value }))}
-            placeholder="Lý do không duyệt (nhân viên sẽ thấy)"
-            aria-label={`Lý do không duyệt dữ liệu của ${req.employee_name}`}
-          />
-          <div className="face-review-actions">
-            <button type="button" className="face-review-approve" disabled={Boolean(busyId)} onClick={() => review(req, true)}>
-              <CheckCircle2 size={16} /> {busyId === req.id ? 'Đang xử lý…' : 'Duyệt dữ liệu'}
-            </button>
-            <button type="button" className="face-review-reject" disabled={Boolean(busyId)} onClick={() => review(req, false)}>
-              <XCircle size={16} /> Không duyệt
-            </button>
-          </div>
-        </article>
-      ))}
-    </section>
-  )
-}
-
-
 // ─── Danh sách dữ liệu xác thực toàn nhân viên (admin) ───────────
-// Anh chốt 31/12: liệt kê mã NV, tên, phòng, trạng thái mẫu
-// đã duyệt/chờ/chưa có; tìm/lọc được; bấm tên sang module Nhân viên.
 const FACE_STATUS_META = {
-  approved: { label: 'Đã duyệt', cls: 'is-approved' },
-  pending: { label: 'Chờ duyệt', cls: 'is-pending' },
-  rejected: { label: 'Không duyệt', cls: 'is-rejected' },
+  approved: { label: 'Đã có mẫu', cls: 'is-approved' },
+  pending: { label: 'Đã gửi ảnh', cls: 'is-pending' },
+  rejected: { label: 'Cần lấy lại mẫu', cls: 'is-rejected' },
   none: { label: 'Chưa có', cls: 'is-none' },
   unknown: { label: 'Chưa rõ', cls: 'is-none' },
 }
-function FaceTemplateStatusPanel({ revision }) {
+function FaceTemplateStatusPanel() {
   const [data, setData] = useState(null)
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('all')
@@ -1252,7 +1137,7 @@ function FaceTemplateStatusPanel({ revision }) {
   useEffect(() => {
     const timer = setTimeout(load, q ? 300 : 0)
     return () => { clearTimeout(timer); sequence.current++ }
-  }, [q, status, revision])
+  }, [q, status])
   const counts = data?.counts || {}
   const items = data?.items || []
   return (
@@ -1273,15 +1158,15 @@ function FaceTemplateStatusPanel({ revision }) {
         </label>
         <select value={status} onChange={e => setStatus(e.target.value)} aria-label="Lọc trạng thái dữ liệu xác thực">
           <option value="all">Tất cả trạng thái</option>
-          <option value="approved">Đã duyệt ({counts.approved || 0})</option>
-          <option value="pending">Chờ duyệt ({counts.pending || 0})</option>
-          <option value="rejected">Không duyệt ({counts.rejected || 0})</option>
+          <option value="approved">Đã có mẫu ({counts.approved || 0})</option>
+          <option value="pending">Đã gửi ảnh ({counts.pending || 0})</option>
+          <option value="rejected">Cần lấy lại mẫu ({counts.rejected || 0})</option>
           <option value="none">Chưa có ({counts.none || 0})</option>
         </select>
       </div>
       {error && <div className="settings-error" role="alert">{error}</div>}
       {data && !data.facecheck_ok && (
-        <p className="settings-note">Chưa hỏi được máy nhận diện, trạng thái đã duyệt tạm chưa rõ.</p>
+        <p className="settings-note">Chưa hỏi được máy nhận diện, trạng thái mẫu tạm chưa rõ.</p>
       )}
       <div className="face-status-table-wrap">
         <table className="face-status-table">
@@ -1626,7 +1511,7 @@ function SatellitePanel() {
 }
 
 // ─── Module Chấm công đầy đủ trong Cài đặt (1.0.322) ─────────────
-// Một nơi duy nhất cho mọi cài đặt chấm công: duyệt dữ liệu xác thực,
+// Một nơi duy nhất cho mọi cài đặt chấm công: dữ liệu xác thực,
 // tìm nhân viên theo tên/mã NV (ID) + trạng thái dữ liệu xác thực,
 // tổng hợp GPS, cài đặt ca/địa điểm chuẩn/GPS & Firebase (mở đúng
 // tab module Chấm công Zalo, WA & GPS), vệ tinh GPS + Lương (admin).
@@ -1660,7 +1545,6 @@ function FaceRecords() {
 }
 
 function ChamCongModulePanel({ isAdmin }) {
-  const [revision, setRevision] = useState(0)
   return (
     <div className="attendance-settings">
       <nav className="cham-cong-links" aria-label="Quản lý chấm công">
@@ -1668,8 +1552,7 @@ function ChamCongModulePanel({ isAdmin }) {
           <a key={view} className="cham-cong-link" href={`/attendance?view=${view}`}>{label}</a>
         ))}
       </nav>
-      {isAdmin && <FaceReviewPanel onReviewed={() => setRevision(n => n + 1)} />}
-      {isAdmin && <FaceTemplateStatusPanel revision={revision} />}
+      {isAdmin && <FaceTemplateStatusPanel />}
       {isAdmin && <FaceRecords />}
       <GpsSummaryPanel />
       {isAdmin && <SatellitePanel />}

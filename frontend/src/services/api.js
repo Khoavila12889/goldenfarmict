@@ -1792,15 +1792,6 @@ export function adminEnrollFace(payload) {
 export function adminGetFaceTemplateStatus(params = {}) {
   return api.get('/face-attendance/admin/template-status', { params })
 }
-export function adminGetFaceTemplateRequests() {
-  return api.get('/face-attendance/admin/template-requests')
-}
-export function adminApproveFaceTemplateRequest(id) {
-  return api.post('/face-attendance/admin/template-requests/' + id + '/approve')
-}
-export function adminRejectFaceTemplateRequest(id, payload) {
-  return api.post('/face-attendance/admin/template-requests/' + id + '/reject', payload)
-}
 export function gpsCloseActiveSessions() {
   return api.post('/gps-attendance/close-active')
 }

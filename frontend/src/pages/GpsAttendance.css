@@ -916,16 +916,21 @@
   }
   .gps-module-tabs .gps-tab svg { flex: 0 0 auto; }
   .gps-tab-label-full { display: none; }
-  .gps-tab-label-short { display: block; overflow-wrap: anywhere; }
+  .gps-module-tabs .gps-tab-label-short { display: block; white-space: nowrap; }
   .gps-module-tabs .gps-badge { position: absolute; margin: -34px 0 0 30px; }
   .gps-module-tabs .gps-tab { position: relative; }
 }
 
 @media (max-width:767px) {
   .gps-page .gps-module-tabs { display:flex; flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; }
-  .gps-page .gps-module-tabs .gps-tab { flex:none; min-width:68px; padding:6px; font-size:13px; }
+  .gps-page .gps-module-tabs .gps-tab { flex:0 0 auto; width:max-content; min-width:68px; padding:7px 10px; font-size:13px; white-space:nowrap; }
   .gps-page .gps-module-tabs .gps-tab.active { background:#0a5b35; color:white; }
   .gps-page :is(button,select,.gps-switch,.face-enroll-check) { min-height:44px; min-width:44px; }
   .gps-page .gps-slider { inset:9px 0; }
   .gps-page .face-card { background:transparent; padding:0; border:0; box-shadow:none; }
+}
+
+@media (min-width:768px) {
+  .gps-page .gps-module-tabs .gps-tab { flex: none; min-height: 44px; }
+  .gps-page .gps-module-tabs .gps-tab.active { background: #0a5b35; color: #fff; }
 }

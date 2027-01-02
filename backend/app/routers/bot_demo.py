@@ -890,11 +890,10 @@ def _salary_answer(user, question, stripped_q):
     lines = [f"Tháng: {month[5:]}/{month[:4]}"]
     if rec and rec.get("payment_date"):
         lines.append(f"Ngày thanh toán: {str(rec['payment_date'])[:10]}")
-    protected = bool(rec and rec.get("password")) and not salary_admin
-    if protected:
-        lines.append("Phiếu được bảo vệ bằng mật khẩu riêng")
+    if target == own or not salary_admin:
+        lines.append("Cần xác thực để xem phiếu")
         card["lines"] = lines
-        return _direct(f"Phiếu lương tháng {month[5:]}/{month[:4]} đã có. Để bảo vệ số lương, anh/chị bấm mở Phiếu lương và nhập mật khẩu phiếu tại đó; em không nhận mật khẩu qua chat.", [card], ["phiếu lương của tôi"])
+        return _direct(f"Phiếu lương tháng {month[5:]}/{month[:4]} đã có. Để bảo vệ số lương, anh/chị bấm mở Phiếu lương và xác thực bằng khuôn mặt hoặc mật khẩu phiếu. Không gửi mật khẩu qua chat.", [card], ["phiếu lương của tôi"])
     data = {}
     if rec:
         try: data = json.loads(rec.get("data_json") or "{}")

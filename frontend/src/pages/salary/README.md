@@ -30,9 +30,9 @@
 ```
 [SalarySlip.jsx]
   └─ useSalarySlip hook
-       └─ POST /api/salary/verify-and-view  { employee_code, month, password?, token, role }
+       └─ POST /api/salary/verify-and-view  { employee_code, month, password?, face_image?, token, role }
             ├─ 200 → salary data JSON
-            ├─ 401 → needPassword=true → show password form → retry with password
+            ├─ 401 → needPassword=true → show face verification and offer a password only when configured
             └─ 404 → "No salary slip" message
 ```
 
@@ -56,7 +56,7 @@ Self-contained component with these states:
 | State | Display |
 |-------|---------|
 | Loading | Spinner + "Đang tải..." |
-| Password required | Lock icon + password input form |
+| Verification required | Face verification or a configured slip password |
 | Error | Error message with details |
 | No data | "Chưa có phiếu lương tháng X/Y" |
 | Success | HTML-rendered salary slip |
@@ -106,7 +106,7 @@ Uses `table-layout: auto` to let columns auto-size. Number cells with `.text-rig
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/salary/verify-and-view` | View salary slip JSON (with optional password) |
+| `POST` | `/api/salary/verify-and-view` | View salary slip JSON after face verification or a valid slip password |
 
 ### Admin API (`salary_slips.py`)
 

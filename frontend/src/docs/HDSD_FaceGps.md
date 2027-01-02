@@ -8,12 +8,12 @@
   toạ độ cũ) và tự xác định IN hay OUT.
 - Chỉ dùng trên **APK GoldenFarm Android** hoặc **PWA iOS đã cài vào màn hình
   chính** (như Chấm công GPS trước đây). Web thường không chấm được.
-- Hệ thống đối chiếu khuôn mặt với dữ liệu đã duyệt của mã đăng nhập. Năm ảnh chờ duyệt được lưu tạm và xóa khỏi yêu cầu sau khi xử lý.
+- Máy nhận diện đối chiếu khuôn mặt với mẫu của tài khoản đang đăng nhập.
 
 ## II. QUY TRÌNH CHẤM VÀO (IN)
 
 1. Mở app GoldenFarm → **Chấm công GPS**, tab **Khuôn mặt** (khung hình ở trên cùng, các thẻ chức năng phía dưới khung). Camera tự mở.
-2. Nhìn thẳng vào khung oval, đủ sáng, không che mặt.
+2. Nhìn thẳng vào camera và giữ mặt trong khung oval đến khi hiện “Đang xác thực…”. Chấm công và mở phiếu lương đều tự kiểm tra khuôn mặt. Chỉ cần quay trái, phải khi đăng ký mẫu.
 3. Bấm **Chấm công IN/OUT** một lần.
 4. Máy lấy toạ độ mới nhất + chụp mặt cùng lúc, nhận diện và hiện thông báo
    biểu tượng vào màu xanh kèm vị trí, ngày và giờ.
@@ -38,8 +38,8 @@
 
 1. Bấm **Cập nhật dữ liệu xác thực**, đồng ý sử dụng dữ liệu của chính mình. Để trọn mặt và cằm trong khung oval, bỏ khẩu trang và kính râm.
 2. Chọn **Quay chậm 5 bước (~16 giây)**. Nhìn thẳng, quay trái, quay phải, ngẩng rồi cúi nhẹ. Mỗi bước di chuyển chậm trong 1,6 giây và giữ yên ít nhất 1,6 giây. Nếu ảnh mờ, làm lại bước đang hiển thị.
-3. Kiểm tra năm ảnh rồi bấm **Gửi dữ liệu chờ duyệt**. Chưa được duyệt thì chưa chấm công được. Nếu bị từ chối, xem lý do và cập nhật lại. Khi được duyệt, nút cập nhật sẽ ẩn.
-4. Trong **Phiếu lương**, nhập mật khẩu hoặc chọn **Mở bằng khuôn mặt** để xác thực cho chính tài khoản đang đăng nhập.
+3. Kiểm tra năm ảnh rồi bấm **Đăng ký khuôn mặt**. Khi máy chấp nhận mẫu, bạn có thể chấm công ngay. Nếu đã gửi ảnh trước đây, bạn có thể chọn **Xác thực bằng 5 ảnh đã gửi** hoặc lấy mẫu lại.
+4. Trong **Phiếu lương**, nhập mật khẩu hoặc chọn **Mở bằng khuôn mặt**. Camera tự quét một lần khi sẵn sàng. Nếu chưa nhận diện được, nhìn thẳng rồi bấm **Quét lại**.
 
 ## V. LỖI THƯỜNG GẶP
 
@@ -53,8 +53,6 @@
 | Chưa cấu hình máy nhận diện / không kết nối được | Báo IT (lỗi cấu hình/kết nối máy nhận diện, không phải lỗi điện thoại) |
 
 ## VI. Quản trị chấm công
-
-Vào **Cài đặt → Chấm công → Duyệt xác thực**. Kiểm tra đúng người và đủ năm ảnh rõ nét trước khi chọn **Duyệt dữ liệu**. Khi chọn **Không duyệt**, phải nhập lý do để nhân viên biết cần sửa gì. Thẻ đã xử lý biến mất và danh sách tự cập nhật.
 
 Trong **Nhân viên và dữ liệu xác thực**, tìm theo tên, mã nhân viên, ID hoặc phòng ban và lọc theo trạng thái. Bấm tên để mở hồ sơ trong mục Nhân viên. Chỉ quản trị viên xem được chi tiết xác thực khi chấm công.
 

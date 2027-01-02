@@ -61,14 +61,14 @@ const iconMap = {
 }
 
 const allNavItems = [
-  { path: '/', label: 'Dashboard', icon: 'dashboard', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/', label: 'Trang chủ', icon: 'dashboard', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/reports', label: 'Báo cáo', icon: 'reports', roles: ['head', 'deputy', 'manager', 'admin'] },
   { path: '/wa-records', label: 'Thông báo WhatsApp', icon: 'waRecords', roles: ['admin'] },
   { path: '/zalo-records', label: 'Thông báo Zalo', icon: 'zaloRecords', roles: ['admin'] },
   { path: '/attendance', label: 'Chấm công Zalo, WA & GPS', icon: 'attendance', roles: ['admin'] },
   { path: '/cham-cong-gps', label: 'Chấm công GPS', icon: 'gpsAttendance', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/todos', label: 'Công việc (Todos)', icon: 'todos', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
-  { path: '/chat', label: 'Chat', icon: 'chat', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
+  { path: '/chat', label: 'Tin nhắn', icon: 'chat', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/bot-demo', label: 'Trợ lý AI (demo)', icon: 'botDemo', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/mail', label: 'Mail', icon: 'mail', roles: ['user', 'head', 'deputy', 'manager', 'admin'] },
   { path: '/employees', label: 'Nhân viên', icon: 'employees', roles: ['head', 'deputy', 'manager', 'admin'] },
@@ -1115,7 +1115,7 @@ export default function Layout() {
         </div>
 
         <div className="bk-topbar-center">
-          <button type="button" className="bk-topbar-logo-btn" onClick={() => { closeMenu(); navigate('/') }} aria-label="Về Dashboard">
+          <button type="button" className="bk-topbar-logo-btn" onClick={() => { closeMenu(); navigate('/') }} aria-label="Về trang chủ">
             <BrandLogo alt="GOLDENFARM ICT" imgClassName="bk-topbar-logo" />
           </button>
         </div>
@@ -1357,7 +1357,7 @@ export default function Layout() {
       {!location.pathname.startsWith('/chat') && location.pathname !== '/bot-demo' && (
         <nav className="gf-mbottom" aria-label="Điều hướng chính">
           <NavLink to="/" end className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
-            <PhosphorDuotoneIcon name="dashboard" size={26} /><span>Dashboard</span>
+            <PhosphorDuotoneIcon name="dashboard" size={26} /><span>Trang chủ</span>
           </NavLink>
           <NavLink to="/todos" className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
             <PhosphorDuotoneIcon name="todos" size={26} /><span>Công việc</span>
@@ -1367,12 +1367,12 @@ export default function Layout() {
             <span>Trợ lý AI</span>
           </NavLink>
           <NavLink to="/chat" className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}
-            aria-label={chatUnread > 0 ? `Chat, ${chatUnread} phòng có tin chưa đọc` : 'Chat'}>
+            aria-label={chatUnread > 0 ? `Tin nhắn, ${chatUnread} phòng có tin chưa đọc` : 'Tin nhắn'}>
             <span className="gf-mbottom-iconwrap">
               <PhosphorDuotoneIcon name="chat" size={26} />
               {chatUnread > 0 && <span className="gf-mbottom-badge">{chatUnread > 99 ? '99+' : chatUnread}</span>}
             </span>
-            <span>Chat</span>
+            <span>Tin nhắn</span>
           </NavLink>
           <NavLink to="/profile" className={({ isActive }) => `gf-mbottom-item${isActive ? ' is-active' : ''}`}>
             <PhosphorDuotoneIcon name="profile" size={26} /><span>Tài khoản</span>

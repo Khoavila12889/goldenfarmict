@@ -20,7 +20,7 @@ const MONTH_NAMES = [
 
 export default function SalarySlip() {
   const {
-    selectedMonth, salaryData, isLoading, error, needPassword,
+    selectedMonth, salaryData, isLoading, error, needPassword, faceOnly,
     pdfExporting, pdfEnabled, uploadDate, paymentDate,
     fetchSalarySlip, downloadPdf, changeMonth,
   } = useSalarySlip()
@@ -29,7 +29,7 @@ export default function SalarySlip() {
   const [faceMode, setFaceMode] = useState(false)
   const [faceBusy, setFaceBusy] = useState(false)
   const faceVideoRef = useRef(null)
-  const capture = usePassiveCapture(faceVideoRef)
+  const { capture, scanStage } = usePassiveCapture(faceVideoRef)
   const faceStreamRef = useRef(null)
   const [pwdError, setPwdError] = useState('')
   const [pdfMsg, setPdfMsg] = useState(null)
@@ -76,7 +76,7 @@ export default function SalarySlip() {
         element: '.salary-pwd-modal',
         popover: {
           title: 'Phiếu lương',
-          description: 'Nhập mật khẩu được cung cấp để mở khóa phiếu lương.',
+          description: 'Xác thực bằng khuôn mặt hoặc nhập mật khẩu phiếu lương.',
           side: 'top',
           showButtons: ['next', 'close'],
           nextBtnText: '>>',
@@ -462,7 +462,9 @@ export default function SalarySlip() {
   /* Mở phiếu lương bằng khuôn mặt song song mật khẩu (1.0.324):
      quét mặt verify 1:1 đúng mã đăng nhập ở backend/vệ tinh. */
   const [faceReady, setFaceReady] = useState(false)
+  const autoScan = useRef(false)
   const stopFaceCamera = () => {
+    autoScan.current = false
     setFaceReady(false)
     try { faceStreamRef.current?.getTracks().forEach((t) => t.stop()) } catch (_) {}
     faceStreamRef.current = null
@@ -478,13 +480,22 @@ export default function SalarySlip() {
       }
       faceStreamRef.current = stream
       if (faceVideoRef.current) {
+        autoScan.current = true
         faceVideoRef.current.srcObject = stream
         await faceVideoRef.current.play().catch(() => {})
       }
     } catch (_) {
       setFaceMode(false)
-      setPwdError('Không mở được camera. Kiểm tra quyền camera hoặc nhập mật khẩu.')
+      setPwdError('Không mở được camera. Hãy kiểm tra quyền truy cập camera.')
     }
+  }
+  // A tap on “Mở bằng khuôn mặt” starts exactly one attempt. A resumed
+  // camera or a failed match must never submit another scan automatically.
+  const onFacePlaying = () => {
+    setFaceReady(true)
+    if (!autoScan.current) return
+    autoScan.current = false
+    submitFaceUnlock()
   }
   const submitFaceUnlock = async () => {
     const video = faceVideoRef.current
@@ -522,20 +533,21 @@ export default function SalarySlip() {
       {/* Password overlay */}
       {!isLoading && needPassword && (
         <div className="salary-pwd-overlay">
-          <div className="salary-pwd-modal">
-            <button disabled={faceBusy} className="salary-pwd-close" onClick={handleClosePwd} title="Đóng">
-              <X size={20} />
-            </button>
-            {!faceMode && <Lock size={80} className="salary-lock-icon" />}
-            <h3 className="salary-pwd-heading">{faceMode ? 'Mở phiếu lương' : 'Mở Phiếu lương bằng mật khẩu hoặc khuôn mặt'}</h3>
+          <div className={`salary-pwd-modal${faceMode ? ' is-camera' : ''}`} role="dialog" aria-modal="true" aria-labelledby="salary-unlock-title">
+            <div className="salary-unlock-header">
+              <h3 id="salary-unlock-title" className="salary-pwd-heading">Mở phiếu lương</h3>
+              <button disabled={faceBusy} className="salary-pwd-close" onClick={handleClosePwd} aria-label="Đóng">
+                <X size={20} />
+              </button>
+            </div>
             {faceMode ? (
               <div className="salary-face-box">
-                <FaceCamera videoRef={faceVideoRef} cameraOn={faceReady} busy={faceBusy} onPlaying={() => setFaceReady(true)} />
+                <FaceCamera scanStage={scanStage} videoRef={faceVideoRef} cameraOn={faceReady} busy={faceBusy} onPlaying={onFacePlaying} />
                 <div className="salary-face-actions">
-                  <button onClick={submitFaceUnlock} disabled={faceBusy || !faceReady} className="salary-btn salary-btn-primary">
-                    <ScanFace size={18} /> {faceBusy ? 'Đang nhận diện…' : 'Mở phiếu lương'}
+                  <button onClick={submitFaceUnlock} aria-busy={faceBusy} disabled={faceBusy || !faceReady} className="salary-btn salary-btn-primary">
+                    <ScanFace size={18} /> {faceBusy ? 'Đang quét…' : faceReady ? 'Quét lại' : 'Đang mở…'}
                   </button>
-                  <button disabled={faceBusy} onClick={() => { stopFaceCamera(); setFaceMode(false) }} className="salary-btn">Nhập mật khẩu</button>
+                  <button disabled={faceBusy} onClick={() => { stopFaceCamera(); setFaceMode(false) }} className="salary-btn">{faceOnly ? 'Quay lại' : 'Nhập mật khẩu'}</button>
                 </div>
               </div>
             ) : (
@@ -543,7 +555,7 @@ export default function SalarySlip() {
                 <ScanFace size={20} /> Mở bằng khuôn mặt
               </button>
             )}
-            {!faceMode && (<div className="salary-pwd-row">
+            {!faceMode && !faceOnly && (<div className="salary-pwd-row">
               <input
                 type="password"
                 value={pwd}
@@ -557,7 +569,7 @@ export default function SalarySlip() {
               <button onClick={handleSubmit} className="salary-btn salary-btn-primary">Xem</button>
             </div>)}
             {pwdError && <p className="salary-pwd-error">{pwdError}</p>}
-            {error && error !== 'Nhập mật khẩu phiếu lương' && (
+            {error && (
               <p className="salary-pwd-error">{error}</p>
             )}
           </div>

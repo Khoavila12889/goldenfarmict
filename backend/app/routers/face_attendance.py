@@ -35,8 +35,6 @@ from pydantic import BaseModel, Field
 
 from ..core.auth import verify_session
 from ..core.db import execute, fetchall, fetchone, fetchone_commit
-from sqlalchemy import text
-from ..core.session import SessionLocal
 
 log = logging.getLogger("face_attendance")
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -113,10 +111,7 @@ def ensure_face_tables() -> None:
         "CREATE INDEX IF NOT EXISTS ix_face_att_emp_created "
         "ON face_attendance_records (employee_code, created_at DESC)"
     )
-    # Mẫu nhân viên tự tạo KHÔNG dùng ngay: nằm chờ admin kiểm tra/duyệt
-    # cuối cùng. 5 khung giữ tạm để admin xem đúng người/đủ chất lượng;
-    # duyệt xong (hoặc không duyệt) là xoá ảnh, chỉ còn mẫu nhận diện
-    # mã hoá ở FaceCheck.
+    # Giữ bảng cũ để nhân viên có thể dùng lại 5 ảnh đã gửi.
     execute(
         """
         CREATE TABLE IF NOT EXISTS face_template_requests (
@@ -232,13 +227,20 @@ _PASSIVE_ERROR = "Chưa thấy người thật. Giữ mặt trong khung rồi th
 
 
 def _identify_motion(code: str, images: List[str], challenge: str) -> dict:
-    if (challenge not in ("", "passive") or len(images) != 7
+    challenge = challenge or "passive"
+    if challenge.startswith("flash1:"):
+        valid = (sorted(challenge[7:]) == ["B", "G", "R"]
+                 and len(images) == 4)
+    else:
+        # Older OTA during rollout: passive burst, FaceCheck still gates it.
+        valid = challenge == "passive" and 4 <= len(images) <= 7
+    if (not valid
             or any(not 100 <= len(frame) <= 900000 for frame in images)
-            or len(set(images)) != 7):
+            or len(set(images)) == 1):
         raise HTTPException(422, _PASSIVE_ERROR)
     try:
         result = _facecheck_call("/api/internal/identify", {
-            "code": str(code), "images": images, "challenge": "passive",
+            "code": str(code), "images": images, "challenge": challenge,
         })
     except HTTPException as exc:
         if exc.status_code == 422 and "quay mặt" in str(exc.detail).lower():
@@ -333,13 +335,9 @@ def face_check(
     if not (-90 <= body.latitude <= 90 and -180 <= body.longitude <= 180):
         raise HTTPException(400, "Toạ độ GPS không hợp lệ")
 
-    latest = _latest_request(emp_code)
-    if latest and latest["status"] != "approved":
-        raise HTTPException(403, "Dữ liệu xác thực chưa được duyệt.")
-
     # Verify 1:1 theo ma dang nhap (khong identify 1:N): hai mau cung
     # mot khuon mat (vd 10135 + 10474) bi 1:N tu choi "hai mau qua giong"
-    # du nhan vien da co mau duyet. Gui code de FaceCheck doi chieu dung
+    # du nhan vien da co mau. Gui code de FaceCheck doi chieu dung
     # mau cua nguoi dang dang nhap, giong duong ve tinh.
     ident = _identify_motion(emp_code, body.images, body.challenge)
     identified_code = str(ident.get("code") or "")
@@ -555,7 +553,8 @@ def face_check(
 
 class FaceSelfEnrollBody(BaseModel):
     consent: bool = False
-    images: List[str] = Field(..., min_length=5, max_length=5)
+    reuse_previous: bool = False
+    images: Optional[List[str]] = Field(None, min_length=5, max_length=5)
 
 
 def _has_template(employee_code: str):
@@ -620,10 +619,7 @@ def self_enroll(
     x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
     x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
 ):
-    """Nhân viên tự tạo mẫu -> gửi chờ ADMIN kiểm tra duyệt cuối cùng.
-
-    Chưa duyệt thì chưa có mẫu chính thức, chưa chấm IN/OUT được.
-    """
+    """Đăng ký trực tiếp với FaceCheck cho chính tài khoản đăng nhập."""
     ensure_face_tables()
     user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
     if not body.consent:
@@ -633,189 +629,40 @@ def self_enroll(
         raise HTTPException(409, "Bạn đã có dữ liệu xác thực. Cần cập nhật lại thì liên hệ quản trị.")
     if has is None:
         raise HTTPException(502, "Chưa kiểm tra được dữ liệu xác thực hiện có. Thử lại sau ít phút.")
-    for img in body.images:
-        if not isinstance(img, str) or len(img) < 1000 or len(img) > 700000:
-            raise HTTPException(400, "Khung xác thực không hợp lệ. Quay lại video xác thực.")
-    name, dept = _emp_info(user["user_code"], user.get("user_dept") or "")
-    try:
-        row = fetchone_commit(
-            "INSERT INTO face_template_requests "
-            "(employee_code, employee_name, department, images, status) "
-            "VALUES (:c, :n, :d, :i, 'pending') RETURNING id, created_at",
-            {"c": user["user_code"], "n": name, "d": dept,
-             "i": json.dumps(body.images)},
-        )
-    except Exception:
-        raise HTTPException(409, "Dữ liệu đang chờ duyệt. Bạn có thể chấm công sau khi được duyệt.")
-    return {"ok": True, "status": "pending", "request_id": (row or {}).get("id"),
-            "message": "Đã gửi dữ liệu xác thực. Chờ admin kiểm tra duyệt, duyệt xong mới chấm IN/OUT được."}
+    code = user["user_code"]
+    images = body.images
+    if body.reuse_previous:
+        previous = fetchone(
+            "SELECT images FROM face_template_requests "
+            "WHERE employee_code = :c AND status = 'pending'", {"c": code})
+        try:
+            images = json.loads(previous["images"]) if previous else None
+        except (ValueError, TypeError):
+            images = None
+    if not isinstance(images, list) or len(images) != 5 or any(
+        not isinstance(img, str) or not 1000 <= len(img) <= 700000 for img in images
+    ):
+        raise HTTPException(422, "Cần đủ 5 khung hình hợp lệ. Vui lòng lấy mẫu lại.")
+    name, _ = _emp_info(code, user.get("user_dept") or "")
+    result = _facecheck_call("/api/internal/enroll", {
+        "code": code, "name": name, "consent": True, "replace": False, "images": images,
+    })
+    if not isinstance(result, dict) or result.get("ok") is False:
+        raise HTTPException(422, "Máy nhận diện chưa chấp nhận mẫu. Vui lòng lấy mẫu lại.")
+    if result.get("ok") is not True and _has_template(code) is not True:
+        raise HTTPException(502, "Chưa xác nhận được mẫu khuôn mặt. Vui lòng thử lại.")
+    # Chỉ giải phóng ảnh tạm cũ sau khi máy nhận diện đã nhận mẫu.
+    execute(
+        "UPDATE face_template_requests SET status = 'approved', images = '', "
+        "reviewed_by = 'FaceCheck', reviewed_at = now() "
+        "WHERE employee_code = :c AND status = 'pending'", {"c": code})
+    return {"ok": True, "status": "approved", "has_template": True,
+            "message": "Đã đăng ký khuôn mặt. Bạn có thể chấm công ngay."}
 
 
 def _require_admin(user: dict) -> None:
     if user.get("user_role") != "admin":
-        raise HTTPException(403, "Chỉ admin mới kiểm tra duyệt dữ liệu xác thực")
-
-
-@router.get("/admin/template-requests")
-def admin_template_requests(
-    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
-    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
-    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
-    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
-):
-    ensure_face_tables()
-    user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
-    _require_admin(user)
-    rows = fetchall(
-        "SELECT id, employee_code, employee_name, department, images, status, created_at "
-        "FROM face_template_requests WHERE status = 'pending' "
-        "ORDER BY created_at ASC LIMIT 50",
-        {},
-    )
-    out = []
-    for r in rows:
-        try:
-            images = json.loads(r.get("images") or "[]")
-        except Exception:
-            images = []
-        out.append({
-            "id": r.get("id"), "employee_code": r.get("employee_code"),
-            "employee_name": r.get("employee_name"), "department": r.get("department"),
-            "status": r.get("status"), "images": images,
-            "created_at": r["created_at"].isoformat() if isinstance(r.get("created_at"), datetime) else r.get("created_at"),
-        })
-    return {"ok": True, "requests": out}
-
-
-class FaceReviewBody(BaseModel):
-    note: str = Field(default="", max_length=300)
-
-
-
-def _already_reviewed(request_id: int):
-    """Yêu cầu đã được duyệt/không duyệt rồi (bấm đúp, hai phiên admin,
-    danh sách cũ trên điện thoại): trả trạng thái thật thay vì 404 để
-    giao diện làm mới danh sách, không kẹt lỗi 'Không còn dữ liệu...'."""
-    req = fetchone(
-        "SELECT id, employee_code, employee_name, status, note "
-        "FROM face_template_requests WHERE id = :id",
-        {"id": request_id},
-    )
-    if not req:
-        raise HTTPException(404, "Không tìm thấy dữ liệu chờ duyệt này. Danh sách đã làm mới, kiểm tra lại.")
-    if req.get("status") == "approved":
-        msg = (f"Dữ liệu xác thực {req['employee_name']} ({req['employee_code']}) "
-               "đã được duyệt rồi. Danh sách chờ duyệt đã làm mới.")
-    elif req.get("status") == "rejected":
-        msg = (f"Dữ liệu xác thực {req['employee_name']} ({req['employee_code']}) "
-               "đã không duyệt rồi, nhân viên cập nhật lại. Danh sách chờ duyệt đã làm mới.")
-    else:
-        msg = "Dữ liệu này đã được xử lý rồi. Danh sách chờ duyệt đã làm mới."
-    return {"ok": True, "status": req.get("status"), "already_processed": True,
-            "employee_code": req.get("employee_code"), "message": msg}
-
-
-@router.post("/admin/template-requests/{request_id}/approve")
-def admin_approve_template(
-    request_id: int,
-    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
-    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
-    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
-    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
-):
-    """Admin kiểm tra 5 khung xong mới duyệt: lúc này mới lưu mẫu chính
-    thức vào máy nhận diện, rồi xoá ảnh chờ duyệt."""
-    ensure_face_tables()
-    user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
-    _require_admin(user)
-    # Lock before calling FaceCheck, including across worker processes.
-    with SessionLocal() as session:
-        req = session.execute(text(
-            "SELECT * FROM face_template_requests WHERE id = :id FOR UPDATE"
-        ), {"id": request_id}).mappings().first()
-        if req and req["status"] == "pending":
-            return _approve_locked(session, req, user)
-    return _already_reviewed(request_id)
-
-
-def _approve_locked(session, req, user):
-    request_id = req["id"]
-    try:
-        images = json.loads(req.get("images") or "[]")
-    except Exception:
-        images = []
-    if len(images) != 5:
-        raise HTTPException(422, "Dữ liệu chờ duyệt thiếu khung hình, yêu cầu nhân viên cập nhật lại")
-    try:
-        result = _facecheck_call(
-            "/api/internal/enroll",
-            {"code": req["employee_code"], "name": req["employee_name"],
-             "consent": True, "replace": True, "images": images},
-        )
-    except HTTPException as exc:
-        # Khung xác thực không dùng được (không thấy khuôn mặt rõ): giữ
-        # 'pending' thì nhân viên kẹt vĩnh viễn, không gửi lại được.
-        # Chuyển không duyệt kèm lý do để nhân viên cập nhật lại dữ liệu xác thực ngay.
-        if exc.status_code in (400, 422):
-            note = ("Khung xác thực không thấy khuôn mặt rõ nên chưa duyệt được. "
-                    "Cập nhật lại dữ liệu xác thực: đủ sáng, mặt trọn trong khung oval, "
-                    "không bị che, quay đủ 5 góc theo hướng dẫn.")
-            session.execute(text(
-                "UPDATE face_template_requests SET status = 'rejected', images = '', "
-                "note = :note, reviewed_by = :by, reviewed_at = now() "
-                "WHERE id = :id AND status = 'pending'"),
-                {"note": note, "by": user["user_code"], "id": request_id},
-            )
-            session.commit()
-            log.warning("Duyệt dữ liệu %s không được (%s), đã chuyển không duyệt để lấy lại",
-                        req["employee_code"], exc.detail)
-            raise HTTPException(422, f"Chưa duyệt được dữ liệu xác thực {req['employee_name']} "
-                                     f"({req['employee_code']}): {note}")
-        raise
-    session.execute(text(
-        "UPDATE face_template_requests SET status = 'approved', images = '', "
-        "reviewed_by = :by, reviewed_at = now() WHERE id = :id AND status = 'pending'"),
-        {"by": user["user_code"], "id": request_id},
-    )
-    session.commit()
-    return {"ok": True, "status": "approved",
-            "employee_code": req["employee_code"],
-            "message": f"Đã duyệt dữ liệu xác thực {req['employee_name']} ({req['employee_code']})",
-            "enroll": result}
-
-
-@router.post("/admin/template-requests/{request_id}/reject")
-def admin_reject_template(
-    request_id: int,
-    body: FaceReviewBody,
-    x_user_code: Optional[str] = Header(None, alias="X-User-Code"),
-    x_user_role: Optional[str] = Header(None, alias="X-User-Role"),
-    x_user_dept: Optional[str] = Header(None, alias="X-User-Dept"),
-    x_user_token: Optional[str] = Header(None, alias="X-User-Token"),
-):
-    ensure_face_tables()
-    user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)
-    _require_admin(user)
-    req = fetchone(
-        "SELECT id, employee_code, employee_name FROM face_template_requests "
-        "WHERE id = :id AND status = 'pending'",
-        {"id": request_id},
-    )
-    if not req:
-        return _already_reviewed(request_id)
-    if not (body.note or "").strip():
-        raise HTTPException(400, "Nhập lý do không duyệt — nhân viên sẽ thấy lý do này để cập nhật lại dữ liệu xác thực.")
-    updated = fetchone_commit(
-        "UPDATE face_template_requests SET status = 'rejected', images = '', "
-        "note = :note, reviewed_by = :by, reviewed_at = now() "
-        "WHERE id = :id AND status = 'pending' RETURNING id",
-        {"note": (body.note or "").strip(), "by": user["user_code"], "id": request_id},
-    )
-    if not updated:
-        return _already_reviewed(request_id)
-    return {"ok": True, "status": "rejected",
-            "employee_code": req["employee_code"],
-            "message": f"Đã không duyệt dữ liệu xác thực {req['employee_name']} ({req['employee_code']}), nhân viên cập nhật lại"}
+        raise HTTPException(403, "Chỉ quản trị viên được quản lý dữ liệu xác thực")
 
 
 @router.get("/admin/templates")
@@ -880,9 +727,7 @@ def admin_template_status(
 ):
     """Danh sách admin: mọi nhân viên + trạng thái dữ liệu xác thực.
 
-    Nguồn: module Nhân viên (employees) là danh sách gốc; mẫu đã duyệt
-    theo FaceCheck (kèm source mail/legacy-aws); chờ/không duyệt theo
-    yêu cầu mới nhất. Tìm theo mã/tên/phòng, lọc theo trạng thái.
+    Ưu tiên mẫu FaceCheck, sau đó hiển thị trạng thái hồ sơ cũ.
     """
     ensure_face_tables()
     user = _auth_user(x_user_code, x_user_role, x_user_dept, x_user_token)

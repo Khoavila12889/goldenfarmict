@@ -18,8 +18,8 @@ export const ENROLL_STEPS = [
   'Cúi mặt xuống nhẹ',
 ]
 
-const neutral = 'Đưa mặt vào trong khung oval'
-const ready = 'Đủ sáng · mặt trong khung oval'
+const neutral = 'Đưa mặt vào khung'
+const ready = 'Giữ mặt trong khung'
 
 // The camera and oval share a centre. Absolute offsets also work for mirrored video.
 function faceGuide(box, frame, video, oval, context) {
@@ -46,7 +46,7 @@ function faceGuide(box, frame, video, oval, context) {
 
 // Measure the oval's centre even on WebViews without FaceDetector.
 // Keep highlights intact with a monotone curve anchored at black and white.
-export function drawFaceFrame(video, canvas) {
+export function drawFaceFrame(video, canvas, { enhance = true } = {}) {
   const w = canvas.width, h = canvas.height
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   ctx.drawImage(video, 0, 0, w, h)
@@ -63,7 +63,7 @@ export function drawFaceFrame(video, canvas) {
   }
   let median = 0, count = 0
   while (median < 255 && (count += hist[median]) < samples / 2) median++
-  if (median < 112) {
+  if (enhance && median < 112) {
     const gamma = Math.max(.52, Math.log(112 / 255) / Math.log(Math.max(1, median) / 255))
     const lut = new Uint8ClampedArray(256)
     for (let i = 0; i < 256; i++) lut[i] = Math.min(i * 3, 255 * (i / 255) ** gamma)
@@ -241,58 +241,91 @@ function useFaceGuide(videoRef, ovalRef, cameraOn) {
 }
 
 // Preview is mirrored by CSS only. Send the original sensor orientation.
+// Company-basic proof: one white base frame + R/G/B screen-light frames in
+// random order. The oval/UI colour follows each stage smoothly; no turn
+// guidance and no motion-liveness gate for a still, real face.
 export function usePassiveCapture(videoRef) {
   const active = useRef(false)
+  const [scanStage, setScanStage] = useState('')
   const capture = async () => {
     if (active.current) return null
     active.current = true
     const video = videoRef.current
     const stream = video?.srcObject
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+    const started = performance.now()
     try {
       if (!video || !stream) return null
-      await wait(200)
       for (let i = 0; video.readyState < 2 && i < 10; i++) await wait(50)
+      if (!video.videoWidth || !video.videoHeight) return null
       const canvas = document.createElement('canvas')
       const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
       canvas.width = Math.round(video.videoWidth * scale)
       canvas.height = Math.round(video.videoHeight * scale)
-      const images = []
-      const start = performance.now()
-      for (let offset = 0; offset <= 1000; offset += 200) {
-        if (offset) await wait(Math.max(0, start + offset - performance.now()))
-        if (videoRef.current !== video || video.srcObject !== stream ||
-            video.paused || video.readyState < 2 || document.hidden ||
-            !canvas.width || !canvas.height || performance.now() - start > 2000) return null
-        drawFaceFrame(video, canvas)
-        images.push(canvas.toDataURL('image/jpeg', 0.88).split(',')[1])
+      const order = ['R', 'G', 'B']
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[order[i], order[j]] = [order[j], order[i]]
       }
-      return { images, challenge: 'passive' }
+      const stages = ['base', ...order]
+      const images = []
+      for (const stage of stages) {
+        setScanStage(stage)
+        // Let the screen colour settle on skin before capturing. Short
+        // enough to feel instant, long enough for exposure/reflection.
+        await wait(stage === 'base' ? 150 : 185)
+        let image = ''
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (videoRef.current !== video || video.srcObject !== stream ||
+              video.paused || video.readyState < 2 || document.hidden ||
+              !canvas.width || !canvas.height ||
+              performance.now() - started > 2400) return null
+          // Raw colour for reflection measurement; FaceCheck enhances a
+          // copy server-side for detection/embedding.
+          drawFaceFrame(video, canvas, { enhance: false })
+          image = canvas.toDataURL('image/jpeg', 0.86).split(',')[1]
+          if (image && !images.includes(image)) break
+          image = ''
+          await wait(55)
+        }
+        if (!image) return null
+        images.push(image)
+      }
+      return {
+        images,
+        challenge: `flash1:${order.join('')}`,
+        capture_ms: Math.round(performance.now() - started),
+      }
     } finally {
       active.current = false
+      setScanStage('')
     }
   }
-  return capture
+  return { capture, scanStage }
 }
 
 export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying, busy, success,
   creatingTemplate, recording, enrollStep, enrollPhase, enrollImages = [],
-  guideOverlayText }) {
+  guideOverlayText, scanStage }) {
   const fill = busy === true || busy === 'check'
   const previewRef = useRef(null)
   usePreview(videoRef, previewRef, cameraOn, fill)
   const ovalRef = useRef(null)
   const guide = useFaceGuide(videoRef, ovalRef, cameraOn)
   const correction = cameraOn && guide !== neutral && guide !== ready
-  const showStep = recording && !correction
-  const message = recording
-    ? (correction ? guide : guideOverlayText || neutral)
-    : busy === 'record' || enrollImages.length === 5
-      ? guideOverlayText
-      : cameraOn ? guide : neutral
+  const enrolling = Boolean(creatingTemplate && recording)
+  const showStep = enrolling && !correction
+  const verifying = !creatingTemplate && cameraOn && !correction
+  let message = cameraOn ? guide : neutral
+  if (verifying) {
+    message = !fill ? 'Nhìn thẳng vào camera'
+      : scanStage ? 'Giữ mặt trong khung' : 'Đang xác thực…'
+  } else if (showStep || (creatingTemplate && !recording && (busy === 'record' || enrollImages.length === 5))) {
+    message = guideOverlayText || neutral
+  }
   const Direction = [ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown][enrollStep]
   return (
-      <div className={`face-viewport gf-camera ${fill ? "is-fill" : ""} ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
+      <div data-light={fill && scanStage || undefined} className={`face-viewport gf-camera ${fill ? "is-fill" : ""} ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
         <video ref={videoRef} autoPlay onPlaying={onPlaying} playsInline muted className={cameraOn ? 'is-on' : ''} />
         <canvas ref={previewRef} aria-hidden="true" />
         <div ref={ovalRef} className="face-oval" aria-hidden="true" />
@@ -310,10 +343,10 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
             {cameraOn ? 'Camera sẵn sàng' : 'Camera đang tắt'}
           </span>
         )}
-          <div className={`face-guide-overlay ${recording ? 'is-recording' : ''} ${enrollPhase ? `is-${enrollPhase}` : ''}`} role="status" aria-live="polite">
+          <div className={`face-guide-overlay ${enrolling ? 'is-recording' : ''} ${enrolling && enrollPhase ? `is-${enrollPhase}` : ''}`} role="status" aria-live="polite">
             {showStep && Direction && <Direction size={16} aria-hidden="true" />}
             <span className="face-guide-overlay-text">{message}</span>
-            {recording && <span className="face-guide-dots" aria-hidden="true">
+            {enrolling && <span className="face-guide-dots" aria-hidden="true">
               {ENROLL_STEPS.map((step, i) => (
                 <span
                   key={step}

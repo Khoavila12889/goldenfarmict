@@ -2212,3 +2212,6 @@ Quy trình người dùng: `docs/HDSD_FaceGps.md` (cũng hiện trong app tại
 - Trên điện thoại, vuốt ngang thanh thẻ để chuyển mục. Bảng công, phân ca và ngày lễ cuộn trong vùng bảng. Ô ngày tối thiểu 44×44px.
 - Sau khi chấm, biểu tượng vào hoặc ra đi kèm vị trí, ngày và giờ. Ảnh xem trước và ảnh chờ duyệt hiển thị trọn khung.
 - Đã triển khai frontend local. SHA-256 OTA `1fa6707f7eaea72eb273c7a08456127c152c84ea46be62bab269e7ed39f594da`. Gói vệ tinh `backups/ota327-20261231-223351/gf-web-327.tgz` chờ triển khai.
+
+### 1.0.333 · Mở phiếu lương
+Chọn **Mở bằng khuôn mặt**, đưa mặt vào khung và bấm **Mở phiếu lương**. Đèn hỗ trợ sáng quanh khung bầu dục khi xác thực. Chọn **Nhập mật khẩu** để đổi cách mở. Trong Chấm công, vuốt ngang hàng tab để đến **Nghỉ phép**. Thanh dưới dùng tên **Trang chủ** và **Tin nhắn**.

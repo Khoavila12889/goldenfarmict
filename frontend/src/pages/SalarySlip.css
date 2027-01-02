@@ -1720,17 +1720,104 @@ svg[class*="driver-stage"] {
 }
 
 /* Mở phiếu lương bằng khuôn mặt (1.0.324) */
-.salary-face-open-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;margin:0 0 14px;border:1.5px solid #0a5b35;border-radius:12px;background:#eaf5ee;color:#0a5b35;font-size:16px;font-weight:700;cursor:pointer}
-.salary-face-box{display:flex;flex-direction:column;gap:10px;margin-bottom:6px}
-.salary-face-actions{display:flex;gap:10px}
-.salary-face-actions .salary-btn{flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px}
-
-@media (max-width:767px), (min-width:768px) {
-  .salary-pwd-modal .salary-face-box { width:100%; min-width:0; flex-shrink:0; }
-  .salary-face-box .salary-face-actions .salary-btn { min-width:0; white-space:normal; padding:8px; }
-  .salary-pwd-modal:has(.salary-face-box) { max-height:94vh; overflow:auto; padding-block:18px; }
-}
 @media (max-width:767px) {
-  .salary-pwd-modal .salary-pwd-close { min-height:44px; min-width:44px; }
-  .salary-pwd-modal button:disabled { opacity:1; cursor:default; }
+  .salary-container .salary-pwd-overlay { padding: 10px; }
+}
+@media (min-width:768px) {
+  .salary-container .salary-pwd-overlay { padding: 20px; }
+}
+@media (max-width:767px), (min-width:768px) {
+  .salary-container .salary-pwd-modal {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 376px;
+    max-height: 100%;
+    overflow-y: auto;
+    padding: 8px 12px 12px;
+    gap: 10px;
+  }
+  .salary-pwd-modal.is-camera {
+    width: min(calc(100vw - 70px), 352px, 48vh);
+    width: min(calc(100vw - 70px), 352px, 48dvh);
+    min-width: min(280px, 100%);
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  .salary-pwd-modal .salary-unlock-header {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    width: 100%;
+    align-items: center;
+    flex: none;
+  }
+  .salary-unlock-header .salary-pwd-heading {
+    grid-column: 2;
+    font-family: inherit;
+    font-size: 18px;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .salary-unlock-header .salary-pwd-close {
+    position: static;
+    width: 44px;
+    height: 44px;
+    color: #475569;
+  }
+  .salary-container .salary-pwd-overlay { background: rgba(15,23,42,.86); }
+  .salary-pwd-modal.is-camera :is(.salary-pwd-heading, .salary-pwd-close, .salary-pwd-error) { color: white; }
+  .salary-pwd-modal.is-camera .salary-pwd-close:hover { background: #475569; }
+  .salary-pwd-modal .salary-face-box {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    flex: none;
+    gap: 12px;
+  }
+  .salary-pwd-modal .salary-face-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .salary-pwd-modal :is(.salary-btn, .salary-face-open-btn) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 9px 6px;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: #fff;
+    color: #0a5b35;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: normal;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+  .salary-pwd-modal .salary-face-open-btn { width: 100%; }
+  .salary-pwd-modal .salary-pwd-row .salary-btn { min-width: 64px; }
+  .salary-pwd-modal :is(.salary-face-open-btn, .salary-face-actions .salary-btn-primary) {
+    background: #0a5b35;
+    color: white;
+    border-color: transparent;
+  }
+  .salary-pwd-modal :is(.salary-btn, .salary-face-open-btn):is(:hover,:active):enabled {
+    color: white;
+    background: #084729;
+  }
+  .salary-pwd-modal .salary-face-actions button:disabled {
+    background: #e2e8f0;
+    color: #475569;
+    opacity: 1;
+    cursor: wait;
+  }
+  .salary-pwd-modal .salary-face-actions button[aria-busy="true"] { background: #084729; color: white; }
+  .salary-pwd-modal .salary-pwd-close:disabled { opacity: .55; cursor: wait; }
 }
