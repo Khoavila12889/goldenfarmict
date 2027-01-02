@@ -2265,3 +2265,9 @@ Chọn **Mở bằng khuôn mặt**, đưa mặt vào khung và bấm **Mở phi
 4. Build frontend, deploy local + vệ tinh cùng bundle, cập nhật `app-releases/latest.json` + bundle OTA đúng checksum; verify health noibo/gps, bundle local/vệ tinh khớp, bản cũ được mời bản mới, bản mới không loop.
 5. Test mô phỏng: mặt đứng yên có phản xạ đạt, ảnh tĩnh/trùng/sai thứ tự màu bị chặn, sai người/score thấp bị chặn, thiếu sáng, chấm công và phiếu lương cùng logic. Không tuyên bố đạt từ log/mô phỏng: verdict cuối là mặt thật trên Xiaomi (tốc độ cảm nhận, độ chói, logo rõ) và test ngắt nội bộ cho vệ tinh.
 6. Ghi nhớ cùng lượt: README mục OTA mới + skill `goldenfarm-face-auth` (Muse + Codex server local, sha256 khớp) + báo Telegram 3/3; commit nhánh `xac-thuc`, nêu rõ đã push hay chưa, không commit secret/`workflows/` ngoài phạm vi.
+
+### OTA 1.0.338 (02/01/2027) — Xoá mảng đen trên lớp quét màu
+
+- Anh gửi ảnh 16:08 mở phiếu lương quét màu đỏ: phía trên quanh tháng/tiêu đề lộ **mảng đen xấu**, anh chốt **“Không phải logo. Mảng đen xấu”** rồi **“Xoá”**.
+- Nguyên nhân: lỗ trong suốt của overlay quét màu (ellipse 52%×38% ở 38%) quá rộng/cao, lộ nền modal tối phía sau thành mảng đen; gradient trung tính còn stop tối `rgba(15,23,42,…)` nhuộm thêm.
+- Fix 1.0.338 chỉ giao diện: lỗ trong suốt thu đúng quanh oval (118×152px ở 50%/44%, feather mềm), phần còn lại phủ màu kín; bỏ mọi stop tối trong gradient, chỉ giữ sáng mềm trung tính. Anh chốt thêm **“Chấm công quét xoá không cần logo”**: gỡ hẳn logo khỏi màn quét xác thực; anh chốt **“Logic đi màu và face thôi”** — màn quét chỉ màu + khuôn mặt (oval), pill trạng thái/nút chính giữ tối thiểu để rõ trạng thái. **Không đổi** màu lõi `#ff5a4e`/`#2fd35f`/`#3d8bff`, timing 150ms + 3×230ms ≈ 0,84s, 4 khung `flash1:RGB`, ngưỡng FaceCheck, camera 640×480 `contain`, oval 3:4 hay logic chấm công/mở phiếu lương.
