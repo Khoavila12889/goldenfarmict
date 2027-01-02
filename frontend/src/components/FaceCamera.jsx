@@ -44,15 +44,119 @@ function faceGuide(box, frame, video, oval, context) {
   return light / (data.length / 4) >= 65 ? ready : 'Tìm nơi sáng hơn'
 }
 
-async function widenCamera(track) {
-  try {
-    const zoom = track.getCapabilities?.().zoom
-    if (Number.isFinite(zoom?.min)) {
-      await track.applyConstraints({ ...faceCameraOptions.video, advanced: [{ zoom: zoom.min }] })
+// Measure the oval's centre even on WebViews without FaceDetector.
+// Keep highlights intact with a monotone curve anchored at black and white.
+export function drawFaceFrame(video, canvas) {
+  const w = canvas.width, h = canvas.height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(video, 0, 0, w, h)
+  const pixels = ctx.getImageData(0, 0, w, h)
+  const rgb = pixels.data
+  const hist = new Uint32Array(256)
+  let samples = 0
+  for (let y = Math.floor(h * .3); y < h * .7; y += 3) {
+    for (let x = Math.floor(w * .32); x < w * .68; x += 3) {
+      const i = (y * w + x) * 4
+      hist[(77 * rgb[i] + 150 * rgb[i+1] + 29 * rgb[i+2]) >> 8]++
+      samples++
     }
-  } catch {
-    // Some WebViews report zoom but reject constraints. Keep the original stream.
   }
+  let median = 0, count = 0
+  while (median < 255 && (count += hist[median]) < samples / 2) median++
+  if (median < 112) {
+    const gamma = Math.max(.52, Math.log(112 / 255) / Math.log(Math.max(1, median) / 255))
+    const lut = new Uint8ClampedArray(256)
+    for (let i = 0; i < 256; i++) lut[i] = Math.min(i * 3, 255 * (i / 255) ** gamma)
+    for (let i = 0; i < rgb.length; i += 4) {
+      rgb[i] = lut[rgb[i]]
+      rgb[i+1] = lut[rgb[i+1]]
+      rgb[i+2] = lut[rgb[i+2]]
+    }
+    ctx.putImageData(pixels, 0, 0)
+  }
+  return median
+}
+
+function usePreview(videoRef, previewRef, cameraOn, fill) {
+  const lighting = useRef(null)
+  useEffect(() => {
+    const video = videoRef.current
+    const canvas = previewRef.current
+    const track = video?.srcObject?.getVideoTracks?.()[0]
+    if (!cameraOn || !track) return
+    let caps = {}, settings = {}
+    try {
+      caps = track.getCapabilities?.() || {}
+      settings = track.getSettings?.() || {}
+    } catch { /* Optional on older WebViews. */ }
+    const base = {}
+    if (Number.isFinite(caps.zoom?.min)) base.zoom = caps.zoom.min
+    for (const key of ['exposureMode', 'whiteBalanceMode', 'focusMode']) {
+      if (caps[key]?.includes('continuous')) base[key] = 'continuous'
+    }
+    const ev = caps.exposureCompensation
+    const initial = settings.exposureCompensation ?? 0
+    const step = ev?.step || .1
+    const boost = ev && Math.min(ev.max, ev.min + Math.round((initial + .7 - ev.min) / step) * step)
+    let dark = false, filling = false, torch = false, stopped = false, timer, last = -Infinity
+    const apply = () => {
+      const advanced = Object.entries(base).map(([key, value]) => ({ [key]: value }))
+      if (boost > initial && boost <= initial + 1) advanced.push({ exposureCompensation: dark ? boost : initial })
+      if (caps.torch === true && settings.facingMode === 'user' && !settings.torch) advanced.push({ torch })
+      if (advanced.length) {
+        try {
+          track.applyConstraints({ ...faceCameraOptions.video, advanced }).catch(() => {})
+        } catch { /* Keep the working stream if constraints are refused. */ }
+      }
+    }
+    lighting.current = on => {
+      filling = on
+      const next = on && dark && caps.torch === true && settings.facingMode === "user" && !settings.torch
+      if (next !== torch) { torch = next; apply() }
+    }
+    apply()
+    const paint = () => {
+      if (stopped || track.readyState === 'ended') return
+      if (!document.hidden && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+        const scale = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight))
+        const w = Math.round(video.videoWidth * scale), h = Math.round(video.videoHeight * scale)
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+        try {
+          const light = drawFaceFrame(video, canvas)
+          if (!torch && performance.now() - last > 1200 && (dark ? light > 145 : light < 85)) {
+            dark = !dark
+            last = performance.now()
+            if (filling && dark) lighting.current(true)
+            if (!torch) apply()
+          }
+        } catch { canvas.width = 0 /* Transparent fallback to video. */ }
+      }
+      timer = setTimeout(paint, 66)
+    }
+    paint()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+      lighting.current(false)
+      lighting.current = null
+      canvas.width = 0
+    }
+  }, [cameraOn, videoRef, previewRef])
+
+  useEffect(() => {
+    if (!fill || !cameraOn) return
+    let cancelled = false, lock
+    lighting.current?.(true)
+    navigator.wakeLock?.request('screen').then(value => {
+      if (cancelled) return value.release()
+      lock = value
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+      lighting.current?.(false)
+      lock?.release().catch(() => {})
+    }
+  }, [fill, cameraOn])
 }
 
 function useFaceGuide(videoRef, ovalRef, cameraOn) {
@@ -88,7 +192,6 @@ function useFaceGuide(videoRef, ovalRef, cameraOn) {
     const video = videoRef.current
     const track = video?.srcObject?.getVideoTracks?.()[0]
     if (!cameraOn || !track) return
-    widenCamera(track)
     if (!window.FaceDetector) return
     let detector
     try {
@@ -116,7 +219,7 @@ function useFaceGuide(videoRef, ovalRef, cameraOn) {
             frame.width = width
             frame.height = height
           }
-          context.drawImage(video, 0, 0, width, height)
+          drawFaceFrame(video, frame)
           const faces = await detector.detect(frame)
           if (stopped || track.readyState === 'ended') return
           if (faces.length === 1) {
@@ -138,8 +241,7 @@ function useFaceGuide(videoRef, ovalRef, cameraOn) {
 }
 
 // Preview is mirrored by CSS only. Send the original sensor orientation.
-export function useFaceChallenge(videoRef) {
-  const [motion, setMotion] = useState('')
+export function usePassiveCapture(videoRef) {
   const active = useRef(false)
   const capture = async () => {
     if (active.current) return null
@@ -149,55 +251,50 @@ export function useFaceChallenge(videoRef) {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
     try {
       if (!video || !stream) return null
-      setMotion('front')
       await wait(200)
       for (let i = 0; video.readyState < 2 && i < 10; i++) await wait(50)
       const canvas = document.createElement('canvas')
       const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
       canvas.width = Math.round(video.videoWidth * scale)
       canvas.height = Math.round(video.videoHeight * scale)
-      const ctx = canvas.getContext('2d')
       const images = []
       const start = performance.now()
-      const challenge = crypto.getRandomValues(new Uint8Array(1))[0] & 1 ? 'left' : 'right'
-      for (const offset of [0, 400, 800, 1200]) {
+      for (let offset = 0; offset <= 2100; offset += 350) {
         if (offset) await wait(Math.max(0, start + offset - performance.now()))
         if (videoRef.current !== video || video.srcObject !== stream ||
             video.paused || video.readyState < 2 || document.hidden ||
-            !canvas.width || !canvas.height || performance.now() - start > 1500) return null
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+            !canvas.width || !canvas.height || performance.now() - start > 2700) return null
+        drawFaceFrame(video, canvas)
         images.push(canvas.toDataURL('image/jpeg', 0.88).split(',')[1])
-        if (!offset) setMotion(challenge)
       }
-      return { images, challenge }
+      return { images, challenge: 'passive' }
     } finally {
       active.current = false
-      setMotion('')
     }
   }
-  return { motion, capture }
+  return capture
 }
 
-export default function FaceCamera({ motion, videoRef, viewportRef, cameraOn, onPlaying, busy, success,
+export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying, busy, success,
   creatingTemplate, recording, enrollStep, enrollPhase, enrollImages = [],
   guideOverlayText }) {
+  const fill = busy === true || busy === 'check'
+  const previewRef = useRef(null)
+  usePreview(videoRef, previewRef, cameraOn, fill)
   const ovalRef = useRef(null)
   const guide = useFaceGuide(videoRef, ovalRef, cameraOn)
   const correction = cameraOn && guide !== neutral && guide !== ready
   const showStep = recording && !correction
-  const message = motion === 'left' ? 'Quay mặt sang trái'
-    : motion === 'right' ? 'Quay mặt sang phải'
-    : motion === 'front' ? 'Nhìn thẳng vào khung'
-    : recording
+  const message = recording
     ? (correction ? guide : guideOverlayText || neutral)
     : busy === 'record' || enrollImages.length === 5
       ? guideOverlayText
       : cameraOn ? guide : neutral
-  const Direction = motion === 'left' ? ArrowLeft : motion === 'right' ? ArrowRight
-    : motion ? ScanFace : [ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown][enrollStep]
+  const Direction = [ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown][enrollStep]
   return (
-      <div className={`face-viewport gf-camera ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
+      <div className={`face-viewport gf-camera ${fill ? "is-fill" : ""} ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
         <video ref={videoRef} autoPlay onPlaying={onPlaying} playsInline muted className={cameraOn ? 'is-on' : ''} />
+        <canvas ref={previewRef} aria-hidden="true" />
         <div ref={ovalRef} className="face-oval" aria-hidden="true" />
         <span className="face-corner tl" aria-hidden="true" />
         <span className="face-corner tr" aria-hidden="true" />
@@ -213,8 +310,8 @@ export default function FaceCamera({ motion, videoRef, viewportRef, cameraOn, on
             {cameraOn ? 'Camera sẵn sàng' : 'Camera đang tắt'}
           </span>
         )}
-          <div className={`face-guide-overlay ${recording ? 'is-recording' : ''} ${enrollPhase ? `is-${enrollPhase}` : ''}`} style={motion ? { top: '68%', bottom: 'auto' } : undefined} role="status" aria-live="polite">
-            {(motion || showStep) && Direction && <Direction size={16} aria-hidden="true" />}
+          <div className={`face-guide-overlay ${recording ? 'is-recording' : ''} ${enrollPhase ? `is-${enrollPhase}` : ''}`} role="status" aria-live="polite">
+            {showStep && Direction && <Direction size={16} aria-hidden="true" />}
             <span className="face-guide-overlay-text">{message}</span>
             {recording && <span className="face-guide-dots" aria-hidden="true">
               {ENROLL_STEPS.map((step, i) => (

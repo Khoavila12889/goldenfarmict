@@ -14,7 +14,7 @@ phiên đang mở kèm toạ độ nơi quét). VÀO/RA tự động theo phiên
 
 Ảnh khuôn mặt không lưu trên server này; chỉ lưu mã/tên nhận diện, điểm
 khớp, toạ độ và thời gian. Mẫu khuôn mặt nằm ở FaceCheck (mã hoá).
-FaceCheck kiểm tra chuyển động trên bốn khung — bản ghi đánh dấu source='face+gps'.
+FaceCheck kiểm tra thụ động trên bảy khung — bản ghi đánh dấu source='face+gps'.
 """
 
 from __future__ import annotations
@@ -228,22 +228,30 @@ def _facecheck_call(path: str, payload: Optional[dict] = None, method: str = "PO
         raise HTTPException(502, "Không kết nối được máy nhận diện khuôn mặt. Thử lại sau ít phút.")
 
 
+_PASSIVE_ERROR = "Chưa thấy người thật. Giữ mặt trong khung rồi thử lại."
+
+
 def _identify_motion(code: str, images: List[str], challenge: str) -> dict:
-    if (challenge not in ("left", "right") or len(images) != 4
+    if (challenge not in ("", "passive") or len(images) != 7
             or any(not 100 <= len(frame) <= 900000 for frame in images)
-            or len(set(images)) != 4):
-        raise HTTPException(422, "Chưa thấy chuyển động thật. Quay mặt theo hướng dẫn rồi thử lại.")
-    result = _facecheck_call("/api/internal/identify", {
-        "code": str(code), "images": images, "challenge": challenge,
-    })
+            or len(set(images)) != 7):
+        raise HTTPException(422, _PASSIVE_ERROR)
+    try:
+        result = _facecheck_call("/api/internal/identify", {
+            "code": str(code), "images": images, "challenge": "passive",
+        })
+    except HTTPException as exc:
+        if exc.status_code == 422 and "quay mặt" in str(exc.detail).lower():
+            raise HTTPException(422, _PASSIVE_ERROR) from exc
+        raise
     if result.get("ok") is False or result.get("live") is not True:
-        raise HTTPException(422, "Chưa thấy chuyển động thật. Quay mặt theo hướng dẫn rồi thử lại.")
+        raise HTTPException(422, _PASSIVE_ERROR)
     return result
 
 
 class FaceCheckBody(BaseModel):
     action: str = Field(default="auto")  # auto | in | out
-    images: List[str] = Field(default_factory=list, max_length=4)
+    images: List[str] = Field(default_factory=list, max_length=7)
     challenge: str = ""
     latitude: float
     longitude: float

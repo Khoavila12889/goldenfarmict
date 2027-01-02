@@ -1118,3 +1118,19 @@
   .gf-camera .face-guide-dots > span { width: 6px; height: 6px; }
   .face-self-enroll .face-sticky-actions > button:first-child { grid-column: 1 / -1; }
 }
+
+@media (max-width: 767px), (min-width: 768px) {
+  .face-viewport.gf-camera > canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; transform: scaleX(-1); pointer-events: none;
+  }
+  .face-viewport.gf-camera.is-fill {
+    background: #fff;
+    box-shadow: 0 0 0 24px #fff;
+  }
+  .gf-camera.is-fill .face-oval {
+    filter: none; border-color: #0a5b35;
+    box-shadow: 0 0 0 100vmax rgba(255,255,255,.94), inset 0 0 0 2px white;
+  }
+  .gf-camera.is-fill :is(.face-corner, .face-scanline) { display: none; }
+}

@@ -33,7 +33,7 @@ class ViewSalaryReq(BaseModel):
     password: str = ""
     token: str = ""
     role: str = ""
-    images: list[str] = Field(default_factory=list, max_length=4)
+    images: list[str] = Field(default_factory=list, max_length=7)
     challenge: str = ""
 
 

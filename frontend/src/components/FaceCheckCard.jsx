@@ -5,7 +5,7 @@ import {
   getMyFaceTemplate,
   selfEnrollFace,
 } from '../services/api'
-import FaceCamera, { faceCameraOptions, useFaceChallenge, ENROLL_STEPS } from './FaceCamera'
+import FaceCamera, { faceCameraOptions, usePassiveCapture, drawFaceFrame, ENROLL_STEPS } from './FaceCamera'
 
 function fmtTime(iso) {
   if (!iso) return '--:--:--'
@@ -85,7 +85,7 @@ function frameMotion(a, b) {
 // trong tab Cài đặt xác thực của module.
 export default function FaceCheckCard({ userLocation, refreshLocation, onDone, showToast, belowViewport = null, autoCreate = false }) {
   const videoRef = useRef(null)
-  const { motion, capture } = useFaceChallenge(videoRef)
+  const capture = usePassiveCapture(videoRef)
   const viewportRef = useRef(null)
   const streamRef = useRef(null)
   const [cameraOn, setCameraOn] = useState(false)
@@ -159,7 +159,14 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
 
   useEffect(() => () => stopCamera(), [stopCamera])
 
-  const startCamera = async () => {
+  const opening = useRef(null)
+  const startCamera = () => {
+    if (opening.current) return opening.current
+    opening.current = openStream().finally(() => { opening.current = null })
+    return opening.current
+  }
+
+  const openStream = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia(faceCameraOptions)
       if (!videoRef.current) {
@@ -192,7 +199,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(video.videoWidth * scale)
     canvas.height = Math.round(video.videoHeight * scale)
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
+    drawFaceFrame(video, canvas)
     return canvas
   }
   // Một nút duy nhất, SONG SONG: bấm là lấy fix GPS tươi (maximumAge 0)
@@ -210,10 +217,14 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
   const handleCheck = async () => {
     if (checking.current) return
     checking.current = true
+    setBusy('check')
+    setStatus('')
+    setStatusErr(false)
     try {
       await runCheck()
     } finally {
       checking.current = false
+      setBusy('')
     }
   }
 
@@ -231,9 +242,6 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
       return
     }
     if (has === false && st !== 'approved') { setShowCreatePopup(true); return }
-    setBusy('check')
-    setStatus('Đang quét mặt + lấy toạ độ GPS tại nơi quét...')
-    setStatusErr(false)
     try {
       if (!cameraOn && !(await startCamera())) return
       // Toạ độ tại nơi quét, không chờ lag: watch GPS đang chạy sẵn, fix
@@ -303,9 +311,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
       const msg = typeof detail === 'string' ? detail : 'Không chấm được khuôn mặt. Thử lại.'
       setStatus(msg)
       setStatusErr(true)
-      showToast?.(msg, 'error')
-    } finally {
-      setBusy('')
+      if (err?.response?.status !== 422) showToast?.(msg, 'error')
     }
   }
 
@@ -349,7 +355,7 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
             const canvas = document.createElement('canvas')
             canvas.width = Math.round((video.videoWidth || 640) * scale)
             canvas.height = Math.round((video.videoHeight || 480) * scale)
-            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
+            drawFaceFrame(video, canvas)
             const sharp = frameSharpness(canvas)
             if (!best || sharp > best.sharp) best = { sharp, img: canvas.toDataURL('image/jpeg', 0.88).split(',')[1] }
           }
@@ -515,13 +521,13 @@ export default function FaceCheckCard({ userLocation, refreshLocation, onDone, s
   return (
     <section className={`face-card ${selfEnrollOpen ? 'is-self-enroll-open' : ''}`} aria-label="Chấm công">
       <div className="face-body">
-      <FaceCamera {...{ motion, videoRef, viewportRef, cameraOn, busy, success, creatingTemplate,
+      <FaceCamera {...{ videoRef, viewportRef, cameraOn, busy, success, creatingTemplate,
         recording, enrollStep, enrollPhase, enrollImages, guideOverlayText }} />
       <div className="face-side">
       {!selfEnrollOpen && <>
       <button type="button" className="face-one-btn" disabled={Boolean(busy)} onClick={handleCheck}>
         <ScanFace size={19} />
-        {busy === 'check' ? 'Đang lấy toạ độ + nhận diện...' : 'Chấm công IN/OUT'}
+        {busy === 'check' ? 'Đang chấm công…' : 'Chấm công IN/OUT'}
       </button>
 
       {/* Nút lấy mẫu NGAY DƯỚI nút chấm công; mẫu đã được quản trị viên duyệt

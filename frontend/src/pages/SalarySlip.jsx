@@ -1,4 +1,4 @@
-import FaceCamera, { faceCameraOptions, useFaceChallenge } from '../components/FaceCamera'
+import FaceCamera, { faceCameraOptions, usePassiveCapture } from '../components/FaceCamera'
 import React, { useEffect, useState, useRef, useCallback } from 'react'
 import { Loader, Lock, ChevronLeft, ChevronRight, Check, AlertCircle, X, Calendar, ScanFace } from 'lucide-react'
 import { driver } from 'driver.js'
@@ -29,7 +29,7 @@ export default function SalarySlip() {
   const [faceMode, setFaceMode] = useState(false)
   const [faceBusy, setFaceBusy] = useState(false)
   const faceVideoRef = useRef(null)
-  const { motion, capture } = useFaceChallenge(faceVideoRef)
+  const capture = usePassiveCapture(faceVideoRef)
   const faceStreamRef = useRef(null)
   const [pwdError, setPwdError] = useState('')
   const [pdfMsg, setPdfMsg] = useState(null)
@@ -530,7 +530,7 @@ export default function SalarySlip() {
             <h3 className="salary-pwd-heading">{faceMode ? 'Mở phiếu lương' : 'Mở Phiếu lương bằng mật khẩu hoặc khuôn mặt'}</h3>
             {faceMode ? (
               <div className="salary-face-box">
-                <FaceCamera motion={motion} videoRef={faceVideoRef} cameraOn={faceReady} busy={faceBusy} onPlaying={() => setFaceReady(true)} />
+                <FaceCamera videoRef={faceVideoRef} cameraOn={faceReady} busy={faceBusy} onPlaying={() => setFaceReady(true)} />
                 <div className="salary-face-actions">
                   <button onClick={submitFaceUnlock} disabled={faceBusy || !faceReady} className="salary-btn salary-btn-primary">
                     <ScanFace size={18} /> {faceBusy ? 'Đang nhận diện…' : 'Mở phiếu lương'}
