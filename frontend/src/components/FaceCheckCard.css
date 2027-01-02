@@ -1094,7 +1094,7 @@
     --face-accent: #ffffff;
     width: min(100%, calc(100vw - 70px), 352px, 48vh);
     width: min(100%, calc(100vw - 70px), 352px, 48dvh);
-    aspect-ratio: 3 / 4;
+    aspect-ratio: 4 / 4.6;
     background: #0f172a;
     min-height: 0;
     max-height: none;
@@ -1108,9 +1108,9 @@
   .face-card :is(button:disabled,.face-upload-btn.is-disabled) { opacity:1; cursor:wait; }
   .face-card .face-preview img { object-fit:contain; }
   .gf-camera .face-live-chip.is-overlay { display:inline-flex; top:6px; right:6px; padding:4px 8px; color:#0a5b35; background:white; }
-  .gf-camera::before { content: ""; display: block; padding-top: 133.3333%; }
+  .gf-camera::before { content: ""; display: block; padding-top: 115%; }
   .gf-camera video { object-fit: contain; object-position: center; }
-  .gf-camera .face-oval { box-sizing: border-box; height: 70%; width: 70%; aspect-ratio: 3 / 4; }
+  .gf-camera .face-oval { box-sizing: border-box; height: 62.6087%; width: 54%; aspect-ratio: 3 / 4; }
   .gf-camera .face-guide-overlay { color: #fff; background: rgba(15, 23, 42, .88); border-color: #fff; top: auto; bottom: 2%; gap: 5px; padding: 6px 8px; box-sizing: border-box; }
   .gf-camera.is-scanning .face-guide-overlay { top: 2%; bottom: auto; }
   .gf-camera .face-guide-overlay-text { font-size: clamp(12px, 3.6vw, 14px); }

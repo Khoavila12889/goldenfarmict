@@ -4,8 +4,8 @@ import './FaceCheckCard.css'
 
 export const faceCameraOptions = {
   video: {
-    facingMode: 'user', resizeMode: 'none', aspectRatio: { ideal: 3 / 4 },
-    width: { ideal: 720 }, height: { ideal: 960 },
+    facingMode: 'user',
+    width: { ideal: 640 }, height: { ideal: 480 },
   },
   audio: false,
 }
@@ -25,15 +25,15 @@ const ready = 'Đủ sáng · mặt trong khung oval'
 function faceGuide(box, frame, video, oval, context) {
   const { x, y, width, height } = box
   const scale = Math.min(video.clientWidth / frame.width, video.clientHeight / frame.height)
-  const ow = oval.clientWidth, oh = oval.clientHeight
+  const { width: ow, height: oh } = oval.getBoundingClientRect()
   if (!(scale > 0 && ow && oh && width > 0 && height > 0)) return neutral
   const w = width * scale / ow, h = height * scale / oh
   const dx = Math.abs(x + width / 2 - frame.width / 2) * scale / ow
   const dy = Math.abs(y + height / 2 - frame.height / 2) * scale / oh
-  if (w > 0.92 || h > 0.92) return 'Đưa máy ra xa'
+  if (w > 0.96 || h > 0.96) return 'Đưa máy ra xa'
   if (dx > 0.12 || dy > 0.12) return 'Đưa mặt vào giữa khung'
   if (dx + w / 2 > 0.5 || dy + h / 2 > 0.5) return 'Đưa máy ra xa'
-  if (w < 0.45 || h < 0.48) return 'Đưa máy lại gần'
+  if (w < 0.40 || h < 0.44) return 'Đưa máy lại gần'
 
   // Sample the middle of the face, excluding the brighter background.
   const { data } = context.getImageData(x + width / 4, y + height / 4, width / 2, height / 2)
@@ -48,7 +48,7 @@ async function widenCamera(track) {
   try {
     const zoom = track.getCapabilities?.().zoom
     if (Number.isFinite(zoom?.min)) {
-      await track.applyConstraints({ advanced: [{ zoom: zoom.min }] })
+      await track.applyConstraints({ ...faceCameraOptions.video, advanced: [{ zoom: zoom.min }] })
     }
   } catch {
     // Some WebViews report zoom but reject constraints. Keep the original stream.
@@ -59,6 +59,32 @@ function useFaceGuide(videoRef, ovalRef, cameraOn) {
   const [guide, setGuide] = useState(neutral)
   useEffect(() => {
     setGuide(neutral)
+    const video = videoRef.current
+    if (!cameraOn || !video) return
+    // Keep the oval inside the visible image, including rotated mobile streams.
+    const oval = ovalRef.current
+    const fitOval = () => {
+      if (!video.videoWidth || !video.videoHeight) return
+      const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight)
+      const height = Math.min(video.videoHeight * scale * 0.96, video.clientHeight * 0.72,
+        video.videoWidth * scale * 0.9 * 4 / 3)
+      oval.style.width = height * 0.75 + 'px'
+      oval.style.height = height + 'px'
+    }
+    fitOval()
+    video.addEventListener('resize', fitOval)
+    window.addEventListener('resize', fitOval)
+    const observer = window.ResizeObserver && new ResizeObserver(fitOval)
+    observer?.observe(video)
+    return () => {
+      video.removeEventListener('resize', fitOval)
+      window.removeEventListener('resize', fitOval)
+      observer?.disconnect()
+      oval.style.width = oval.style.height = ''
+    }
+  }, [cameraOn, videoRef, ovalRef])
+
+  useEffect(() => {
     const video = videoRef.current
     const track = video?.srcObject?.getVideoTracks?.()[0]
     if (!cameraOn || !track) return
