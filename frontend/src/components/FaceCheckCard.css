@@ -1249,3 +1249,46 @@
   .face-flash-overlay,
   .face-viewport.gf-camera[data-light] .face-oval { transition: none; }
 }
+
+
+/* Logo Golden Farm ro dep tren lop quet mau (OTA 1.0.337, anh chot
+   "Ngay logo fix"): logo topbar nam duoi overlay fixed z-index 99999
+   nen bi nhuom/mo (anh 14:50). Ban logo chuan BrandLogo noi tren lop
+   mau trong pill xanh thuong hieu #0a5b35, vien trang + bong mem,
+   ro tren ca 4 mau quet. Dien tich nho o dinh man hinh, khong che
+   oval/mat, khong doi mau loi/timing/giao thuc phan xa. */
+@media (max-width:767px), (min-width:768px) {
+  .face-scan-logo {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100002;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 18px;
+    border-radius: 999px;
+    background: #0a5b35;
+    border: 1px solid rgba(255, 255, 255, 0.92);
+    box-shadow: 0 8px 24px rgba(10, 91, 53, 0.42), 0 0 0 4px rgba(255, 255, 255, 0.18);
+    animation: face-scan-logo-in 180ms cubic-bezier(.22,.61,.36,1) both;
+  }
+  .face-scan-logo .face-scan-logo-img {
+    --gf-logo-h: 42px;
+    height: 42px;
+    width: auto;
+    aspect-ratio: 640 / 346;
+    display: block;
+    object-fit: contain;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.28));
+  }
+  @keyframes face-scan-logo-in {
+    from { opacity: 0; transform: translate(-50%, -6px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+  }
+}
+@media (prefers-reduced-motion: reduce) and (min-width: 1px) {
+  .face-scan-logo { animation: none; }
+}

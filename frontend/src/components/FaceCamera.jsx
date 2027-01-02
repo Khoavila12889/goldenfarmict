@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from 'lucide-react'
 import './FaceCheckCard.css'
+import BrandLogo from './BrandLogo'
 
 export const faceCameraOptions = {
   video: {
@@ -356,6 +357,11 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
           640x480 contain không crop/zoom. Một UI chung chấm công/lương. */}
       {fill && (
         <div className="face-flash-overlay" data-light={scanStage || undefined} aria-hidden="true" />
+      )}
+      {fill && (
+        <div className="face-scan-logo" aria-hidden="true">
+          <BrandLogo alt="" imgClassName="face-scan-logo-img" />
+        </div>
       )}
       <div data-light={fill && scanStage || undefined} className={`face-viewport gf-camera ${fill ? "is-fill" : ""} ${creatingTemplate || busy ? "is-scanning" : ""}`} ref={viewportRef}>
         <video ref={videoRef} autoPlay onPlaying={onPlaying} playsInline muted className={cameraOn ? 'is-on' : ''} />
