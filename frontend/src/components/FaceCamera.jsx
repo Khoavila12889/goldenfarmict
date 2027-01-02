@@ -346,7 +346,9 @@ export default function FaceCamera({ videoRef, viewportRef, cameraOn, onPlaying,
   const Direction = [ScanFace, ArrowLeft, ArrowRight, ArrowUp, ArrowDown][enrollStep]
   return (
     <>
-      {/* Quét màu phủ sáng TOÀN màn hình quanh oval (1.0.335): trước đây
+      {/* Quét màu phủ sáng TOÀN màn hình quanh oval (1.0.335, làm đẹp
+          1.0.336 gradient dịu + oval phát sáng + pill/nút rõ, giữ nguyên
+          màu lõi/timing/giao thức): trước đây
           ánh sáng chỉ trong box camera 304px (overflow hidden cắt
           box-shadow 100vmax) nên ngoài nắng phản xạ yếu, mặt thật rớt
           cổng flash. Overlay fixed, lỗ trong suốt quanh mặt để vẫn thấy

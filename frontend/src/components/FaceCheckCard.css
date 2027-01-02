@@ -1143,12 +1143,21 @@
   /* Visible colour-scan progress: oval ring + surrounding light follow
      the current stage. Saturated enough to reflect on skin, soft enough
      not to glare. */
-  .face-viewport.gf-camera[data-light="base"] { --scan-light: #ffffff; --scan-ring: #0a5b35; }
-  .face-viewport.gf-camera[data-light="R"] { --scan-light: #ff5a4e; --scan-ring: #d92d20; }
-  .face-viewport.gf-camera[data-light="G"] { --scan-light: #2fd35f; --scan-ring: #067647; }
-  .face-viewport.gf-camera[data-light="B"] { --scan-light: #3d8bff; --scan-ring: #175cd3; }
+  .face-viewport.gf-camera[data-light="base"] { --scan-light: #ffffff; --scan-ring: #0a5b35; --scan-glow: rgba(255, 255, 255, 0.85); }
+  .face-viewport.gf-camera[data-light="R"] { --scan-light: #ff5a4e; --scan-ring: #d92d20; --scan-glow: rgba(255, 90, 78, 0.75); }
+  .face-viewport.gf-camera[data-light="G"] { --scan-light: #2fd35f; --scan-ring: #067647; --scan-glow: rgba(47, 211, 95, 0.75); }
+  .face-viewport.gf-camera[data-light="B"] { --scan-light: #3d8bff; --scan-ring: #175cd3; --scan-glow: rgba(61, 139, 255, 0.8); }
+  /* Vien oval trang + halo phat sang theo mau quet (1.0.336 lam dep):
+     mau loi giu nguyen bao hoa nhu 1.0.335 de phan xa khong rot. */
   .face-viewport.gf-camera[data-light] .face-oval {
-    border-color: var(--scan-ring, #0a5b35);
+    border-color: rgba(255, 255, 255, 0.95);
+    box-shadow:
+      0 0 0 3px var(--scan-ring, #0a5b35),
+      0 0 28px 8px var(--scan-glow, rgba(255, 255, 255, 0.85)),
+      0 0 0 100vmax var(--scan-light),
+      inset 0 0 0 2px rgba(255, 255, 255, 0.9),
+      inset 0 0 24px var(--scan-glow, rgba(255, 255, 255, 0.85));
+    transition: box-shadow 90ms cubic-bezier(.4, 0, .2, 1), border-color 90ms ease;
   }
   .face-viewport.gf-camera[data-light] .face-guide-overlay {
     transition: background-color 180ms ease, transform 180ms ease;
@@ -1198,16 +1207,45 @@
     pointer-events: none;
     opacity: 0;
     background-color: #ffffff;
-    -webkit-mask-image: radial-gradient(ellipse 52% 42% at 50% 40%, transparent 55%, #000 78%);
-    mask-image: radial-gradient(ellipse 52% 42% at 50% 40%, transparent 55%, #000 78%);
-    transition: opacity 70ms ease, background-color 70ms cubic-bezier(.22,.61,.36,1);
+    -webkit-mask-image: radial-gradient(ellipse 52% 38% at 50% 38%, transparent 54%, #000 78%);
+    mask-image: radial-gradient(ellipse 52% 38% at 50% 38%, transparent 54%, #000 78%);
+    transition: opacity 90ms ease, background-color 90ms cubic-bezier(.4, 0, .2, 1);
+  }
+  /* Gradient trung tinh (khong doi sac mau quet): sang mem phia tren,
+     toi nhe o goc/canh duoi de bot choi, mau loi quanh mat giu nguyen
+     do bao hoa 1.0.335 nen phan xa khong yeu di. */
+  .face-flash-overlay::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 95% 80% at 50% 40%, transparent 58%, rgba(15, 23, 42, 0.16) 100%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 30%, transparent 72%, rgba(15, 23, 42, 0.12));
   }
   .face-flash-overlay[data-light] { opacity: 1; }
   .face-flash-overlay[data-light="base"] { background-color: #ffffff; }
   .face-flash-overlay[data-light="R"] { background-color: #ff5a4e; }
   .face-flash-overlay[data-light="G"] { background-color: #2fd35f; }
   .face-flash-overlay[data-light="B"] { background-color: #3d8bff; }
+  /* Pill trang thai + nut chinh noi tren lop mau: chu ro, khong bi nhuom
+     mau quet (anh 14:34 nut mo duoi lop xanh). Dien tich nho, khong anh
+     huong dang ke den anh sang phan xa len mat. */
+  .gf-camera.is-scanning .face-guide-overlay {
+    z-index: 100001;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.35);
+  }
+  .face-card .face-one-btn:disabled {
+    position: relative;
+    z-index: 100001;
+    opacity: 1;
+    background: #0a5b35;
+    color: #ffffff;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 10px 24px rgba(10, 91, 53, 0.35);
+  }
 }
 @media (prefers-reduced-motion: reduce) and (min-width: 1px) {
-  .face-flash-overlay { transition: none; }
+  .face-flash-overlay,
+  .face-viewport.gf-camera[data-light] .face-oval { transition: none; }
 }
